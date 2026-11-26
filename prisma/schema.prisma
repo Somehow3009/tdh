@@ -1,0 +1,339 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum DepartmentCode {
+  ADMIN
+  SALES
+  TECHNICAL
+  PRICING
+  EXECUTIVE
+}
+
+enum PositionLevel {
+  MANAGER
+  STAFF
+}
+
+enum SystemRole {
+  SYSTEM_ADMIN
+  SALES_STAFF
+  SALES_MANAGER
+  TECH_STAFF
+  TECH_MANAGER
+  PRICING_STAFF
+  PRICING_MANAGER
+  EXECUTIVE
+}
+
+enum DataStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  ARCHIVED
+}
+
+enum ApprovalStatus {
+  DRAFT
+  AUTO_APPROVED
+  PENDING_SALES_MGR
+  PENDING_PRICING_AND_EXEC
+  PENDING_PRICING
+  PENDING_EXEC
+  APPROVED
+  REJECTED
+  WON
+  LOST
+}
+
+enum SlaStatus {
+  GREEN
+  YELLOW
+  RED
+}
+
+model User {
+  id                    Int                 @id @default(autoincrement())
+  username              String              @unique
+  passwordHash          String
+  fullName              String
+  role                  SystemRole
+  departmentCode        DepartmentCode
+  positionLevel         PositionLevel
+  isActive              Boolean             @default(true)
+  managerId             Int?
+  manager               User?               @relation("UserManagement", fields: [managerId], references: [id])
+  directReports         User[]              @relation("UserManagement")
+  mustChangePassword    Boolean             @default(false)
+  passwordChangedAt     DateTime?
+  lastPasswordResetAt   DateTime?
+  lastPasswordResetById Int?
+  lastPasswordResetBy   User?               @relation("PasswordResetActor", fields: [lastPasswordResetById], references: [id], onDelete: SetNull)
+  passwordsReset        User[]              @relation("PasswordResetActor")
+  createdAt             DateTime            @default(now())
+  createdPrices         PriceBank[]         @relation("PriceCreatedBy")
+  approvedPrices        PriceBank[]         @relation("PriceApprovedBy")
+  createdNorms          TechnicalNorm[]     @relation("NormCreatedBy")
+  approvedNorms         TechnicalNorm[]     @relation("NormApprovedBy")
+  createdRfqs           RfqQuotation[]      @relation("RfqCreatedBy")
+  assignedRfqs          RfqQuotation[]      @relation("RfqAssignedManager")
+  lockedRfqs            RfqQuotation[]      @relation("RfqLockedBy")
+  quoteVersions         RfqVersionHistory[]
+  pricingApprovedRfqs   RfqQuotation[]      @relation("PricingRfqApprover")
+  executiveApprovedRfqs RfqQuotation[]      @relation("ExecutiveRfqApprover")
+  bomRecalculations     RfqBomItem[]        @relation("BomUpdatedBy")
+  priceChanges          PriceHistory[]
+}
+
+model PriceBank {
+  id              Int            @id @default(autoincrement())
+  materialCode    String
+  materialName    String
+  unit            String?
+  unitPriceVnd    Float?
+  unitPriceUsd    Float?
+  priceCurrency   String         @default("VND")
+  sourceWorkbook  String?
+  sourceWorksheet String?
+  sourceCell      String?
+  materialGroup   String         @default("OTHER")
+  status          DataStatus     @default(ACTIVE)
+  priceVersion    String         @default("price_v2026.1")
+  isActive        Boolean        @default(true)
+  createdById     Int?
+  createdBy       User?          @relation("PriceCreatedBy", fields: [createdById], references: [id])
+  approvedById    Int?
+  approvedBy      User?          @relation("PriceApprovedBy", fields: [approvedById], references: [id])
+  updatedAt       DateTime       @updatedAt
+  history         PriceHistory[]
+
+  @@unique([materialCode, priceVersion])
+}
+
+model PriceHistory {
+  id              Int       @id @default(autoincrement())
+  priceBankId     Int
+  priceBank       PriceBank @relation(fields: [priceBankId], references: [id])
+  materialCode    String
+  oldUnitPriceVnd Float?
+  newUnitPriceVnd Float?
+  oldUnitPriceUsd Float?
+  newUnitPriceUsd Float?
+  oldCurrency     String?
+  newCurrency     String?
+  oldUnit         String?
+  newUnit         String?
+  changedByUserId Int
+  changedBy       User      @relation(fields: [changedByUserId], references: [id])
+  changedAt       DateTime  @default(now())
+
+  @@index([priceBankId, changedAt])
+  @@index([materialCode, changedAt])
+}
+
+model TechnicalNorm {
+  id              Int        @id @default(autoincrement())
+  structureType   String
+  woodYieldFactor Float
+  glueNormKgSqm   Float
+  normVersion     String     @default("norm_v2026.1")
+  status          DataStatus @default(ACTIVE)
+  isActive        Boolean    @default(true)
+  createdById     Int?
+  createdBy       User?      @relation("NormCreatedBy", fields: [createdById], references: [id])
+  approvedById    Int?
+  approvedBy      User?      @relation("NormApprovedBy", fields: [approvedById], references: [id])
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([structureType, normVersion])
+}
+
+model ProductCostingProfile {
+  id                     Int        @id @default(autoincrement())
+  profileCode            String
+  profileVersion         String     @default("workbook_v1")
+  productCategory        String
+  productName            String
+  structureType          String?
+  woodSpecies            String?
+  finishType             String?
+  thicknessMm            Float?
+  widthMm                Float?
+  lengthMm               Float?
+  unit                   String?
+  sourceCurrency         String?
+  sourceExchangeRate     Float?
+  baselineCostVnd        Float?
+  baselineCostUsd        Float?
+  baselineUnitPriceUsd   Float?
+  baselineUnitPriceVnd   Float?
+  baselineCostPriceRatio Float?
+  baselineEbitPercent    Float?
+  bomJson                String
+  calculationJson        String
+  sourceWorkbook         String
+  sourceWorksheet        String
+  sourceRow              Int
+  status                 DataStatus @default(ACTIVE)
+  isActive               Boolean    @default(true)
+  updatedAt              DateTime   @updatedAt
+
+  quotations RfqQuotation[]
+
+  @@unique([profileCode, profileVersion])
+  @@index([productCategory, isActive, status])
+}
+
+model RfqQuotation {
+  id                         Int                    @id @default(autoincrement())
+  rfqCode                    String                 @unique
+  customerName               String
+  productCategory            String
+  specType                   String
+  woodFaceType               String
+  subFramePackage            String?
+  areaSqm                    Float
+  quantity                   Float?
+  quantityUnit               String?
+  costingProfileId           Int?
+  costingProfileCode         String?
+  costingProfileSnapshotJson String?
+  salesMultiplier            Float                  @default(1.0)
+  calculatedFactoryCost      Float
+  proposedPriceVnd           Float
+  quoteVersion               String                 @default("v1.0")
+  approvalStatus             ApprovalStatus         @default(AUTO_APPROVED)
+  slaStatus                  SlaStatus              @default(GREEN)
+  createdByUserId            Int
+  createdBy                  User                   @relation("RfqCreatedBy", fields: [createdByUserId], references: [id])
+  assignedManagerId          Int?
+  assignedManager            User?                  @relation("RfqAssignedManager", fields: [assignedManagerId], references: [id])
+  pricingApprovedByUserId    Int?
+  pricingApprovedBy          User?                  @relation("PricingRfqApprover", fields: [pricingApprovedByUserId], references: [id])
+  pricingApprovedAt          DateTime?
+  executiveApprovedByUserId  Int?
+  executiveApprovedBy        User?                  @relation("ExecutiveRfqApprover", fields: [executiveApprovedByUserId], references: [id])
+  executiveApprovedAt        DateTime?
+  rejectionReason            String?
+  createdAt                  DateTime               @default(now())
+  slaDeadline                DateTime?
+  estimateSlaDeadline        DateTime?
+  isLocked                   Boolean                @default(false)
+  lockedAt                   DateTime?
+  lockedByUserId             Int?
+  lockedBy                   User?                  @relation("RfqLockedBy", fields: [lockedByUserId], references: [id], onDelete: SetNull)
+  currentStageDepartment     String?
+  stageStartedAt             DateTime?
+  stageDeadline              DateTime?
+  completedAt                DateTime?
+  totalDurationMinutes       Int?
+  isPriority                 Boolean                @default(false)
+  priorityAt                 DateTime?
+  priorityByUserId           Int?
+  versions                   RfqVersionHistory[]
+  bomItems                   RfqBomItem[]
+  costBreakdown              RfqCostBreakdown?
+  costingProfile             ProductCostingProfile? @relation(fields: [costingProfileId], references: [id])
+  statusLogs                 RfqStatusLog[]
+
+  @@index([currentStageDepartment, stageDeadline])
+  @@index([isPriority, stageDeadline])
+}
+
+model RfqStatusLog {
+  id              Int          @id @default(autoincrement())
+  rfqId           Int
+  quotation       RfqQuotation @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  fromDepartment  String?
+  toDepartment    String?
+  entryTime       DateTime
+  exitTime        DateTime?
+  durationMinutes Int?
+  actionType      String?
+  actionNote      String?
+  actionByUserId  Int?
+
+  @@index([rfqId, entryTime])
+  @@index([toDepartment, exitTime])
+}
+
+model RfqBomItem {
+  id                Int          @id @default(autoincrement())
+  rfqQuotationId    Int
+  quotation         RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade)
+  componentCode     String?
+  componentName     String
+  costCategory      String
+  thicknessMm       Float?
+  widthMm           Float?
+  lengthMm          Float?
+  quantityPerSqm    Float        @default(1)
+  yieldFactor       Float        @default(1)
+  netVolumeM3       Float?
+  grossVolumeM3     Float?
+  chemicalTreatment String?
+  glueType          String?
+  glueNormKgM2      Float?
+  paintType         String?
+  paintAreaM2       Float?
+  unitCostVnd       Float
+  totalCostVnd      Float
+  updatedByUserId   Int?
+  updatedBy         User?        @relation("BomUpdatedBy", fields: [updatedByUserId], references: [id])
+  updatedAt         DateTime     @updatedAt
+
+  @@index([rfqQuotationId, costCategory])
+}
+
+model RfqCostBreakdown {
+  id                         Int          @id @default(autoincrement())
+  rfqQuotationId             Int          @unique
+  quotation                  RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade)
+  woodCostVnd                Float        @default(0)
+  plywoodCostVnd             Float        @default(0)
+  thermoCostVnd              Float        @default(0)
+  h3TreatmentCostVnd         Float        @default(0)
+  glueCostVnd                Float        @default(0)
+  paintCostVnd               Float        @default(0)
+  packagingCostVnd           Float        @default(0)
+  totalDirectMaterialCostVnd Float
+  directLaborCostVnd         Float
+  factoryOverheadCostVnd     Float
+  totalFactoryCostVnd        Float
+  costPriceRatio             Float        @default(0.54)
+  proposedPriceVnd           Float
+  grossMarginPercent         Float
+  operatingCostVnd           Float        @default(0)
+  indirectSalaryCostVnd      Float        @default(0)
+  financialCostVnd           Float        @default(0)
+  depreciationCostVnd        Float        @default(0)
+  contingencyCostVnd         Float        @default(0)
+  ebitCostVnd                Float        @default(0)
+  exchangeRateUsd            Float        @default(26100)
+  updatedAt                  DateTime     @updatedAt
+}
+
+model RfqVersionHistory {
+  id              Int          @id @default(autoincrement())
+  quotationId     Int
+  quotation       RfqQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  version         String
+  snapshotJson    String
+  changedByUserId Int
+  changedBy       User         @relation(fields: [changedByUserId], references: [id])
+  changeNote      String?
+  createdAt       DateTime     @default(now())
+
+  @@unique([quotationId, version])
+}
+
+model SystemSetting {
+  settingKey  String   @id
+  numberValue Float
+  updatedAt   DateTime @updatedAt
+}

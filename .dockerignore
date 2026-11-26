@@ -1,0 +1,55 @@
+# Secrets and local environment
+.env
+.env.*
+
+# Dependencies and generated build output (recreated in the image build)
+node_modules/
+.next/
+.next-*/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Developer tooling and documentation
+.git/
+.github/
+.cursor/
+.kilo/
+.vscode/
+.mcp.json
+.tmp/
+.tmp_prisma_*/
+docs/
+README.md
+AGENTS.md
+APPROVAL_POLICY_AUDIT.md
+COSTING_PROFILE_AUDIT.md
+E2E_TEST_AND_EXECUTIVE_REPORT.md
+FLOWCHART_ALIGNMENT_AUDIT.md
+PROJECT_HEALTH_CHECK.md
+e2e/
+tests/
+scripts/
+prisma/seed.ts
+playwright.config.ts
+playwright-report/
+test-results/
+blob-report/
+
+# Local database, backups, and source/customer files
+*.db
+*.db-*
+*.bak
+*.backup
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.pdf
+
+# Legacy Python prototype and local artifacts
+*.py
+__pycache__/
+*.py[cod]
+mermaid-diagram*.png
+*.log

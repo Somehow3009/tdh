@@ -1,0 +1,39 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
+import { destinationForRole, readApiPayload, type AppSessionUser } from "../lib/authSession";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username.trim(), password }) });
+      const payload = await readApiPayload(response);
+      if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "Đăng nhập không thành công.");
+      if (typeof payload.token !== "string" || !payload.user || typeof payload.user !== "object") throw new Error("Máy chủ trả về dữ liệu đăng nhập không hợp lệ.");
+      const user = payload.user as AppSessionUser;
+      sessionStorage.setItem("tdh_access_token", payload.token);
+      sessionStorage.setItem("tdh_user", JSON.stringify(user));
+      window.dispatchEvent(new Event("tdh-auth-changed"));
+      router.replace(destinationForRole(user));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể kết nối dịch vụ đăng nhập.");
+    } finally { setBusy(false); }
+  }
+
+  return <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10"><form onSubmit={(event) => void login(event)} className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-xl shadow-slate-200/60">
+    <p className="text-sm font-semibold uppercase tracking-[0.18em] text-blue-700">TD Shieldwood</p><h1 className="mt-3 text-3xl font-bold">Đăng nhập</h1><p className="mt-2 text-sm text-slate-500">Dùng tài khoản do Quản trị hệ thống cấp.</p>
+    <label className="mt-7 block text-sm font-medium">Tên đăng nhập<input required autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" /></label>
+    <label className="mt-5 block text-sm font-medium">Mật khẩu<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" /></label>
+    <p className="mt-3 text-xs text-slate-500">Quên mật khẩu? Liên hệ Quản trị hệ thống để được cấp mật khẩu tạm mới.</p>
+    {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    <button disabled={busy} className="mt-7 w-full rounded-xl bg-blue-700 px-5 py-3.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-60">{busy ? "Đang xác thực…" : "Đăng nhập"}</button>
+  </form></main>;
+}

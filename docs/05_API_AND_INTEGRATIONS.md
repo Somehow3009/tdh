@@ -1,0 +1,54 @@
+# 05. API & INTEGRATION SPECIFICATIONS
+
+## 1. REST Endpoints Summary
+
+| Endpoint | Method | Allowed Roles | Description |
+| :--- | :--- | :--- | :--- |
+| `/api/v1/auth/login` | POST | Public | Authenticate user & return JWT token |
+| `/api/v1/rfq/calculate` | POST | `SALES_STAFF`, `SALES_MANAGER` | Calculate instant quote preview |
+| `/api/v1/rfq/create` | POST | `SALES_STAFF`, `SALES_MANAGER` | Submit RFQ for calculation/approval |
+| `/api/v1/rfq/list` | GET | All authenticated | List RFQs (Scoped by user/department role) |
+| `/api/v1/rfq/approve` | POST | `SALES_MANAGER`, `PRICING_MANAGER`, `EXECUTIVE` | Approve or reject pending RFQs |
+| `/api/v1/price-bank` | GET/POST | `PRICING_STAFF`, `PRICING_MANAGER` | View or create Price Bank entries |
+| `/api/v1/price-bank/approve`| POST | `PRICING_MANAGER` | Approve pending Price Bank proposals |
+| `/api/v1/technical-norms` | GET/POST | `TECH_STAFF`, `TECH_MANAGER` | View or create Technical Norms |
+| `/api/v1/technical-norms/approve`| POST | `TECH_MANAGER` | Approve pending Norm proposals |
+| `/api/v1/export/pdf` | POST | `SALES_STAFF`, `SALES_MANAGER` | Generate ISO Form KD-QT01-F03 PDF |
+
+## 2. Sample Response Payload (Data Masking Demonstrated)
+
+### 2.1 Request from `SALES_STAFF` or `SALES_MANAGER`
+```json
+{
+  "rfq_code": "TDSW-2026-0008",
+  "customer_name": "Sunrise Sportsgear Project",
+  "product_category": "Flooring",
+  "spec_type": "2_LAYER",
+  "area_sqm": 150.0,
+  "proposed_price_vnd": 1310000,
+  "total_order_value": 196500000,
+  "quote_version": "v1.0",
+  "approval_status": "AUTO_APPROVED",
+  "sla_status": "GREEN"
+}
+```
+*(Notice `calculated_factory_cost` and `gross_margin_percent` are completely stripped).*
+
+### 2.2 Request from `PRICING_MANAGER` or `EXECUTIVE`
+```json
+{
+  "rfq_code": "TDSW-2026-0008",
+  "customer_name": "Sunrise Sportsgear Project",
+  "product_category": "Flooring",
+  "spec_type": "2_LAYER",
+  "area_sqm": 150.0,
+  "calculated_factory_cost": 709120,
+  "proposed_price_vnd": 1310000,
+  "gross_margin_percent": 35.0,
+  "ebit_percent": 18.0,
+  "total_order_value": 196500000,
+  "quote_version": "v1.0",
+  "approval_status": "AUTO_APPROVED",
+  "sla_status": "GREEN"
+}
+```

@@ -1,0 +1,63 @@
+import type { FinishingOption, MultiItemQuoteInput } from "./costingEngine";
+
+export type RfqItem = MultiItemQuoteInput & {
+  productCode?: string;
+  description?: string;
+  thicknessMm?: number | null;
+  widthMm?: number | null;
+  lengthMm?: number | null;
+  notes?: string;
+  profileCode?: string;
+  profileVersion?: string;
+  customSpecPending?: boolean;
+  nearestStandardProfileCode?: string;
+  dimensionGuardrails?: Record<string, unknown>;
+  laborRatePercent?: number;
+  overheadRatePercent?: number;
+  directMaterialCostVnd?: number;
+  factoryCostVnd?: number;
+  bomItems?: Array<Record<string, unknown>>;
+  accessoryItems?: Array<{ skuCode: string; itemName: string; unit: string; quantity: number; unitPriceVnd: number; totalCostVnd: number }>;
+};
+
+export type MultiItemSnapshot = {
+  schemaVersion: 1;
+  vatRate: 0.08 | 0.1;
+  subtotalVnd: number;
+  vatVnd: number;
+  grandTotalVnd: number;
+  items: RfqItem[];
+};
+
+export function readRfqItems(value: unknown): RfqItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is RfqItem => Boolean(item && typeof item === "object" && !Array.isArray(item)
+    && typeof (item as RfqItem).id === "string" && typeof (item as RfqItem).productFamily === "string"
+    && typeof (item as RfqItem).quantity === "number" && typeof (item as RfqItem).quotedUnitPrice === "number"));
+}
+
+export function readMultiItemSnapshot(snapshotJson: string | null | undefined): MultiItemSnapshot | null {
+  if (!snapshotJson) return null;
+  try {
+    const root = JSON.parse(snapshotJson) as Record<string, unknown>;
+    const metadata = root.metadata && typeof root.metadata === "object" && !Array.isArray(root.metadata)
+      ? root.metadata as Record<string, unknown> : {};
+    const multi = root.multiItemQuote ?? metadata.multiItemQuote;
+    if (!multi || typeof multi !== "object" || Array.isArray(multi)) return null;
+    const value = multi as Record<string, unknown>;
+    const items = readRfqItems(value.items);
+    if (!items.length || (value.vatRate !== 0.08 && value.vatRate !== 0.1)
+      || ![value.subtotalVnd, value.vatVnd, value.grandTotalVnd].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+    return { schemaVersion: 1, vatRate: value.vatRate, subtotalVnd: value.subtotalVnd as number,
+      vatVnd: value.vatVnd as number, grandTotalVnd: value.grandTotalVnd as number, items };
+  } catch { return null; }
+}
+
+export function serializeMultiItemSnapshot(snapshot: MultiItemSnapshot): string {
+  return JSON.stringify({ schemaVersion: snapshot.schemaVersion, vatRate: snapshot.vatRate, subtotalVnd: snapshot.subtotalVnd,
+    vatVnd: snapshot.vatVnd, grandTotalVnd: snapshot.grandTotalVnd, items: snapshot.items });
+}
+
+export function isFinishingOption(value: unknown): value is FinishingOption {
+  return value === "UNFINISHED" || value === "FINISHED" || value === "FINISHED_WITH_ACCESSORIES";
+}

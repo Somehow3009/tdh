@@ -1,0 +1,151 @@
+# 04. DATA MODEL & DATABASE SCHEMA
+
+## 1. DBML Specification
+```dbml
+Enum DepartmentCode {
+  SALES
+  TECHNICAL
+  PRICING
+  EXECUTIVE
+}
+
+Enum PositionLevel {
+  STAFF
+  MANAGER
+}
+
+Enum DataStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  ARCHIVED
+}
+
+Enum ApprovalStatus {
+  AUTO_APPROVED
+  PENDING_SALES_MGR
+  PENDING_PRICING
+  PENDING_EXEC
+  APPROVED
+  REJECTED
+}
+
+Table users {
+  id integer [primary key, increment]
+  username varchar [not null, unique]
+  full_name varchar [not null]
+  department_code DepartmentCode [not null]
+  position_level PositionLevel [not null]
+  manager_id integer [ref: > users.id]
+  created_at timestamp [default: `now()`]
+}
+
+Table price_bank {
+  id integer [primary key, increment]
+  material_code varchar [not null]
+  material_name varchar [not null]
+  unit varchar [not null]
+  unit_price_vnd decimal [not null]
+  status DataStatus [default: 'ACTIVE']
+  price_version varchar [default: 'price_v2026.1']
+  created_by integer [ref: > users.id]
+  approved_by integer [ref: > users.id]
+  updated_at timestamp [default: `now()`]
+}
+
+Table technical_norms {
+  id integer [primary key, increment]
+  structure_type varchar [not null]
+  wood_yield_factor decimal [not null]
+  glue_norm_kg_sqm decimal [not null]
+  status DataStatus [default: 'ACTIVE']
+  norm_version varchar [default: 'norm_v2026.1']
+  created_by integer [ref: > users.id]
+  approved_by integer [ref: > users.id]
+  updated_at timestamp [default: `now()`]
+}
+
+Table rfq_quotations {
+  id integer [primary key, increment]
+  rfq_code varchar [unique, not null]
+  customer_name varchar [not null]
+  product_category varchar [not null]
+  spec_type varchar [not null]
+  wood_face_type varchar [not null]
+  sub_frame_package varchar
+  area_sqm decimal [not null]
+  sales_multiplier decimal [default: 1.0]
+  calculated_factory_cost decimal [not null]
+  proposed_price_vnd decimal [not null]
+  quote_version varchar [default: 'v1.0']
+  approval_status ApprovalStatus [default: 'AUTO_APPROVED']
+  sla_status varchar [default: 'GREEN']
+  created_by_user_id integer [ref: > users.id, not null]
+  assigned_manager_id integer [ref: > users.id]
+  created_at timestamp [default: `now()`]
+}
+```
+
+## 2. PostgreSQL DDL SQL Schema
+```sql
+CREATE TYPE department_code_enum AS ENUM ('SALES', 'TECHNICAL', 'PRICING', 'EXECUTIVE');
+CREATE TYPE position_level_enum AS ENUM ('STAFF', 'MANAGER');
+CREATE TYPE data_status_enum AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'ARCHIVED');
+CREATE TYPE approval_status_enum AS ENUM ('AUTO_APPROVED', 'PENDING_SALES_MGR', 'PENDING_PRICING', 'PENDING_EXEC', 'APPROVED', 'REJECTED');
+
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    department_code department_code_enum NOT NULL,
+    position_level position_level_enum NOT NULL,
+    manager_id INT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE price_bank (
+    id SERIAL PRIMARY KEY,
+    material_code VARCHAR(50) NOT NULL,
+    material_name VARCHAR(150) NOT NULL,
+    unit VARCHAR(20) NOT NULL,
+    unit_price_vnd NUMERIC(15, 2) NOT NULL,
+    status data_status_enum DEFAULT 'ACTIVE',
+    price_version VARCHAR(20) DEFAULT 'price_v2026.1',
+    created_by INT REFERENCES users(id),
+    approved_by INT REFERENCES users(id),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE technical_norms (
+    id SERIAL PRIMARY KEY,
+    structure_type VARCHAR(50) NOT NULL,
+    wood_yield_factor NUMERIC(5, 2) NOT NULL,
+    glue_norm_kg_sqm NUMERIC(5, 2) NOT NULL,
+    status data_status_enum DEFAULT 'ACTIVE',
+    norm_version VARCHAR(20) DEFAULT 'norm_v2026.1',
+    created_by INT REFERENCES users(id),
+    approved_by INT REFERENCES users(id),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE rfq_quotations (
+    id SERIAL PRIMARY KEY,
+    rfq_code VARCHAR(50) UNIQUE NOT NULL,
+    customer_name VARCHAR(150) NOT NULL,
+    product_category VARCHAR(50) NOT NULL,
+    spec_type VARCHAR(50) NOT NULL,
+    wood_face_type VARCHAR(50) NOT NULL,
+    sub_frame_package VARCHAR(20),
+    area_sqm NUMERIC(10, 2) NOT NULL,
+    sales_multiplier NUMERIC(5, 2) DEFAULT 1.0,
+    calculated_factory_cost NUMERIC(15, 2) NOT NULL,
+    proposed_price_vnd NUMERIC(15, 2) NOT NULL,
+    quote_version VARCHAR(10) DEFAULT 'v1.0',
+    approval_status approval_status_enum DEFAULT 'AUTO_APPROVED',
+    sla_status VARCHAR(10) DEFAULT 'GREEN',
+    created_by_user_id INT REFERENCES users(id) NOT NULL,
+    assigned_manager_id INT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```

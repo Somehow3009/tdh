@@ -1,0 +1,48 @@
+node_modules/
+.next/
+.next-*/
+dist/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.bak
+*.backup
+test-results/
+playwright-report/
+coverage/
+.next-codex-check/
+.next-dev-codex/
+.next-qa/
+.tmp/e2e/
+.tmp/
+.tmp_prisma_*/
+
+# Legacy Python prototype and local interpreter output
+__pycache__/
+*.py[cod]
+/app.py
+/init_db.py
+/test_costing.py
+
+# Local editor/agent integrations. Keep these on the developer machine, not in Git.
+.cursor/
+.kilo/
+.mcp.json
+
+# Source/sample datasets and customer/project documents. Keep outside the repository.
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.pdf
+!TDH_MVP_Test_Matrix.xlsx
+
+# Playwright
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
