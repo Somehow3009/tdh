@@ -11,6 +11,7 @@ import { CurrencySelector, useCurrency } from "../lib/currency";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { roundPercent, roundVND } from "../../server/services/mathUtils";
 import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/numberFormat";
+import { createIdempotencyKey } from "../lib/idempotency";
 
 type BomRow = {
   id: number; componentCode: string | null; componentName: string; costCategory: string;
@@ -93,6 +94,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
   const [material, setMaterial] = useState<Record<string, { skuCode: string; quantity: string }>>({});
   const [form, setForm] = useState({ direct: "", ratio: "54", fx: "26100", labor: "7.5", overhead: "3.5", reason: "" });
   const versionRef = useRef("");
+  const mutationKeyRef = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const token = sessionStorage.getItem("tdh_access_token") ?? "";
@@ -137,12 +139,15 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
   }, [role, skuSearch]);
 
   async function submit(url: string, data: unknown) {
+    if (busy) return;
+    const requestKey = mutationKeyRef.current ?? (mutationKeyRef.current = createIdempotencyKey());
     setBusy(true); setError("");
     try {
       const response = await fetch(url, { method: "POST", headers: {
-        "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}`,
+        "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}`, "x-idempotency-key": requestKey,
       }, body: JSON.stringify(data) });
       const payload = await response.json();
+      if (response.ok) mutationKeyRef.current = null;
       if (!response.ok) throw new Error(payload.error ?? "Không lưu được thay đổi");
       notifyRfqUpdated();
       await refresh();

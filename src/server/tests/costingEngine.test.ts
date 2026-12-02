@@ -379,6 +379,16 @@ test("assesses the approval Cost/Price threshold against base target price, not 
   assert.equal(assessment.compliant, true);
 });
 
+test("cost-price assessment uses the configured policy threshold on the raw ratio", () => {
+  const policy = { maxBaselineCostPriceRatio: 0.56, executiveMinMultiplier: 0.95,
+    executiveMinContractVnd: 500_000_000, managerMaxFactoryCostIncreasePercent: 5 };
+  const assessment = assessCostPriceRatio({ factoryCostVnd: 560_000.001, baseTargetPriceVnd: 1_000_000,
+    proposedPriceVnd: 1_000_000, baselineCostPriceRatio: 0.560000001, salesMultiplier: 1, bomItems: [], approvalPolicy: policy });
+  assert.equal(assessment.thresholdPercent, 56);
+  assert.equal(assessment.ratioPercent, 56);
+  assert.equal(assessment.compliant, false);
+});
+
 test("uses the persisted unrounded Master ratio in Cost/Price assessment", () => {
   const assessment = assessCostPriceRatio({ factoryCostVnd: 832_000, proposedPriceVnd: 1_480_000,
     baseTargetPriceVnd: 1_540_000, baselineCostPriceRatio: 0.54, salesMultiplier: 0.96, bomItems: [] });

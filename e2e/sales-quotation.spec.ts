@@ -19,6 +19,7 @@ test("Sales calculates a configured TDSW quote, keeps costs masked, and persists
   await form.getByLabel("Tên khách hàng").fill(`QA TDSW ${new Date().toISOString()}`);
   await form.getByLabel("Tên dự án / hạng mục (tùy chọn)").fill("E2E isolated quotation");
   const category = form.getByLabel("Nhóm sản phẩm");
+  await expect.poll(() => category.locator('option[value="INDOOR_FLOORING"]').count(), { timeout: 30_000 }).toBe(1);
   if (await category.inputValue() !== "INDOOR_FLOORING") await category.selectOption("INDOOR_FLOORING");
 
   const wood = form.locator("label").filter({ hasText: "Gỗ mặt / veneer" }).locator("select");
@@ -51,9 +52,9 @@ test("Sales calculates a configured TDSW quote, keeps costs masked, and persists
   for (const blockedField of ["calculatedFactoryCost", "woodYieldFactor", "grossMarginPercent", "baselineCostPriceRatio", "costBreakdown"]) {
     expect(calculated).not.toHaveProperty(blockedField);
   }
-  await expect(page.getByText(/SLA \d{2}:\d{2}:\d{2}/)).toBeVisible();
+  await expect(page.getByText(/SLA \d{2}:\d{2}/)).toBeVisible();
   await expect(page.locator("main")).not.toContainText(/Factory Cost|Giá vốn xưởng|Gross Margin|Yield factor/i);
-  await expect(page.getByLabel("Hệ số bán")).toBeVisible();
+  await expect(page.getByLabel("Hệ số kinh doanh toàn RFQ")).toBeVisible();
 
   const saveResponsePromise = page.waitForResponse((response) => response.url().includes("/api/v1/quotations/create"));
   await page.locator("main").getByRole("button", { name: /Lưu RFQ|Gửi yêu cầu bóc tách/i }).click();

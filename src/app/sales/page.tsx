@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { roundPercent, roundVND } from "../../server/services/mathUtils";
 import { TDSW_RUNTIME_CATEGORY_LABELS, TDSW_RUNTIME_WORKBOOKS } from "../../shared/tdswCatalog";
 import RfqHistoryTable from "../components/RfqHistoryTable";
@@ -11,6 +11,7 @@ import SalesRfqDetailModal from "../components/SalesRfqDetailModal";
 import RoleGate from "../components/RoleGate";
 import { CurrencySelector, useCurrency } from "../lib/currency";
 import { RFQ_OPEN_EVENT, useLiveRefresh } from "../lib/liveRefresh";
+import { createIdempotencyKey } from "../lib/idempotency";
 import { formatCompactNumber, formatDimensionMm } from "../lib/numberFormat";
 
 type QuoteResult = {
@@ -474,6 +475,7 @@ function SalesPortal() {
   const [excelPreviewOpen, setExcelPreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const saveIdempotencyKey = useRef<string | null>(null);
   const [estimateSlaDeadline, setEstimateSlaDeadline] = useState<string | null>(null);
   const [clockMs, setClockMs] = useState(() => Date.now());
 
@@ -798,6 +800,7 @@ function SalesPortal() {
   }, [salesMultiplier, areaSqm, thicknessMm, widthMm, lengthMm, specType, productCategory, woodFaceType, woodFaceCode, finishType, subFramePackage, solidThicknessM, selectedProfileCode, useMasterOverrides, additionalItems, firstFinishingOption]);
 
   async function saveQuotation() {
+    if (busy) return;
     if (!result?.isCalculated || calculatedSignature !== currentSignature()) {
       setError("Hãy tính lại báo giá sau thay đổi gần nhất trước khi lưu.");
       return;
@@ -814,8 +817,9 @@ function SalesPortal() {
     setBusy(true); setError("");
     try {
       const revisionId = editingRfqId;
+      const requestKey = saveIdempotencyKey.current ?? (saveIdempotencyKey.current = createIdempotencyKey());
       const response = await fetch(revisionId ? `/api/v1/quotations/${revisionId}/revise` : "/api/v1/quotations/create", {
-        method: "POST", headers: { "Content-Type": "application/json", ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}) },
+        method: "POST", headers: { "Content-Type": "application/json", "x-idempotency-key": requestKey, ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}) },
         body: JSON.stringify(editingRfqId === null ? {
           customerName, customerType, projectName, salesMultiplier: requestedMultiplier,
           items: buildMultiItems(requestedMultiplier).map((item) => ({ ...item, salesMultiplier: requestedMultiplier })), vatRate, useMasterOverrides,
@@ -833,6 +837,7 @@ function SalesPortal() {
           ...(editingRfqId ? { revisionReason } : {}) }),
       });
       const payload = await response.json();
+      if (response.ok) saveIdempotencyKey.current = null;
       if (payload.status === "UNCONFIGURED") { setResult(payload as QuoteResult); return; }
       if (!response.ok) throw new Error(payload.error ?? "Không lưu được báo giá");
       const saved = revisionId ? payload.quotation : payload;

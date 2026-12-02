@@ -5,7 +5,9 @@ export const API_BASE_URL = "http://127.0.0.1:4001";
 export const E2E_PASSWORD = getE2ETestPassword();
 
 export async function loginViaUi(page: Page, username: string, destination: string) {
-  await page.goto("/login");
+  // Keep the hydrated login page ready before clicking; raise the timeout for
+  // the cold Next.js compile on isolated Windows E2E runs.
+  await page.goto("/login", { waitUntil: "load", timeout: 60_000 });
   await page.getByLabel("Tên đăng nhập").fill(username);
   await page.getByLabel("Mật khẩu").fill(E2E_PASSWORD);
   const [loginResponse] = await Promise.all([

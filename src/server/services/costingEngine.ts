@@ -1,6 +1,7 @@
 import { roundPercent, roundVND } from "./mathUtils";
+import { DEFAULT_APPROVAL_POLICY, type ApprovalPolicy } from "./approvalPolicy";
 
-export const DEFAULT_COST_PRICE_RATIO = 0.54;
+export const DEFAULT_COST_PRICE_RATIO = DEFAULT_APPROVAL_POLICY.maxBaselineCostPriceRatio;
 export const PRICE_ROUNDING_UNIT_VND = 5_000;
 export const DIRECT_LABOR_RATE = 0.075;
 export const UNFINISHED_LABOR_RATE = 0.06;
@@ -17,31 +18,39 @@ export function resolveInitialRfqStage(approvalStatus: RfqApprovalStatus, bomRec
 }
 
 /** One approval policy shared by quote preview, persistence and revisions. */
-export function resolveRfqApprovalStatus(costPriceRatio: number, salesMultiplier: number, totalOrderValueVnd: number): RfqApprovalStatus {
-  if (![costPriceRatio, salesMultiplier, totalOrderValueVnd].every(Number.isFinite) || costPriceRatio < 0 || salesMultiplier <= 0 || totalOrderValueVnd < 0) {
+export function resolveRfqApprovalStatus(
+  costPriceRatio: number,
+  salesMultiplier: number,
+  totalOrderValueVnd: number,
+  policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY,
+  factoryCostIncreasePercent = 0,
+): RfqApprovalStatus {
+  if (![costPriceRatio, salesMultiplier, totalOrderValueVnd, factoryCostIncreasePercent].every(Number.isFinite)
+    || costPriceRatio < 0 || salesMultiplier <= 0 || totalOrderValueVnd < 0 || factoryCostIncreasePercent < -100) {
     throw new RangeError("Approval inputs must be valid non-negative numbers");
   }
-  // Ignore machine precision noise at the boundary. This tolerance is far
-  // below any meaningful business difference (0.0000001 percentage points).
-  if (costPriceRatio > DEFAULT_COST_PRICE_RATIO + 1e-9 || salesMultiplier < 0.95 || totalOrderValueVnd >= 500_000_000) return "PENDING_EXEC";
-  if (salesMultiplier < 1) return "PENDING_SALES_MGR";
+  // Compare the unrounded ratio; rounding is only for responses and display.
+  if (costPriceRatio > policy.maxBaselineCostPriceRatio
+    || salesMultiplier < policy.executiveMinMultiplier
+    || totalOrderValueVnd >= policy.executiveMinContractVnd
+    || factoryCostIncreasePercent > policy.managerMaxFactoryCostIncreasePercent) return "PENDING_EXEC";
+  if (salesMultiplier < 1 || factoryCostIncreasePercent > 0) return "PENDING_SALES_MGR";
   return "AUTO_APPROVED";
 }
 
 /** Explain the same baseline-price policy used to persist the approval status. */
-export function explainRfqApproval(costPriceRatio: number, salesMultiplier: number, totalOrderValueVnd: number): string {
-  const status = resolveRfqApprovalStatus(costPriceRatio, salesMultiplier, totalOrderValueVnd);
+export function explainRfqApproval(costPriceRatio: number, salesMultiplier: number, totalOrderValueVnd: number, policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY): string {
+  const status = resolveRfqApprovalStatus(costPriceRatio, salesMultiplier, totalOrderValueVnd, policy);
   const discountPercent = Math.max(0, (1 - salesMultiplier) * 100);
+  const baselineLimitPercent = (policy.maxBaselineCostPriceRatio * 100).toFixed(2).replace(/\.?0+$/, "");
   const reasons: string[] = [];
-  if (salesMultiplier < 1) reasons.push(`Chiết khấu ${discountPercent.toFixed(1)}% (hệ số ${salesMultiplier.toFixed(2)})`);
-  if (costPriceRatio > DEFAULT_COST_PRICE_RATIO) reasons.push(`Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}% > 54%`);
-  if (totalOrderValueVnd >= 500_000_000) reasons.push(`Giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ ≥ 500.000.000 VNĐ`);
-
+  if (salesMultiplier < 1) reasons.push(`Chiết khấu ${discountPercent.toFixed(1)}% (Hệ số kinh doanh ${salesMultiplier.toFixed(2)})`);
+  if (costPriceRatio > policy.maxBaselineCostPriceRatio) reasons.push(`Rủi ro tài chính: Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}% > ${baselineLimitPercent}%`);
+  if (totalOrderValueVnd >= policy.executiveMinContractVnd) reasons.push(`Giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ đạt/vượt ngưỡng ${Math.round(policy.executiveMinContractVnd).toLocaleString("vi-VN")} VNĐ`);
   if (status === "PENDING_EXEC") return `${reasons.join("; ")} → Cần Giám đốc Điều hành (Sếp Hiếu) duyệt ngoại lệ.`;
-  if (status === "PENDING_SALES_MGR") return `Chiết khấu ${discountPercent.toFixed(1)}% (hệ số ${salesMultiplier.toFixed(2)}); Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}%) → Chị Dung (Giám đốc Sales) duyệt.`;
-  return `Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}%, hệ số ${salesMultiplier.toFixed(2)}, giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ → AUTO_APPROVED.`;
+  if (status === "PENDING_SALES_MGR") return `${reasons.join("; ")} → Cần Giám đốc Sales (Chị Dung) duyệt.`;
+  return `Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}%, hệ số kinh doanh ${salesMultiplier.toFixed(2)}, giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ → AUTO_APPROVED.`;
 }
-
 export function convertPricePerPlywoodSheetToSqm(pricePerSheetVnd: number): number {
   requireNonNegative(pricePerSheetVnd, "pricePerSheetVnd");
   return pricePerSheetVnd / PLYWOOD_SHEET_AREA_SQM;
@@ -95,7 +104,7 @@ export interface MultiItemTotals {
 }
 
 /** Computes quote-level tax and approval from validated, already-costed item rows. */
-export function calculateMultiItemTotals(items: readonly MultiItemQuoteInput[], vatRate: number): MultiItemTotals {
+export function calculateMultiItemTotals(items: readonly MultiItemQuoteInput[], vatRate: number, policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY): MultiItemTotals {
   if (!items.length) throw new RangeError("At least one quotation item is required");
   if (vatRate !== 0.08 && vatRate !== 0.1) throw new RangeError("VAT rate must be 8% or 10%");
   for (const [index, item] of items.entries()) {
@@ -106,13 +115,18 @@ export function calculateMultiItemTotals(items: readonly MultiItemQuoteInput[], 
       throw new RangeError(`Quotation item ${index + 1} contains invalid fields`);
     }
   }
-  const subtotalVnd = roundVND(items.reduce((total, item) => total + item.subtotalAmountVnd, 0));
-  const vatVnd = roundVND(subtotalVnd * vatRate);
-  const grandTotalVnd = roundVND(subtotalVnd + vatVnd);
-  const anyExecutiveRisk = items.some((item) => item.multiplier < 0.95 || item.baselineCostPriceRatio > DEFAULT_COST_PRICE_RATIO);
-  const hasManagerDiscount = items.some((item) => item.multiplier >= 0.95 && item.multiplier < 1);
-  const approvalStatus: RfqApprovalStatus = grandTotalVnd >= 500_000_000 || anyExecutiveRisk
-    ? "PENDING_EXEC" : hasManagerDiscount ? "PENDING_SALES_MGR" : "AUTO_APPROVED";
+  const subtotalExact = items.reduce((total, item) => total + item.subtotalAmountVnd, 0);
+  const vatExact = subtotalExact * vatRate;
+  const grandTotalExact = subtotalExact + vatExact;
+  const subtotalVnd = roundVND(subtotalExact);
+  const vatVnd = roundVND(vatExact);
+  const grandTotalVnd = roundVND(grandTotalExact);
+  const approvalStatus = resolveRfqApprovalStatus(
+    Math.max(...items.map((item) => item.baselineCostPriceRatio)),
+    Math.min(...items.map((item) => item.multiplier)),
+    grandTotalExact,
+    policy,
+  );
   return { subtotalVnd, vatRate, vatVnd, grandTotalVnd, approvalStatus };
 }
 
@@ -166,9 +180,9 @@ export function buildManufacturingProcessSteps(input: { bomItems: Array<Pick<Cos
   ];
 }
 
-export function assessCostPriceRatio(input: { factoryCostVnd: number; proposedPriceVnd: number; baseTargetPriceVnd?: number; baselineCostPriceRatio?: number; salesMultiplier: number; bomItems: Array<Pick<CostingBomComponent, "componentName" | "costCategory" | "yieldFactor" | "netVolumeM3" | "unitCostVnd" | "totalCostVnd" | "chemicalTreatment" | "paintType">> }): CostPriceRatioAssessment {
+export function assessCostPriceRatio(input: { factoryCostVnd: number; proposedPriceVnd: number; baseTargetPriceVnd?: number; baselineCostPriceRatio?: number; salesMultiplier: number; bomItems: Array<Pick<CostingBomComponent, "componentName" | "costCategory" | "yieldFactor" | "netVolumeM3" | "unitCostVnd" | "totalCostVnd" | "chemicalTreatment" | "paintType">>; approvalPolicy?: ApprovalPolicy }): CostPriceRatioAssessment {
   const thresholdPrice = input.baseTargetPriceVnd ?? input.proposedPriceVnd;
-  const ratioPercent = input.baselineCostPriceRatio !== undefined
+  const ratioPercentExact = input.baselineCostPriceRatio !== undefined
     ? input.baselineCostPriceRatio * 100 : thresholdPrice > 0 ? input.factoryCostVnd / thresholdPrice * 100 : 0;
   const drivers: string[] = [];
   if (input.salesMultiplier < 1) {
@@ -185,7 +199,8 @@ export function assessCostPriceRatio(input: { factoryCostVnd: number; proposedPr
     if (item.chemicalTreatment === "H4" && item.totalCostVnd > 0) drivers.push("Có xử lý H4 trong BOM (+" + Math.round(item.totalCostVnd).toLocaleString("vi-VN") + " VND/m²).");
     if (item.costCategory === "PAINT" && item.paintType && !/flooring/i.test(item.paintType) && item.totalCostVnd > 0) drivers.push("Hệ sơn " + item.paintType + " trong BOM (+" + Math.round(item.totalCostVnd).toLocaleString("vi-VN") + " VND/m²).");
   }
-  return { ratioPercent, thresholdPercent: 54, compliant: ratioPercent <= 54 + 1e-7, drivers };
+  const thresholdPercent = (input.approvalPolicy ?? DEFAULT_APPROVAL_POLICY).maxBaselineCostPriceRatio * 100;
+  return { ratioPercent: roundPercent(ratioPercentExact), thresholdPercent: roundPercent(thresholdPercent), compliant: ratioPercentExact <= thresholdPercent, drivers };
 }
 
 export interface FactoryCostBreakdown {

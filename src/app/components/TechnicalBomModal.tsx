@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import RfqVersionHistoryPanel from "./RfqVersionHistoryPanel";
 import RfqDetailShell, { RfqDetailTab } from "./RfqDetailShell";
 import { notifyRfqUpdated, useLiveRefresh } from "../lib/liveRefresh";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { formatCompactNumber, formatDimensionMm } from "../lib/numberFormat";
+import { createIdempotencyKey } from "../lib/idempotency";
 
 type BomItem = {
   id: number;
@@ -60,6 +61,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [changeReason, setChangeReason] = useState("");
+  const mutationKeyRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     const token = sessionStorage.getItem("tdh_access_token") ?? "";
@@ -110,6 +112,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
   const accessoryItems = items.filter((item) => ["PACKAGING", "ACCESSORY"].includes(item.costCategory));
 
   async function save() {
+    if (saving) return;
     const changes = Object.entries(edits).filter(([, edit]) => Object.keys(edit).length > 0).map(([id, edit]) => ({ id: Number(id), ...edit }));
     if (!changes.length) { setError("Nhập thông số cần cập nhật."); return; }
     if (!changeReason.trim()) { setError("Nhập lý do điều chỉnh BOM trước khi lưu."); return; }
@@ -125,12 +128,14 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
     setSaving(true);
     setError("");
     try {
+      const requestKey = mutationKeyRef.current ?? (mutationKeyRef.current = createIdempotencyKey());
       const response = await fetch(`/api/v1/quotations/${quotationId}/bom/recalculate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}`, "x-idempotency-key": requestKey },
         body: JSON.stringify({ changes, reason: changeReason.trim() }),
       });
       const body = await response.json();
+      if (response.ok) mutationKeyRef.current = null;
       if (!response.ok) throw new Error(body.error ?? "Không tính lại được BOM");
       setEdits({});
       setChangeReason("");

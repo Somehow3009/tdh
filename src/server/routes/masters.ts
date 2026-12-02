@@ -4,6 +4,7 @@ import multer from "multer";
 import type { Response } from "express";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
 import { buildPriceBankWorkbook, inferMaterialGroup, parsePriceBankWorkbook, PRICE_BANK_GROUPS } from "../services/priceBankExcel";
+import { APPROVAL_POLICY_SETTING_KEYS, approvalPolicyFromSettings, DEFAULT_APPROVAL_POLICY } from "../services/approvalPolicy";
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -12,9 +13,11 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 
 router.get("/settings", async (request: AuthenticatedRequest, response) => {
   if (!allow(request, response, ["PRICING_STAFF", "PRICING_MANAGER"])) return;
-  const rows = await prisma.systemSetting.findMany({ where: { settingKey: { in: ["USD_VND_RATE", "COST_PRICE_RATIO"] } } });
+  const rows = await prisma.systemSetting.findMany({ where: { settingKey: { in: ["USD_VND_RATE", "COST_PRICE_RATIO", ...Object.values(APPROVAL_POLICY_SETTING_KEYS)] } } });
   const settings = Object.fromEntries(rows.map((row) => [row.settingKey, row.numberValue]));
-  response.json({ USD_VND_RATE: settings.USD_VND_RATE ?? 26_100, COST_PRICE_RATIO: settings.COST_PRICE_RATIO ?? 0.54 });
+  const policy = approvalPolicyFromSettings(rows);
+  response.json({ USD_VND_RATE: settings.USD_VND_RATE ?? 26_100, COST_PRICE_RATIO: settings.COST_PRICE_RATIO ?? DEFAULT_APPROVAL_POLICY.maxBaselineCostPriceRatio,
+    approvalPolicy: policy });
 });
 
 router.put("/settings", async (request: AuthenticatedRequest, response) => {
@@ -25,12 +28,25 @@ router.put("/settings", async (request: AuthenticatedRequest, response) => {
     response.status(400).json({ error: "usdVndRate must be positive and costPriceRatio must be in (0, 1]" });
     return;
   }
+  const settingRows = await prisma.systemSetting.findMany({ where: { settingKey: { in: Object.values(APPROVAL_POLICY_SETTING_KEYS) } } });
+  const existingPolicy = approvalPolicyFromSettings(settingRows);
+  const bodyPolicy = request.body?.approvalPolicy && typeof request.body.approvalPolicy === "object" ? request.body.approvalPolicy : {};
+  const approvalPolicy = approvalPolicyFromSettings([
+    { settingKey: APPROVAL_POLICY_SETTING_KEYS.maxBaselineCostPriceRatio, numberValue: typeof bodyPolicy.maxBaselineCostPriceRatio === "number" ? bodyPolicy.maxBaselineCostPriceRatio : costPriceRatio },
+    { settingKey: APPROVAL_POLICY_SETTING_KEYS.executiveMinMultiplier, numberValue: typeof bodyPolicy.executiveMinMultiplier === "number" ? bodyPolicy.executiveMinMultiplier : existingPolicy.executiveMinMultiplier },
+    { settingKey: APPROVAL_POLICY_SETTING_KEYS.executiveMinContractVnd, numberValue: typeof bodyPolicy.executiveMinContractVnd === "number" ? bodyPolicy.executiveMinContractVnd : existingPolicy.executiveMinContractVnd },
+    { settingKey: APPROVAL_POLICY_SETTING_KEYS.managerMaxFactoryCostIncreasePercent, numberValue: typeof bodyPolicy.managerMaxFactoryCostIncreasePercent === "number" ? bodyPolicy.managerMaxFactoryCostIncreasePercent : existingPolicy.managerMaxFactoryCostIncreasePercent },
+  ]);
   const updatedAt = new Date();
   const result = await prisma.$transaction([
     prisma.systemSetting.upsert({ where: { settingKey: "USD_VND_RATE" }, update: { numberValue: usdVndRate, updatedAt }, create: { settingKey: "USD_VND_RATE", numberValue: usdVndRate } }),
     prisma.systemSetting.upsert({ where: { settingKey: "COST_PRICE_RATIO" }, update: { numberValue: costPriceRatio, updatedAt }, create: { settingKey: "COST_PRICE_RATIO", numberValue: costPriceRatio } }),
+    ...Object.entries(APPROVAL_POLICY_SETTING_KEYS).map(([policyKey, settingKey]) => prisma.systemSetting.upsert({
+      where: { settingKey }, update: { numberValue: approvalPolicy[policyKey as keyof typeof approvalPolicy], updatedAt },
+      create: { settingKey, numberValue: approvalPolicy[policyKey as keyof typeof approvalPolicy] },
+    })),
   ]);
-  response.json({ USD_VND_RATE: result[0].numberValue, COST_PRICE_RATIO: result[1].numberValue });
+  response.json({ USD_VND_RATE: result[0].numberValue, COST_PRICE_RATIO: result[1].numberValue, approvalPolicy });
 });
 
 function allow(request: AuthenticatedRequest, response: Response, roles: string[]): boolean {

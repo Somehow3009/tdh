@@ -27,6 +27,14 @@ test("financial override routes discounts and large orders while preserving the 
   assert.equal(calculateFinancialOverride({ ...input, costPriceRatio: 0.54, salesMultiplier: 1, areaSqm: 550 }).approvalStatus, "PENDING_EXEC");
 });
 
+test("financial override accepts and applies the database approval policy", () => {
+  const result = calculateFinancialOverride({ directMaterialCostVnd: 500_000, costPriceRatio: 0.54, exchangeRateUsd: 26_100,
+    laborRatePercent: 7.5, overheadRatePercent: 3.5, salesMultiplier: 1, areaSqm: 100,
+    approvalPolicy: { maxBaselineCostPriceRatio: 0.55, executiveMinMultiplier: 0.9,
+      executiveMinContractVnd: 750_000_000, managerMaxFactoryCostIncreasePercent: 7 } });
+  assert.equal(result.approvalStatus, "AUTO_APPROVED");
+});
+
 test("version variance calculates VND and percentage changes, including zero baseline", () => {
   assert.deepEqual(calculateFactoryCostVariance(700_000, 770_000), {
     previousVnd: 700_000, currentVnd: 770_000, deltaVnd: 70_000, deltaPercent: 10,

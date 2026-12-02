@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaClient, DepartmentCode, PositionLevel, SystemRole, DataStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { APPROVAL_POLICY_SETTING_KEYS, DEFAULT_APPROVAL_POLICY } from "../src/server/services/approvalPolicy";
 
 const prisma = new PrismaClient();
 const seedPassword = process.env.TDH_SEED_PASSWORD ?? "";
@@ -82,7 +83,10 @@ async function main() {
     });
   }
   await prisma.systemSetting.upsert({ where: { settingKey: "USD_VND_RATE" }, update: {}, create: { settingKey: "USD_VND_RATE", numberValue: 26_100 } });
-  await prisma.systemSetting.upsert({ where: { settingKey: "COST_PRICE_RATIO" }, update: {}, create: { settingKey: "COST_PRICE_RATIO", numberValue: 0.54 } });
+  await prisma.systemSetting.upsert({ where: { settingKey: "COST_PRICE_RATIO" }, update: {}, create: { settingKey: "COST_PRICE_RATIO", numberValue: DEFAULT_APPROVAL_POLICY.maxBaselineCostPriceRatio } });
+  for (const [policyKey, settingKey] of Object.entries(APPROVAL_POLICY_SETTING_KEYS)) {
+    await prisma.systemSetting.upsert({ where: { settingKey }, update: {}, create: { settingKey, numberValue: DEFAULT_APPROVAL_POLICY[policyKey as keyof typeof DEFAULT_APPROVAL_POLICY] } });
+  }
 }
 
 main()

@@ -5,6 +5,7 @@ import authRouter from "./routes/auth";
 import mastersRouter from "./routes/masters";
 import executiveRouter from "./routes/executive";
 import usersRouter from "./routes/users";
+import { logger } from "./utils/logger";
 
 const app = express();
 app.use(express.json());
@@ -17,4 +18,4 @@ app.use("/api/v1/analytics", analyticsRouter);
 app.use("/api/v1/admin/users", usersRouter);
 
 const port = Number(process.env.API_PORT ?? 4000);
-app.listen(port, () => console.log(`TDH API listening on port ${port}`));
+app.listen(port, () => logger.info({ event: "API_LISTENING", port }));

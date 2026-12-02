@@ -1,4 +1,5 @@
 import { resolveRfqApprovalStatus, type RfqApprovalStatus } from "./costingEngine";
+import { DEFAULT_APPROVAL_POLICY, type ApprovalPolicy } from "./approvalPolicy";
 
 export function incrementQuoteVersion(current: string): string {
   const match = /^v(\d+)\.(\d+)$/.exec(current);
@@ -16,6 +17,7 @@ export function resolveSalesRevisionApproval(input: {
   previousSalesMultiplier: number;
   salesMultiplier: number;
   totalOrderValueVnd: number;
+  approvalPolicy?: ApprovalPolicy;
 }): { approvalStatus: RfqApprovalStatus; costPriceRatio: number; requiresReapproval: boolean } {
   if (![input.factoryCostVnd, input.proposedPriceVnd, input.baseTargetPriceVnd ?? input.proposedPriceVnd / input.salesMultiplier, input.previousSalesMultiplier, input.salesMultiplier, input.totalOrderValueVnd].every(Number.isFinite)
     || input.factoryCostVnd < 0 || input.proposedPriceVnd <= 0 || (input.baseTargetPriceVnd !== undefined && input.baseTargetPriceVnd <= 0) || input.previousSalesMultiplier <= 0 || input.salesMultiplier <= 0 || input.totalOrderValueVnd < 0) {
@@ -24,7 +26,7 @@ export function resolveSalesRevisionApproval(input: {
   const baseTargetPriceVnd = input.baseTargetPriceVnd ?? input.proposedPriceVnd / input.salesMultiplier;
   const costPriceRatio = input.baselineCostPriceRatio ?? input.factoryCostVnd / baseTargetPriceVnd;
   const discountIncreased = input.salesMultiplier < input.previousSalesMultiplier;
-  const approvalStatus: RfqApprovalStatus = resolveRfqApprovalStatus(costPriceRatio, input.salesMultiplier, input.totalOrderValueVnd);
+  const approvalStatus: RfqApprovalStatus = resolveRfqApprovalStatus(costPriceRatio, input.salesMultiplier, input.totalOrderValueVnd, input.approvalPolicy ?? DEFAULT_APPROVAL_POLICY);
   const requiresReapproval = approvalStatus !== "AUTO_APPROVED" || discountIncreased;
   return { approvalStatus, costPriceRatio, requiresReapproval };
 }

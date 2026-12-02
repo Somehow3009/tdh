@@ -1,4 +1,5 @@
-import { calculateQuotationCosting, DEFAULT_COST_PRICE_RATIO, resolveRfqApprovalStatus, type RfqApprovalStatus } from "./costingEngine";
+import { calculateQuotationCosting, resolveRfqApprovalStatus, type RfqApprovalStatus } from "./costingEngine";
+import { DEFAULT_APPROVAL_POLICY, type ApprovalPolicy } from "./approvalPolicy";
 import { roundPercent, roundVND } from "./mathUtils";
 
 export type FinancialOverrideInput = {
@@ -10,6 +11,7 @@ export type FinancialOverrideInput = {
   salesMultiplier: number;
   areaSqm: number;
   previousFactoryCostVnd?: number;
+  approvalPolicy?: ApprovalPolicy;
 };
 
 export type FinancialOverrideResult = {
@@ -26,8 +28,10 @@ export type FinancialOverrideResult = {
 };
 
 export function calculateFinancialOverride(input: FinancialOverrideInput): FinancialOverrideResult {
-  const values = Object.values(input);
-  if (!values.every((value) => value === undefined || Number.isFinite(value)) || input.directMaterialCostVnd <= 0 || input.costPriceRatio <= 0 || input.costPriceRatio > 1
+  const numericInputs = [input.directMaterialCostVnd, input.costPriceRatio, input.exchangeRateUsd, input.laborRatePercent,
+    input.overheadRatePercent, input.salesMultiplier, input.areaSqm, input.previousFactoryCostVnd];
+  if (!numericInputs.every((value) => value === undefined || (typeof value === "number" && Number.isFinite(value)))
+    || input.directMaterialCostVnd <= 0 || input.costPriceRatio <= 0 || input.costPriceRatio > 1
     || input.exchangeRateUsd <= 0 || input.laborRatePercent < 0 || input.laborRatePercent > 100
     || input.overheadRatePercent < 0 || input.overheadRatePercent > 100 || input.salesMultiplier <= 0 || input.areaSqm <= 0) {
     throw new RangeError("Financial override values are outside the supported range");
@@ -49,8 +53,7 @@ export function calculateFinancialOverride(input: FinancialOverrideInput): Finan
     approvalStatus: resolveOverrideApprovalStatus({
       baselineCostPriceRatio, salesMultiplier: input.salesMultiplier, totalOrderValueVnd,
       previousFactoryCostVnd: input.previousFactoryCostVnd, currentFactoryCostVnd: totalFactoryCostVnd,
-      thresholdRatio: DEFAULT_COST_PRICE_RATIO,
-    }),
+    }, input.approvalPolicy ?? DEFAULT_APPROVAL_POLICY),
   };
 }
 
@@ -62,25 +65,19 @@ export type OverrideApprovalInput = {
   totalOrderValueVnd: number;
   previousFactoryCostVnd?: number;
   currentFactoryCostVnd: number;
-  thresholdRatio?: number;
 };
 
 /** Adds the previous-version price movement to the shared financial approval policy. */
-export function resolveOverrideApprovalStatus(input: OverrideApprovalInput): RfqApprovalStatus {
+export function resolveOverrideApprovalStatus(input: OverrideApprovalInput, policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY): RfqApprovalStatus {
   const previous = input.previousFactoryCostVnd;
-  const threshold = input.thresholdRatio ?? DEFAULT_COST_PRICE_RATIO;
   if (![input.baselineCostPriceRatio, input.salesMultiplier, input.totalOrderValueVnd,
-    input.currentFactoryCostVnd, threshold].every(Number.isFinite)
+    input.currentFactoryCostVnd].every(Number.isFinite)
     || (previous !== undefined && (!Number.isFinite(previous) || previous < 0))) {
     throw new RangeError("Override approval inputs must be finite");
   }
-  const baseStatus = resolveRfqApprovalStatus(input.baselineCostPriceRatio, input.salesMultiplier, input.totalOrderValueVnd);
   const increasePercent = previous !== undefined && previous > 0
     ? (input.currentFactoryCostVnd - previous) / previous * 100 : 0;
-  if (baseStatus === "PENDING_EXEC" || input.baselineCostPriceRatio > threshold + 1e-9 || input.salesMultiplier < 0.95
-    || input.totalOrderValueVnd >= 500_000_000 || increasePercent > 5) return "PENDING_EXEC";
-  if (baseStatus === "PENDING_SALES_MGR" || increasePercent > 0) return "PENDING_SALES_MGR";
-  return "AUTO_APPROVED";
+  return resolveRfqApprovalStatus(input.baselineCostPriceRatio, input.salesMultiplier, input.totalOrderValueVnd, policy, increasePercent);
 }
 
 export function calculateFactoryCostVariance(previousVnd: number, currentVnd: number): FactoryCostVariance {
