@@ -14,7 +14,7 @@ import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/n
 import { createIdempotencyKey } from "../lib/idempotency";
 
 type BomRow = {
-  id: number; componentCode: string | null; componentName: string; costCategory: string;
+  id: string; componentCode: string | null; componentName: string; costCategory: string;
   thicknessMm: number | null; widthMm: number | null; lengthMm: number | null; yieldFactor: number;
   netVolumeM3: number | null; grossVolumeM3: number | null; glueType: string | null; glueNormKgM2: number | null;
   paintType: string | null; paintAreaM2: number | null; unitCostVnd: number; totalCostVnd: number;
@@ -40,7 +40,7 @@ type CostingSource = {
   workbookCostPriceRatio?: number | null; workbookEbitPercent?: number | null; profile?: WorkbookSnapshot;
 };
 type Detail = {
-  id: number; rfqCode: string; customerName: string; productCategory: string; specType: string; woodFaceType: string;
+  id: string; rfqCode: string; customerName: string; productCategory: string; specType: string; woodFaceType: string;
   areaSqm: number; proposedPriceVnd: number; calculatedFactoryCost: number; costBreakdown: Record<string, number> | null;
   quoteVersion: string; approvalStatus: string; workflowStatus?: string; slaStatus: string; baseTargetPriceVnd?: number;
   baselineCostPriceRatio?: number; bomItems?: BomRow[]; items?: QuoteItem[]; subtotalVnd?: number;
@@ -51,7 +51,7 @@ type Detail = {
   financialOverride?: { directMaterialCostVnd?: number; costPriceRatio?: number; exchangeRateUsd?: number; laborRatePercent?: number; overheadRatePercent?: number };
 };
 type Version = { version: string; snapshotJson: string; changeNote: string | null };
-type Price = { id: number; materialCode: string; materialName: string; unit: string | null };
+type Price = { id: string; materialCode: string; materialName: string; unit: string | null };
 
 const costInSnapshot = (json: string): number | null => {
   try {
@@ -80,7 +80,7 @@ const labelForCell = (address: string, labels: string[] = []) => {
 };
 const formatVnd = (value: number) => `${roundVND(value).toLocaleString("vi-VN")} ₫`;
 
-export default function PricingDetailModal({ quotationId, onClose }: { quotationId: number; onClose: () => void }) {
+export default function PricingDetailModal({ quotationId, onClose }: { quotationId: string; onClose: () => void }) {
   const { format: money } = useCurrency();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [role, setRole] = useState("");

@@ -8,7 +8,7 @@ import RoleGate from "../components/RoleGate";
 import { notifyRfqUpdated, useLiveRefresh, useRfqDeepLink } from "../lib/liveRefresh";
 import { formatCompactNumber } from "../lib/numberFormat";
 
-type Norm = { id: number; structureType: string; woodYieldFactor: number; glueNormKgSqm: number; normVersion: string; status: string; isActive: boolean };
+type Norm = { id: string; structureType: string; woodYieldFactor: number; glueNormKgSqm: number; normVersion: string; status: string; isActive: boolean };
 type Analytics = { technicalVolume: { netVolumeM3: number; grossVolumeM3: number }; yieldDistribution: Array<{ component: string; averageYieldFactor: number; count: number }> };
 
 function TechnicalPortal() {
@@ -16,7 +16,7 @@ function TechnicalPortal() {
   const [role, setRole] = useState("");
   const [error, setError] = useState("");
   const [form, setForm] = useState({ structureType: "2_LAYER", woodYieldFactor: "3.2", glueNormKgSqm: "0.33", normVersion: "norm_v2026.2" });
-  const [selectedRfqId, setSelectedRfqId] = useState<number | null>(null);
+  const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
   useRfqDeepLink(setSelectedRfqId);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const api = useCallback(async (path: string, init?: RequestInit) => {
@@ -35,7 +35,7 @@ function TechnicalPortal() {
     try { await api("/api/v1/masters/norms", { method: "POST", body: JSON.stringify({ ...form, woodYieldFactor: Number(form.woodYieldFactor), glueNormKgSqm: Number(form.glueNormKgSqm) }) }); await load(); notifyRfqUpdated(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Không lưu được định mức"); }
   }
-  async function approve(id: number) {
+  async function approve(id: string) {
     try { await api(`/api/v1/masters/norms/${id}/approve`, { method: "POST" }); await load(); notifyRfqUpdated(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Không thể publish định mức"); }
   }

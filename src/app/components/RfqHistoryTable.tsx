@@ -11,10 +11,10 @@ import { roundPercent, roundVND } from "../../server/services/mathUtils";
 import { formatQuantity } from "../lib/numberFormat";
 
 type Quotation = {
-  id: number; rfqCode: string; customerName: string; customerType?: "INDIVIDUAL" | "COMPANY"; projectName?: string | null; masterVersions?: MasterVersions; productCategory: string; specType: string;
+  id: string; rfqCode: string; customerName: string; customerType?: "INDIVIDUAL" | "COMPANY"; projectName?: string | null; masterVersions?: MasterVersions; productCategory: string; specType: string;
   woodFaceType: string; areaSqm: number; proposedPriceVnd?: number; baseTargetPriceVnd?: number; salesMultiplier?: number;
   discountPercent?: number; discountAmountVnd?: number; proposedTotalVnd?: number; approvalStatus: string; quoteVersion: string; slaDeadline?: string | null;
-  isLocked?: boolean; lockedAt?: string | null; lockedByUserId?: number | null;
+  isLocked?: boolean; lockedAt?: string | null; lockedByUserId?: string | null;
   slaStatus: string; createdAt: string; rejectionReason?: string | null; dealLossReason?: string | null;
   pricingApprovedAt?: string | null; executiveApprovedAt?: string | null;
   currentStageDepartment?: string | null; stageDeadline?: string | null; completedAt?: string | null;
@@ -22,22 +22,22 @@ type Quotation = {
   workflowStatus?: string; isCustomSpecPending?: boolean;
   createdBy?: { fullName?: string };
 };
-type UserOption = { id: number; fullName: string; username: string };
+type UserOption = { id: string; fullName: string; username: string };
 const money = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
 const apiHeaders = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}` });
 
 export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "Mở chi tiết", largeOrPending = false, approvalStatusOverride }: {
-  onDetail?: (id: number) => void; onRevise?: (id: number) => void; detailLabel?: string; largeOrPending?: boolean; approvalStatusOverride?: string;
+  onDetail?: (id: string) => void; onRevise?: (id: string) => void; detailLabel?: string; largeOrPending?: boolean; approvalStatusOverride?: string;
 } = {}) {
   const [rows, setRows] = useState<Quotation[]>([]);
   const [role, setRole] = useState("");
   const [error, setError] = useState("");
-  const [summaryId, setSummaryId] = useState<number | null>(null);
+  const [summaryId, setSummaryId] = useState<string | null>(null);
   const [summaryDetail, setSummaryDetail] = useState<Quotation | null>(null);
   const [salesUsers, setSalesUsers] = useState<UserOption[]>([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
-  const [documentPreview, setDocumentPreview] = useState<{ id: number; code: string; kind: "pdf" | "quotation-excel"; details: { customerName: string; productCategory: string; specType: string; woodFaceType: string; areaSqm: number; proposedPriceVnd?: number } } | null>(null);
-  const [historyId, setHistoryId] = useState<number | null>(null);
+  const [documentPreview, setDocumentPreview] = useState<{ id: string; code: string; kind: "pdf" | "quotation-excel"; details: { customerName: string; productCategory: string; specType: string; woodFaceType: string; areaSqm: number; proposedPriceVnd?: number } } | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const [filters, setFilters] = useState({ search: "", productCategory: "", approvalStatus: "", slaStatus: "", stageSlaStatus: "", startDate: "", endDate: "", minPrice: "", maxPrice: "", salesUserId: "", sortBy: "createdAt", sortOrder: "desc", limit: "10" });
   useEffect(() => { setFilters((current) => current.approvalStatus === (approvalStatusOverride ?? "") ? current : { ...current, approvalStatus: approvalStatusOverride ?? "" }); }, [approvalStatusOverride]);
   useRfqDeepLink((id, action) => {
@@ -77,7 +77,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     fetch("/api/v1/quotations/sales-users", { headers: apiHeaders() }).then((response) => response.json()).then((body) => setSalesUsers(body.users ?? [])).catch(() => setSalesUsers([]));
   }, [role]);
 
-  async function decide(id: number, decision: "APPROVE" | "REJECT") {
+  async function decide(id: string, decision: "APPROVE" | "REJECT") {
     setError("");
     const reason = decision === "REJECT" ? window.prompt("Nhập lý do từ chối")?.trim() : undefined;
     if (decision === "REJECT" && !reason) return;
@@ -108,7 +108,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     }
   }
 
-  async function stageAction(id: number, action: "sla/fast-track" | "stage/complete" | "sla/override" | "lock" | "unlock") {
+  async function stageAction(id: string, action: "sla/fast-track" | "stage/complete" | "sla/override" | "lock" | "unlock") {
     setError("");
     const reason = action === "sla/override" ? window.prompt("Nhập lý do duyệt vượt cấp")?.trim() : undefined;
     if (action === "sla/override" && !reason) return;
@@ -134,7 +134,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     }
   }
 
-  async function recordDeal(id: number, status: "WON" | "LOST") {
+  async function recordDeal(id: string, status: "WON" | "LOST") {
     const choices = ["Giá cao so với đối thủ", "Trễ tiến độ báo giá", "Khách hủy dự án", "Khách đổi phương án"];
     const answer = status === "LOST" ? window.prompt(`Nhập số 1–4 hoặc lý do khác:\n${choices.map((choice, index) => `${index + 1}. ${choice}`).join("\n")}`)?.trim() : undefined;
     const reason = answer && /^[1-4]$/.test(answer) ? choices[Number(answer) - 1] : answer;

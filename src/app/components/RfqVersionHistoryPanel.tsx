@@ -5,7 +5,7 @@ import { formatIctDateTime } from "../lib/dateTime";
 import { useLiveRefresh } from "../lib/liveRefresh";
 import { roundPercent } from "../../server/services/mathUtils";
 
-type HistoryEntry = { id: number; version: string; snapshotJson: string; changeNote: string | null; createdAt: string; changedBy: { fullName: string; username: string } };
+type HistoryEntry = { id: string; version: string; snapshotJson: string; changeNote: string | null; createdAt: string; changedBy: { fullName: string; username: string } };
 
 function flatten(value: unknown, prefix = "", result: Record<string, string> = {}): Record<string, string> {
   if (Array.isArray(value)) { value.forEach((item, index) => flatten(item, `${prefix}[${index}]`, result)); return result; }
@@ -40,7 +40,7 @@ function displayValue(key: string, value: string): string {
   return value;
 }
 
-export default function RfqVersionHistoryPanel({ quotationId }: { quotationId: number }) {
+export default function RfqVersionHistoryPanel({ quotationId }: { quotationId: string }) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {

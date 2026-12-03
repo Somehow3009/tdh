@@ -14,7 +14,7 @@ import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/n
 type RatioAssessment = { ratioPercent: number; thresholdPercent: number; compliant: boolean; drivers: string[] };
 type ProcessStep = { id: string; title: string; description: string; amountVnd: number; amountKind: "stage-cost" | "cumulative-checkpoint" | "quote-price"; details: string[] };
 type Details = {
-  id: number; rfqCode: string; customerName: string; productCategory: string; specType: string; woodFaceType: string;
+  id: string; rfqCode: string; customerName: string; productCategory: string; specType: string; woodFaceType: string;
   areaSqm: number; proposedPriceVnd: number; calculatedFactoryCost: number; salesMultiplier: number; quoteVersion: string;
   customerType?: "INDIVIDUAL" | "COMPANY"; projectName?: string | null; baseTargetPriceVnd?: number; proposedTotalVnd?: number; discountAmountVnd?: number; discountPercent?: number;
   costPriceRatioPercent?: number; grossMarginPercent?: number;
@@ -27,7 +27,7 @@ type Details = {
   masterVersions?: MasterVersions;
 };
 
-export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quotationId: number; onClose: () => void }) {
+export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quotationId: string; onClose: () => void }) {
   const { format: formatMoney } = useCurrency();
   const [detail, setDetail] = useState<Details | null>(null);
   const [role, setRole] = useState("");

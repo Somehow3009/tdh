@@ -6,7 +6,8 @@
 import "dotenv/config";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { DataStatus, PrismaClient } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
+import { DataStatus } from "../src/shared/domainEnums";
 import { parseCostingWorkbooks } from "../src/server/services/costingWorkbook";
 
 const prisma = new PrismaClient();

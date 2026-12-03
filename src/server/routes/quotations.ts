@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
-import { Prisma, PrismaClient, ApprovalStatus } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import {
   DEFAULT_COST_PRICE_RATIO,
   calculateFactoryCost,
@@ -36,6 +36,9 @@ import { loadApprovalPolicy, type ApprovalPolicy } from "../services/approvalPol
 import { idempotencyKey } from "../middleware/idempotency";
 import { logger } from "../utils/logger";
 import { ensureImmutableVersionSnapshot } from "../services/quotationRepository";
+import { ApprovalStatus } from "../../shared/domainEnums";
+import { parseId } from "../utils/ids";
+import { stringifyWithBigInt } from "../utils/json";
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -89,7 +92,7 @@ function mergeRfqSnapshot(
 ) {
   const snapshot = readRfqSnapshot(snapshotJson);
   const metadata = isRecord(snapshot.metadata) ? snapshot.metadata : {};
-  return JSON.stringify({ ...snapshot, metadata: { ...metadata, ...metadataPatch },
+  return stringifyWithBigInt({ ...snapshot, metadata: { ...metadata, ...metadataPatch },
     ...(versionSnapshots ? { versionSnapshots } : {}) });
 }
 
@@ -200,10 +203,10 @@ router.get("/notifications", async (request: AuthenticatedRequest, response) => 
   const actorIds = [...new Set(recentLogs.flatMap((log) => log.actionByUserId === null ? [] : [log.actionByUserId]))];
   const actors = new Map((await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, departmentCode: true } }))
     .map((user) => [user.id, user]));
-  const notifications: Array<{ id: string; rfqId: number; title: string; message: string; severity: "warning" | "danger" | "info"; createdAt: string; priority: boolean; action?: "REVISION" | "DETAIL" | "APPROVAL" }> = [];
+  const notifications: Array<{ id: string; rfqId: string; title: string; message: string; severity: "warning" | "danger" | "info"; createdAt: string; priority: boolean; action?: "REVISION" | "DETAIL" | "APPROVAL" }> = [];
   for (const quote of stageAlerts) {
     const overdue = quote.stageDeadline !== null && quote.stageDeadline.getTime() <= now.getTime();
-    notifications.push({ id: `sla:${quote.id}:${quote.stageDeadline?.toISOString() ?? "none"}`, rfqId: quote.id, title: overdue ? "RFQ quá hạn SLA" : "RFQ sắp đến hạn SLA",
+    notifications.push({ id: `sla:${quote.id}:${quote.stageDeadline?.toISOString() ?? "none"}`, rfqId: quote.id.toString(), title: overdue ? "RFQ quá hạn SLA" : "RFQ sắp đến hạn SLA",
       message: `${quote.rfqCode} · Bộ phận xử lý: ${quote.currentStageDepartment ?? "Chưa phân công"}`, severity: overdue ? "danger" : "warning", createdAt: now.toISOString(), priority: false });
   }
   for (const quote of exceptionAlerts) {
@@ -212,7 +215,7 @@ router.get("/notifications", async (request: AuthenticatedRequest, response) => 
     const ratio = basePrice > 0 ? quote.calculatedFactoryCost / basePrice * 100 : 0;
     const discountPercent = roundPercent(Math.max(0, (1 - quote.salesMultiplier) * 100));
     const trigger = explainRfqApproval(ratio / 100, quote.salesMultiplier, quote.proposedPriceVnd * quote.areaSqm, approvalPolicy);
-    notifications.push({ id: `approval:${quote.id}:${quote.approvalStatus}`, rfqId: quote.id,
+    notifications.push({ id: `approval:${quote.id}:${quote.approvalStatus}`, rfqId: quote.id.toString(),
       title: `Chờ duyệt: RFQ ${quote.rfqCode} · ${quote.createdBy.fullName}`,
       message: `${quote.customerName} · Chiết khấu ${discountPercent.toFixed(1)}% · Giá chào ${quote.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị · ${trigger}`,
       severity: "warning", createdAt: quote.createdAt.toISOString(), priority: true });
@@ -233,7 +236,7 @@ router.get("/notifications", async (request: AuthenticatedRequest, response) => 
       const executiveApproval = log.actionType === "RFQ_APPROVED" && actor?.departmentCode === "EXECUTIVE";
       const discountPercent = roundPercent(Math.max(0, (1 - log.quotation.salesMultiplier) * 100));
       const basePriceFromNote = pricingFinancialOverride ? Number(/newBasePrice=(\d+(?:\.\d+)?)/.exec(log.actionNote ?? "")?.[1]) : undefined;
-      notifications.push({ id: `log:${log.id}`, rfqId: log.rfqId,
+      notifications.push({ id: `log:${log.id}`, rfqId: log.rfqId.toString(),
         title: pricingFinancialOverride ? `Cập nhật giá: RFQ ${log.quotation.rfqCode}`
           : materialOverride ? `Cập nhật vật tư: RFQ ${log.quotation.rfqCode}`
             : technicalOverride ? `Cập nhật BOM kỹ thuật: RFQ ${log.quotation.rfqCode}`
@@ -310,7 +313,7 @@ router.get("/customers", async (request: AuthenticatedRequest, response) => {
   response.json({ customers: rows.map((row) => row.customerName) });
 });
 
-async function closeCurrentStage(tx: Prisma.TransactionClient, quotationId: number, now: Date, action?: { type: string; note?: string; userId: number }) {
+async function closeCurrentStage(tx: Prisma.TransactionClient, quotationId: bigint, now: Date, action?: { type: string; note?: string; userId: bigint }) {
   const open = await tx.rfqStatusLog.findFirst({ where: { rfqId: quotationId, exitTime: null }, orderBy: { entryTime: "desc" } });
   if (open) await tx.rfqStatusLog.update({ where: { id: open.id }, data: {
     exitTime: now, durationMinutes: durationMinutes(open.entryTime, now),
@@ -318,7 +321,7 @@ async function closeCurrentStage(tx: Prisma.TransactionClient, quotationId: numb
   } });
 }
 
-async function handoffStage(tx: Prisma.TransactionClient, quotationId: number, department: string, now: Date, userId: number, note: string) {
+async function handoffStage(tx: Prisma.TransactionClient, quotationId: bigint, department: string, now: Date, userId: bigint, note: string) {
   const quotation = await tx.rfqQuotation.findUniqueOrThrow({ where: { id: quotationId }, select: { currentStageDepartment: true } });
   await closeCurrentStage(tx, quotationId, now, { type: "STAGE_HANDOFF", note, userId });
   const deadline = stageDeadlineFrom(now, STAGE_SLA_HOURS);
@@ -326,7 +329,7 @@ async function handoffStage(tx: Prisma.TransactionClient, quotationId: number, d
   return tx.rfqQuotation.update({ where: { id: quotationId }, data: { currentStageDepartment: department, stageStartedAt: now, stageDeadline: deadline, completedAt: null, totalDurationMinutes: null } });
 }
 
-async function finishRfqSla(tx: Prisma.TransactionClient, quotationId: number, now: Date, userId: number, note: string, actionType = "COMPLETED") {
+async function finishRfqSla(tx: Prisma.TransactionClient, quotationId: bigint, now: Date, userId: bigint, note: string, actionType = "COMPLETED") {
   const quotation = await tx.rfqQuotation.findUniqueOrThrow({ where: { id: quotationId }, select: { currentStageDepartment: true, createdAt: true, slaDeadline: true } });
   await closeCurrentStage(tx, quotationId, now, { type: actionType, note, userId });
   if (actionType !== "COMPLETED") await tx.rfqStatusLog.create({ data: { rfqId: quotationId, fromDepartment: quotation.currentStageDepartment, toDepartment: "COMPLETED", entryTime: now, exitTime: now, durationMinutes: 0, actionType, actionNote: note, actionByUserId: userId } });
@@ -343,18 +346,15 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
   if (!["EXECUTIVE", "SALES_MANAGER", "PRICING_MANAGER", "TECH_MANAGER", "SYSTEM_ADMIN"].includes(role)) {
     response.status(403).json({ error: "Manager or executive role required" }); return;
   }
-  const provider = process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite";
-  const monthBucket = provider === "postgres"
-    ? `to_char(date_trunc('month', "createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM')`
-    : `strftime('%Y-%m', "createdAt" / 1000, 'unixepoch', '+7 hours')`;
+  const monthBucket = `CONVERT(char(7), DATEADD(hour, 7, q."createdAt"), 120)`;
   const ICT_OFFSET_MS = 7 * 60 * 60 * 1000;
   const ictNow = new Date(Date.now() + ICT_OFFSET_MS);
   const ictYear = ictNow.getUTCFullYear();
   const ictMonth = ictNow.getUTCMonth();
   const since = new Date(Date.UTC(ictYear, ictMonth - 11, 1) - ICT_OFFSET_MS);
   const monthStart = new Date(Date.UTC(ictYear, ictMonth, 1) - ICT_OFFSET_MS);
-  const sinceParameter = provider === "postgres" ? since : since.getTime();
-  const monthStartParameter = provider === "postgres" ? monthStart : monthStart.getTime();
+  const sinceParameter = since;
+  const monthStartParameter = monthStart;
   const pipelineStatuses = ["AUTO_APPROVED", "APPROVED", "PENDING_SALES_MGR", "PENDING_PRICING_AND_EXEC", "PENDING_PRICING", "PENDING_EXEC", LEGACY_PENDING_PRICING_STATUS];
   const [quotationCount, revenueRows, categoryRows, approvalRows, slaRows, margin, ebit, costPriceRatio, monthlyTrend,
     costComposition, technicalVolumeRows, yieldRows, salesRanking, discountApprovals, stageDurationRows, stageOverdueRows, wonRows, dealCounts] = await Promise.all([
@@ -370,7 +370,7 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
     prisma.rfqCostBreakdown.aggregate({ _avg: { totalDirectMaterialCostVnd: true, directLaborCostVnd: true, factoryOverheadCostVnd: true } }),
     prisma.$queryRaw<Array<{ netVolumeM3: number | null; grossVolumeM3: number | null }>>(Prisma.sql`SELECT COALESCE(SUM(b."netVolumeM3" * q."areaSqm"), 0) AS netVolumeM3, COALESCE(SUM(b."grossVolumeM3" * q."areaSqm"), 0) AS grossVolumeM3 FROM "RfqBomItem" b JOIN "RfqQuotation" q ON q."id" = b."rfqQuotationId" WHERE b."costCategory" IN ('WOOD_FACE', 'PLYWOOD', 'THERMO_CORE') AND q."createdAt" >= ${monthStartParameter}`),
     prisma.rfqBomItem.groupBy({ by: ["costCategory"], where: { costCategory: { in: ["WOOD_FACE", "PLYWOOD", "THERMO_CORE", "SOLID"] } }, _avg: { yieldFactor: true }, _count: { _all: true } }),
-    prisma.$queryRaw<Array<{ userId: number; salesName: string; rfqCount: number | bigint; revenue: number | bigint | null; wonRevenue: number | bigint | null }>>(Prisma.sql`SELECT u."id" AS userId, u."fullName" AS salesName, COUNT(q."id") AS rfqCount, COALESCE(SUM(CASE WHEN q."approvalStatus" IN (${Prisma.join(pipelineStatuses)}) THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS revenue, COALESCE(SUM(CASE WHEN q."approvalStatus" = 'WON' THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS wonRevenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' GROUP BY u."id", u."fullName" ORDER BY revenue DESC LIMIT 10`),
+    prisma.$queryRaw<Array<{ userId: bigint; salesName: string; rfqCount: number | bigint; revenue: number | bigint | null; wonRevenue: number | bigint | null }>>(Prisma.sql`SELECT TOP (10) u."id" AS userId, u."fullName" AS salesName, COUNT(q."id") AS rfqCount, COALESCE(SUM(CASE WHEN q."approvalStatus" IN (${Prisma.join(pipelineStatuses)}) THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS revenue, COALESCE(SUM(CASE WHEN q."approvalStatus" = 'WON' THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS wonRevenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' GROUP BY u."id", u."fullName" ORDER BY revenue DESC`),
     prisma.rfqQuotation.findMany({ where: { salesMultiplier: { lt: 1 }, approvalStatus: "PENDING_SALES_MGR" }, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, rfqCode: true, customerName: true, salesMultiplier: true, proposedPriceVnd: true, areaSqm: true, createdAt: true } }),
     prisma.rfqStatusLog.groupBy({ by: ["toDepartment"], where: { durationMinutes: { not: null }, actionType: { in: ["STAGE_HANDOFF", "COMPLETED", "REJECTED", "EXECUTIVE_OVERRIDE", "SALES_REVISION"] }, toDepartment: { not: null } }, _avg: { durationMinutes: true }, _count: { _all: true } }),
     prisma.rfqQuotation.groupBy({ by: ["currentStageDepartment"], where: { completedAt: null, stageDeadline: { lt: new Date() }, currentStageDepartment: { not: null } }, _count: { _all: true } }),
@@ -460,8 +460,8 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
   if (!["PRICING_STAFF", "PRICING_MANAGER", "TECH_MANAGER", "TECH_STAFF", "SALES_MANAGER", "EXECUTIVE"].includes(role)) {
     response.status(403).json({ error: "Pricing or Technical role required" }); return;
   }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const quotation = await prisma.rfqQuotation.findFirst({
     where: role === "SALES_MANAGER" ? { id, createdBy: { departmentCode: "SALES" } } : { id },
     select: {
@@ -547,7 +547,7 @@ router.post("/:id/financial-override", idempotencyKey(), async (request: Authent
   if (request.auth!.role !== "PRICING_MANAGER") {
     response.status(403).json({ error: "Pricing manager role required" }); return;
   }
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const body = request.body as Record<string, unknown> | undefined;
   const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
   const directMaterialCostVnd = body?.directMaterialCostVnd;
@@ -555,7 +555,7 @@ router.post("/:id/financial-override", idempotencyKey(), async (request: Authent
   const exchangeRateUsd = body?.exchangeRateUsd;
   const laborRatePercent = body?.laborRatePercent;
   const overheadRatePercent = body?.overheadRatePercent;
-  if (!Number.isInteger(id) || id <= 0 || !reason || reason.length > 1000
+  if (id === null || !reason || reason.length > 1000
     || ![directMaterialCostVnd, costPriceRatio, exchangeRateUsd, laborRatePercent, overheadRatePercent]
       .every((value) => typeof value === "number" && Number.isFinite(value))) {
     response.status(400).json({ error: "A valid RFQ, financial values and adjustment reason are required" }); return;
@@ -596,7 +596,7 @@ router.post("/:id/financial-override", idempotencyKey(), async (request: Authent
       await ensureImmutableVersionSnapshot(tx, {
         quotationId: id, version: current.quoteVersion, changedByUserId: request.auth!.userId,
         changeNote: "Snapshot before Pricing financial override",
-        snapshotJson: JSON.stringify({ quotation: current, costBreakdown: current.costBreakdown }),
+        snapshotJson: stringifyWithBigInt({ quotation: current, costBreakdown: current.costBreakdown }),
       });
       const financial = await tx.rfqCostBreakdown.update({ where: { rfqQuotationId: id }, data: {
         totalDirectMaterialCostVnd: computed.directMaterialCostVnd,
@@ -624,7 +624,7 @@ router.post("/:id/financial-override", idempotencyKey(), async (request: Authent
         pricingApprovedAt: null,
         executiveApprovedByUserId: null,
         executiveApprovedAt: null,
-        costingProfileSnapshotJson: JSON.stringify({ ...previousOverride, metadata: {
+        costingProfileSnapshotJson: stringifyWithBigInt({ ...previousOverride, metadata: {
           ...snapshotMetadata,
           baseTargetPriceVnd: computed.baseTargetPriceVnd,
           financialOverride: nextOverride,
@@ -633,7 +633,7 @@ router.post("/:id/financial-override", idempotencyKey(), async (request: Authent
       await tx.rfqVersionHistory.create({ data: {
         quotationId: id, version: nextVersion, changedByUserId: request.auth!.userId,
         changeNote: `Pricing financial override: ${reason}`,
-        snapshotJson: JSON.stringify({ quotation, costBreakdown: financial, financialOverride: nextOverride }),
+        snapshotJson: stringifyWithBigInt({ quotation, costBreakdown: financial, financialOverride: nextOverride }),
       } });
       const destination = approvalStatus === "PENDING_EXEC" ? "EXECUTIVE"
         : approvalStatus === "PENDING_SALES_MGR" ? "SALES" : "SALES";
@@ -661,10 +661,10 @@ router.post("/:id/financial-override", idempotencyKey(), async (request: Authent
 
 router.post("/:id/items/:itemId/materials", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   if (request.auth!.role !== "PRICING_MANAGER") { response.status(403).json({ error: "Pricing manager role required" }); return; }
-  const quotationId = Number(request.params.id);
+  const quotationId = parseId(request.params.id);
   const skuCode = typeof request.body?.skuCode === "string" ? request.body.skuCode.trim() : "";
   const quantity = request.body?.quantity;
-  if (!Number.isInteger(quotationId) || quotationId <= 0 || !skuCode || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
+  if (quotationId === null || !skuCode || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0) {
     response.status(400).json({ error: "Valid quotation, material SKU and positive per-unit quantity are required" }); return;
   }
   const [quotation, material, fx] = await Promise.all([
@@ -698,7 +698,7 @@ router.post("/:id/items/:itemId/materials", idempotencyKey(), async (request: Au
   const now = new Date();
   const nextMulti = { ...multi, items, subtotalVnd: totals.subtotalVnd, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd };
   const metadata = isRecord(snapshot.metadata) ? snapshot.metadata : {};
-  const nextSnapshot = JSON.stringify({ ...snapshot, metadata: { ...metadata, multiItemQuote: nextMulti } });
+  const nextSnapshot = stringifyWithBigInt({ ...snapshot, metadata: { ...metadata, multiItemQuote: nextMulti } });
   const weightedFactoryCost = items.reduce((sum, row) => sum + (row.factoryCostVnd ?? 0) * row.quantity, 0);
   const weightedMaterialCost = items.reduce((sum, row) => sum + (row.directMaterialCostVnd ?? 0) * row.quantity, 0);
   const weightedBasePrice = items.reduce((sum, row) => sum + row.baseUnitPrice * row.quantity, 0);
@@ -708,7 +708,7 @@ router.post("/:id/items/:itemId/materials", idempotencyKey(), async (request: Au
     previousFactoryCostVnd: quotation.calculatedFactoryCost, currentFactoryCostVnd: weightedFactoryCost }, approvalPolicy) as ApprovalStatus;
   const updated = await prisma.$transaction(async (tx) => {
     await ensureImmutableVersionSnapshot(tx, { quotationId, version: quotation.quoteVersion, changedByUserId: request.auth!.userId,
-      changeNote: "Snapshot before Pricing custom material override", snapshotJson: JSON.stringify({ quotation, costBreakdown: quotation.costBreakdown }) });
+      changeNote: "Snapshot before Pricing custom material override", snapshotJson: stringifyWithBigInt({ quotation, costBreakdown: quotation.costBreakdown }) });
     const saved = await tx.rfqQuotation.update({ where: { id: quotationId }, data: { costingProfileSnapshotJson: nextSnapshot, quoteVersion: nextVersion,
       approvalStatus, proposedPriceVnd: totals.subtotalVnd, calculatedFactoryCost: weightedFactoryCost, salesMultiplier: rfqMultiplier,
       pricingApprovedByUserId: null, pricingApprovedAt: null, executiveApprovedByUserId: null, executiveApprovedAt: null,
@@ -716,7 +716,7 @@ router.post("/:id/items/:itemId/materials", idempotencyKey(), async (request: Au
         proposedPriceVnd: totals.subtotalVnd, costPriceRatio: weightedMaterialCost > 0 ? weightedMaterialCost / Math.max(1, weightedBasePrice) : baselineRatio } } : undefined,
     } });
     await tx.rfqVersionHistory.create({ data: { quotationId, version: nextVersion, changedByUserId: request.auth!.userId,
-      changeNote: `Added ${material.materialCode} to item ${item.id}`, snapshotJson: JSON.stringify({ quotation: saved, multiItemQuote: nextMulti }) } });
+      changeNote: `Added ${material.materialCode} to item ${item.id}`, snapshotJson: stringifyWithBigInt({ quotation: saved, multiItemQuote: nextMulti }) } });
     await tx.rfqStatusLog.create({ data: { rfqId: quotationId, fromDepartment: "PRICING", toDepartment: "PRICING", entryTime: now,
       actionType: "PRICING_MATERIAL_OVERRIDE", actionNote: `Added ${material.materialCode} x ${quantity}; version=${nextVersion}; status=${approvalStatus}`, actionByUserId: request.auth!.userId } });
     const destination = approvalStatus === "PENDING_EXEC" ? "EXECUTIVE"
@@ -732,8 +732,8 @@ router.post("/:id/items/:itemId/materials", idempotencyKey(), async (request: Au
 });
 
 router.get("/:id", async (request: AuthenticatedRequest, response) => {
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const role = request.auth!.role;
   const where: Prisma.RfqQuotationWhereInput = role === "SALES_STAFF"
     ? { id, createdByUserId: request.auth!.userId }
@@ -769,8 +769,8 @@ router.get("/:id/versions", async (request: AuthenticatedRequest, response) => {
   if (!["SALES_STAFF", "SALES_MANAGER", "TECH_STAFF", "TECH_MANAGER", "PRICING_MANAGER", "EXECUTIVE"].includes(role)) {
     response.status(403).json({ error: "Sales, manager, or executive role required" }); return;
   }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const quotation = await prisma.rfqQuotation.findUnique({ where: { id }, select: { id: true, createdByUserId: true, createdBy: { select: { departmentCode: true } } } });
   if (!quotation) { response.status(404).json({ error: "RFQ not found" }); return; }
   if (role === "SALES_STAFF" && quotation.createdByUserId !== request.auth!.userId) { response.status(404).json({ error: "RFQ not found" }); return; }
@@ -784,7 +784,7 @@ router.get("/:id/versions", async (request: AuthenticatedRequest, response) => {
     let snapshot: unknown;
     try { snapshot = JSON.parse(version.snapshotJson); } catch { snapshot = {}; }
     const salesMasked = salesDataMask(snapshot, role);
-    return { ...version, snapshotJson: JSON.stringify(technicalDataMask(salesMasked, role)) };
+    return { ...version, snapshotJson: stringifyWithBigInt(technicalDataMask(salesMasked, role)) };
   }) : versions;
   response.json({ versions: safeVersions });
 });
@@ -792,8 +792,8 @@ router.get("/:id/versions", async (request: AuthenticatedRequest, response) => {
 router.get("/:id/revision-details", async (request: AuthenticatedRequest, response) => {
   const role = request.auth!.role;
   if (!['SALES_STAFF', 'SALES_MANAGER'].includes(role)) { response.status(403).json({ error: "Sales role required" }); return; }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const quotation = await prisma.rfqQuotation.findUnique({ where: { id }, include: {
     createdBy: { select: { departmentCode: true } },
     bomItems: { orderBy: { id: "asc" } },
@@ -832,8 +832,8 @@ router.get("/:id/revision-details", async (request: AuthenticatedRequest, respon
 
 router.get("/:id/costing-report.xls", async (request: AuthenticatedRequest, response) => {
   if (request.auth!.role !== "PRICING_MANAGER") { response.status(403).json({ error: "Pricing manager role required" }); return; }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const quotation = await prisma.rfqQuotation.findUnique({
     where: { id },
     select: { rfqCode: true, customerName: true, productCategory: true, specType: true, woodFaceType: true,
@@ -851,19 +851,20 @@ router.get("/:id/costing-report.xls", async (request: AuthenticatedRequest, resp
 
 router.post("/:id/bom/recalculate", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   if (request.auth!.role !== "TECH_MANAGER") { response.status(403).json({ error: "Technical manager role required" }); return; }
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const changes = request.body?.changes;
   const reason = typeof request.body?.reason === "string" ? request.body.reason.trim() : "";
-  if (!Number.isInteger(id) || id <= 0 || !Array.isArray(changes) || changes.length === 0 || !reason) {
+  if (id === null || !Array.isArray(changes) || changes.length === 0 || !reason) {
     response.status(400).json({ error: "Valid RFQ id, non-empty changes and adjustment reason are required" }); return;
   }
   const quotation = await prisma.rfqQuotation.findUnique({ where: { id }, include: { bomItems: true, costBreakdown: true } });
   if (!quotation?.costBreakdown) { response.status(404).json({ error: "RFQ costing details not found" }); return; }
   const byId = new Map(quotation.bomItems.map((item) => [item.id, item]));
-  const updates: Array<{ id: number; data: { yieldFactor?: number; glueNormKgM2?: number; paintAreaM2?: number; grossVolumeM3?: number | null; totalCostVnd: number } }> = [];
+  const updates: Array<{ id: bigint; data: { yieldFactor?: number; glueNormKgM2?: number; paintAreaM2?: number; grossVolumeM3?: number | null; totalCostVnd: number } }> = [];
   for (const change of changes as Array<Record<string, unknown>>) {
     const bomId = change.id;
-    const current = typeof bomId === "number" ? byId.get(bomId) : undefined;
+    const parsedBomId = parseId(bomId);
+    const current = parsedBomId === null ? undefined : byId.get(parsedBomId);
     if (!current) { response.status(400).json({ error: "A BOM item does not belong to this RFQ" }); return; }
     const data: { yieldFactor?: number; glueNormKgM2?: number; paintAreaM2?: number; grossVolumeM3?: number | null; totalCostVnd: number } = { totalCostVnd: current.totalCostVnd };
     if (change.yieldFactor !== undefined) {
@@ -925,7 +926,7 @@ router.post("/:id/bom/recalculate", idempotencyKey(), async (request: Authentica
     await ensureImmutableVersionSnapshot(tx, {
       quotationId: id, version: quotation.quoteVersion, changedByUserId: request.auth!.userId,
       changeNote: `Snapshot before technical BOM adjustment: ${reason}`,
-      snapshotJson: JSON.stringify({ quotation, bomItems: quotation.bomItems, costBreakdown: quotation.costBreakdown }),
+      snapshotJson: stringifyWithBigInt({ quotation, bomItems: quotation.bomItems, costBreakdown: quotation.costBreakdown }),
     });
     for (const update of updates) {
       await tx.rfqBomItem.update({ where: { id: update.id }, data: { ...update.data, updatedByUserId: request.auth!.userId } });
@@ -946,7 +947,7 @@ router.post("/:id/bom/recalculate", idempotencyKey(), async (request: Authentica
     await tx.rfqVersionHistory.create({ data: {
       quotationId: id, version: nextVersion, changedByUserId: request.auth!.userId,
       changeNote: `Technical BOM adjustment: ${reason}`,
-      snapshotJson: JSON.stringify({ quotation: result, bomItems: updatedItems, costBreakdown: financial }),
+      snapshotJson: stringifyWithBigInt({ quotation: result, bomItems: updatedItems, costBreakdown: financial }),
     } });
     await tx.rfqStatusLog.create({ data: { rfqId: id, fromDepartment: "TECHNICAL", toDepartment: "PRICING", entryTime: new Date(),
       actionType: "TECHNICAL_BOM_OVERRIDE", actionNote: `Technical BOM ${quotation.quoteVersion} → ${nextVersion}; newBasePrice=${baseTargetPrice}; ${reason}`,
@@ -972,7 +973,7 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
   }
   const role = request.auth!.role;
   const clauses: Prisma.RfqQuotationWhereInput[] = [];
-  const legacyPendingPricingRows = await prisma.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE "approvalStatus" = ${LEGACY_PENDING_PRICING_STATUS}`);
+  const legacyPendingPricingRows = await prisma.$queryRaw<Array<{ id: bigint }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE "approvalStatus" = ${LEGACY_PENDING_PRICING_STATUS}`);
   const legacyPendingPricingIds = legacyPendingPricingRows.map((row) => row.id);
   if (role === "SALES_STAFF") clauses.push({ createdByUserId: request.auth!.userId });
   if (role === "SALES_MANAGER") clauses.push({ createdBy: { departmentCode: "SALES" } });
@@ -1017,7 +1018,7 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
   }
   const search = typeof request.query.search === "string" ? request.query.search.trim().slice(0, 120) : "";
   if (search) {
-    const projectRows = await prisma.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE LOWER(COALESCE("costingProfileSnapshotJson", '')) LIKE ${`%${search.toLowerCase()}%`}`);
+    const projectRows = await prisma.$queryRaw<Array<{ id: bigint }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE LOWER(COALESCE("costingProfileSnapshotJson", '')) LIKE ${`%${search.toLowerCase()}%`}`);
     clauses.push({ OR: [
       { rfqCode: { contains: search } }, { customerName: { contains: search } }, { createdBy: { fullName: { contains: search } } },
       { id: { in: projectRows.map((row) => row.id) } },
@@ -1045,17 +1046,17 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
     valueConditions.push(Prisma.sql`"proposedPriceVnd" * "areaSqm" <= ${max}`);
   }
   if (valueConditions.length) {
-    const valueRows = await prisma.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE ${Prisma.join(valueConditions, " AND ")}`);
+    const valueRows = await prisma.$queryRaw<Array<{ id: bigint }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE ${Prisma.join(valueConditions, " AND ")}`);
     clauses.push({ id: { in: valueRows.map((row) => row.id) } });
   }
   if (request.query.salesUserId !== undefined) {
-    const salesUserId = Number(request.query.salesUserId);
-    if (!Number.isInteger(salesUserId) || salesUserId <= 0) { response.status(400).json({ error: "Invalid salesUserId" }); return; }
+    const salesUserId = parseId(request.query.salesUserId);
+    if (salesUserId === null) { response.status(400).json({ error: "Invalid salesUserId" }); return; }
     clauses.push({ createdByUserId: salesUserId });
   }
   if (request.query.largeOrPending === "true") {
     const approvalPolicy = await loadApprovalPolicy(prisma);
-    const largeRows = await prisma.$queryRaw<Array<{ id: number }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE "proposedPriceVnd" * "areaSqm" >= ${approvalPolicy.executiveMinContractVnd}`);
+    const largeRows = await prisma.$queryRaw<Array<{ id: bigint }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE "proposedPriceVnd" * "areaSqm" >= ${approvalPolicy.executiveMinContractVnd}`);
     clauses.push({ OR: [
       { approvalStatus: { in: ["PENDING_SALES_MGR", "PENDING_PRICING_AND_EXEC", "PENDING_PRICING", "PENDING_EXEC"] } },
       { id: { in: legacyPendingPricingIds } },
@@ -1106,8 +1107,8 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
 });
 
 router.post("/:id/stage/complete", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const role = request.auth!.role;
   const departmentByRole: Record<string, string> = { TECH_MANAGER: "TECHNICAL", PRICING_MANAGER: "PRICING", SALES_MANAGER: "SALES" };
   const department = departmentByRole[role];
@@ -1163,8 +1164,8 @@ router.post("/:id/stage/complete", idempotencyKey(), async (request: Authenticat
 router.post("/:id/sla/fast-track", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   const role = request.auth!.role;
   if (!["SALES_MANAGER", "TECH_MANAGER", "PRICING_MANAGER", "EXECUTIVE"].includes(role)) { response.status(403).json({ error: "Manager role required" }); return; }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const note = typeof request.body?.note === "string" ? request.body.note.trim().slice(0, 500) : "Priority follow-up requested";
   try {
     const quotation = await prisma.$transaction(async (tx) => {
@@ -1184,9 +1185,9 @@ router.post("/:id/sla/fast-track", idempotencyKey(), async (request: Authenticat
 router.post("/:id/sla/override", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   const role = request.auth!.role;
   if (!["PRICING_MANAGER", "EXECUTIVE"].includes(role)) { response.status(403).json({ error: "Pricing manager or Executive role required" }); return; }
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const reason = typeof request.body?.reason === "string" ? request.body.reason.trim().slice(0, 500) : "";
-  if (!Number.isInteger(id) || id <= 0 || !reason) { response.status(400).json({ error: "Valid RFQ id and override reason are required" }); return; }
+  if (id === null || !reason) { response.status(400).json({ error: "Valid RFQ id and override reason are required" }); return; }
   try {
     const quotation = await prisma.$transaction(async (tx) => {
       const current = await tx.rfqQuotation.findUnique({ where: { id } });
@@ -1205,9 +1206,9 @@ router.post("/:id/sla/override", idempotencyKey(), async (request: Authenticated
 });
 
 router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) => {
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const role = request.auth!.role;
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   if (role !== "SALES_STAFF" && role !== "SALES_MANAGER") { response.status(403).json({ error: "Only Sales roles can export customer quotations" }); return; }
   const currency = String(request.query.currency ?? "VND").toUpperCase();
   if (currency !== "VND" && currency !== "USD") { response.status(400).json({ error: "currency must be VND or USD" }); return; }
@@ -1239,8 +1240,8 @@ router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) =>
 router.get("/:id/export-xlsx", async (request: AuthenticatedRequest, response) => {
   const role = request.auth!.role;
   if (role !== "SALES_STAFF" && role !== "SALES_MANAGER") { response.status(403).json({ error: "Only Sales roles can export customer quotations" }); return; }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const currency = String(request.query.currency ?? "VND").toUpperCase();
   if (currency !== "VND" && currency !== "USD") { response.status(400).json({ error: "currency must be VND or USD" }); return; }
   const scope: Prisma.RfqQuotationWhereInput = role === "SALES_STAFF"
@@ -1273,9 +1274,9 @@ router.get("/:id/export-xlsx", async (request: AuthenticatedRequest, response) =
 });
 
 const decideQuotation = async (request: AuthenticatedRequest, response: Response) => {
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const decision = request.body?.decision;
-  if (!Number.isInteger(id) || id <= 0 || !["APPROVE", "REJECT"].includes(decision)) {
+  if (id === null || !["APPROVE", "REJECT"].includes(decision)) {
     response.status(400).json({ error: "Provide a valid RFQ id and decision (APPROVE or REJECT)" }); return;
   }
   const rejectionReason = typeof request.body?.reason === "string" ? request.body.reason.trim() : "";
@@ -1351,10 +1352,10 @@ router.post("/:id/approve", idempotencyKey(), decideQuotation);
 router.post("/:id/decision", idempotencyKey(), decideQuotation);
 
 router.post("/:id/deal", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const status = request.body?.status;
   const reason = typeof request.body?.reason === "string" ? request.body.reason.trim() : "";
-  if (!Number.isInteger(id) || id <= 0 || !["WON", "LOST"].includes(status)) {
+  if (id === null || !["WON", "LOST"].includes(status)) {
     response.status(400).json({ error: "Cần mã RFQ hợp lệ và trạng thái WON hoặc LOST" }); return;
   }
   if (!["SALES_STAFF", "SALES_MANAGER"].includes(request.auth!.role)) {
@@ -2138,7 +2139,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
       woodFaceType: customInput?.woodSpecies ?? profile.woodSpecies ?? "WORKBOOK_PROFILE",
       areaSqm: quantity, quantity, quantityUnit: profile.unit ?? "unit",
       costingProfileId: profile.id, costingProfileCode: profile.profileCode,
-      costingProfileSnapshotJson: JSON.stringify(versionSnapshot),
+      costingProfileSnapshotJson: stringifyWithBigInt(versionSnapshot),
       subFramePackage: isCustomSpec && body.subFramePackage !== "NONE" && typeof body.subFramePackage === "string" ? body.subFramePackage : null,
       salesMultiplier: multiplier, calculatedFactoryCost: unitCost,
       proposedPriceVnd: price, approvalStatus, slaStatus, createdByUserId: request.auth!.userId,
@@ -2163,7 +2164,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
           : "Sales submitted a workbook-profile RFQ; Technical stage started", actionByUserId: request.auth!.userId } });
     await tx.rfqVersionHistory.create({ data: { quotationId: created.id, version: created.quoteVersion,
       changedByUserId: request.auth!.userId, changeNote: "Workbook costing profile baseline snapshot",
-      snapshotJson: JSON.stringify(versionSnapshot) } });
+      snapshotJson: stringifyWithBigInt(versionSnapshot) } });
     return created;
   });
   logger.info({ event: "RFQ_CREATED_WORKBOOK_SNAPSHOT", rfqId: quotation.id, rfqCode: quotation.rfqCode,
@@ -2243,7 +2244,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         const quotation = await tx.rfqQuotation.create({ data: {
           rfqCode, customerName, productCategory: "MULTI_ITEM", specType: "MIXED", woodFaceType: "MULTI",
           areaSqm: 1, quantity: 1, quantityUnit: "LOT", costingProfileCode: null,
-          costingProfileSnapshotJson: JSON.stringify(versionSnapshot), salesMultiplier: requestedMultiplier,
+          costingProfileSnapshotJson: stringifyWithBigInt(versionSnapshot), salesMultiplier: requestedMultiplier,
           calculatedFactoryCost: weightedCost, proposedPriceVnd: subtotalVnd, approvalStatus,
           slaStatus: calculateSlaStatus(deadline, now), createdByUserId: request.auth!.userId,
           createdAt: now, slaDeadline: deadline, estimateSlaDeadline: estimateDeadline, currentStageDepartment: initialStage, stageStartedAt: now, stageDeadline: stageDeadlineFrom(now),
@@ -2255,7 +2256,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         await tx.rfqStatusLog.create({ data: { rfqId: quotation.id, fromDepartment: "SALES", toDepartment: initialStage, entryTime: now,
           actionType: "STAGE_START", actionNote: `${customSpecPending ? "CUSTOM_SPEC_PENDING: " : ""}Multi-item RFQ created (${items.length} items); approval=${approvalStatus}`, actionByUserId: request.auth!.userId } });
         await tx.rfqVersionHistory.create({ data: { quotationId: quotation.id, version: quotation.quoteVersion, changedByUserId: request.auth!.userId,
-          changeNote: "Initial multi-item RFQ snapshot", snapshotJson: JSON.stringify({ ...versionSnapshot, quotation }) } });
+          changeNote: "Initial multi-item RFQ snapshot", snapshotJson: stringifyWithBigInt({ ...versionSnapshot, quotation }) } });
         return quotation;
       });
       logger.info({ event: "RFQ_CREATED_COSTING_SNAPSHOT", rfqId: created.id, rfqCode: created.rfqCode, itemCount: items.length,
@@ -2414,7 +2415,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
       await tx.rfqVersionHistory.create({ data: {
         quotationId: created.id, version: created.quoteVersion, changedByUserId: request.auth!.userId,
         changeNote: "Initial quotation snapshot",
-        snapshotJson: JSON.stringify({ quotation: created, metadata: { projectName, customerType }, versionSnapshots: masterVersionSnapshot, bomItems: [...bomComponents, ...(productDimensions ? [createProductDimensionBomItem(productDimensions, body.areaSqm as number)] : [])], costBreakdown }),
+        snapshotJson: stringifyWithBigInt({ quotation: created, metadata: { projectName, customerType }, versionSnapshots: masterVersionSnapshot, bomItems: [...bomComponents, ...(productDimensions ? [createProductDimensionBomItem(productDimensions, body.areaSqm as number)] : [])], costBreakdown }),
       } });
       return created;
     });
@@ -2438,8 +2439,8 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
 
 router.post("/:id/lock", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   if (request.auth!.role !== "PRICING_MANAGER") { response.status(403).json({ error: "Pricing manager role required" }); return; }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const now = new Date();
   try {
     const quotation = await prisma.$transaction(async (tx) => {
@@ -2459,8 +2460,8 @@ router.post("/:id/lock", idempotencyKey(), async (request: AuthenticatedRequest,
 
 router.post("/:id/unlock", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   if (request.auth!.role !== "PRICING_MANAGER") { response.status(403).json({ error: "Pricing manager role required" }); return; }
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const now = new Date();
   try {
     const quotation = await prisma.$transaction(async (tx) => {
@@ -2481,10 +2482,10 @@ router.post("/:id/unlock", idempotencyKey(), async (request: AuthenticatedReques
 router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   const role = request.auth!.role;
   if (!["SALES_STAFF", "SALES_MANAGER"].includes(role)) { response.status(403).json({ error: "Sales role required" }); return; }
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const body = request.body;
   const reason = typeof body?.revisionReason === "string" ? body.revisionReason.trim().slice(0, 500) : "";
-  if (!Number.isInteger(id) || id <= 0 || !isRecord(body) || !reason) { response.status(400).json({ error: "RFQ id and revision reason are required" }); return; }
+  if (id === null || !isRecord(body) || !reason) { response.status(400).json({ error: "RFQ id and revision reason are required" }); return; }
   try {
     const current = await prisma.rfqQuotation.findUnique({ where: { id }, include: { createdBy: { select: { departmentCode: true } }, bomItems: true, costBreakdown: true } });
     if (!current || (role === "SALES_STAFF" && current.createdByUserId !== request.auth!.userId) || (role === "SALES_MANAGER" && current.createdBy.departmentCode !== "SALES")) {
@@ -2562,7 +2563,7 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
       if (!latest || latest.quoteVersion !== current.quoteVersion || latest.approvalStatus !== current.approvalStatus) {
         throw Object.assign(new Error("RFQ changed while this revision was being prepared; reload and try again"), { statusCode: 409 });
       }
-      const previousSnapshot = JSON.stringify({ quotation: current, bomItems: current.bomItems, costBreakdown: current.costBreakdown });
+      const previousSnapshot = stringifyWithBigInt({ quotation: current, bomItems: current.bomItems, costBreakdown: current.costBreakdown });
       await ensureImmutableVersionSnapshot(tx, {
         quotationId: id, version: current.quoteVersion, changedByUserId: request.auth!.userId,
         changeNote: "Snapshot before Sales revision", snapshotJson: previousSnapshot,
@@ -2607,7 +2608,7 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
       await tx.rfqVersionHistory.create({ data: {
         quotationId: id, version: nextVersion, changedByUserId: request.auth!.userId,
         changeNote: `Sales revision: ${reason}; Stage SLA restarted at Technical`,
-        snapshotJson: JSON.stringify({ quotation: revised, bomItems, costBreakdown }),
+        snapshotJson: stringifyWithBigInt({ quotation: revised, bomItems, costBreakdown }),
       } });
       return revised;
     });

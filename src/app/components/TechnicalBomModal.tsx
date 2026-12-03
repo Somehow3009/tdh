@@ -9,7 +9,7 @@ import { formatCompactNumber, formatDimensionMm } from "../lib/numberFormat";
 import { createIdempotencyKey } from "../lib/idempotency";
 
 type BomItem = {
-  id: number;
+  id: string;
   componentCode: string | null;
   componentName: string;
   costCategory: string;
@@ -52,9 +52,9 @@ const categoryLabels: Record<string, string> = {
   BOARD: "Tấm",
 };
 
-export default function TechnicalBomModal({ quotationId, onClose }: { quotationId: number; onClose: () => void }) {
+export default function TechnicalBomModal({ quotationId, onClose }: { quotationId: string; onClose: () => void }) {
   const [details, setDetails] = useState<Details | null>(null);
-  const [edits, setEdits] = useState<Record<number, Edit>>({});
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [role, setRole] = useState("");
   const [tab, setTab] = useState<RfqDetailTab>("overview");
   const [bomTab, setBomTab] = useState<"wood" | "chemistry" | "accessories">("wood");
@@ -113,7 +113,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
 
   async function save() {
     if (saving) return;
-    const changes = Object.entries(edits).filter(([, edit]) => Object.keys(edit).length > 0).map(([id, edit]) => ({ id: Number(id), ...edit }));
+    const changes = Object.entries(edits).filter(([, edit]) => Object.keys(edit).length > 0).map(([id, edit]) => ({ id, ...edit }));
     if (!changes.length) { setError("Nhập thông số cần cập nhật."); return; }
     if (!changeReason.trim()) { setError("Nhập lý do điều chỉnh BOM trước khi lưu."); return; }
     const previous = details;

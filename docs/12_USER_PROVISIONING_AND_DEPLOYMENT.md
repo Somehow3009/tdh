@@ -12,11 +12,11 @@
 
 ## Before enabling these changes on a database
 
-The Prisma `User` model now includes password rotation state and last-reset metadata. Back up the target database, verify the backup, then apply the schema using the deployment's approved database change procedure. This implementation has not run `prisma db push` against the local SQLite file.
+The Prisma `User` model includes password rotation state and last-reset metadata. The current schema targets SQL Server. The initial migration and verified SQLite import have been applied to the isolated `DTHPortal` test database; the local SQLite source remains unchanged.
 
 ## Deployment checklist
 
-1. Choose and configure the target database. The current Prisma datasource is SQLite; a multi-instance/team production deployment needs a reviewed PostgreSQL provider migration or a documented single-instance SQLite operating plan.
+1. Microsoft SQL Server is the approved target. Finish and review the schema migration, SQLite data import, backup, restore, permissions, and concurrency procedures before using a shared database.
 2. Create a production-only `JWT_SECRET` with high entropy, configure HTTPS, and keep `.env`/credentials out of source control.
 3. Apply the user security fields to the target database using a verified backup and a reviewed migration procedure.
 4. Generate a separate temporary-password delivery procedure for Admins. No email/SMS reset integration is configured; Admin reset is the recovery path.

@@ -1,5 +1,7 @@
 # 04. DATA MODEL & DATABASE SCHEMA
 
+> **Current SQL Server implementation:** `prisma/schema.prisma` is authoritative. Primary keys and database foreign keys use SQL Server `BIGINT`; APIs serialize those IDs as decimal strings to preserve the full 64-bit range in JavaScript clients. Domain values that were modeled as Prisma enums are stored as strings, validated by application constants, and protected by SQL Server `CHECK` constraints in the initial migration. The PostgreSQL DDL below is a legacy design reference, not a script to apply to SQL Server. Keep these constraints in future reviewed migrations because Prisma's schema language does not model `CHECK` constraints.
+
 ## 1. DBML Specification
 ```dbml
 Enum DepartmentCode {
@@ -31,42 +33,42 @@ Enum ApprovalStatus {
 }
 
 Table users {
-  id integer [primary key, increment]
+  id bigint [primary key, increment]
   username varchar [not null, unique]
   full_name varchar [not null]
   department_code DepartmentCode [not null]
   position_level PositionLevel [not null]
-  manager_id integer [ref: > users.id]
+  manager_id bigint [ref: > users.id]
   created_at timestamp [default: `now()`]
 }
 
 Table price_bank {
-  id integer [primary key, increment]
+  id bigint [primary key, increment]
   material_code varchar [not null]
   material_name varchar [not null]
   unit varchar [not null]
   unit_price_vnd decimal [not null]
   status DataStatus [default: 'ACTIVE']
   price_version varchar [default: 'price_v2026.1']
-  created_by integer [ref: > users.id]
-  approved_by integer [ref: > users.id]
+  created_by bigint [ref: > users.id]
+  approved_by bigint [ref: > users.id]
   updated_at timestamp [default: `now()`]
 }
 
 Table technical_norms {
-  id integer [primary key, increment]
+  id bigint [primary key, increment]
   structure_type varchar [not null]
   wood_yield_factor decimal [not null]
   glue_norm_kg_sqm decimal [not null]
   status DataStatus [default: 'ACTIVE']
   norm_version varchar [default: 'norm_v2026.1']
-  created_by integer [ref: > users.id]
-  approved_by integer [ref: > users.id]
+  created_by bigint [ref: > users.id]
+  approved_by bigint [ref: > users.id]
   updated_at timestamp [default: `now()`]
 }
 
 Table rfq_quotations {
-  id integer [primary key, increment]
+  id bigint [primary key, increment]
   rfq_code varchar [unique, not null]
   customer_name varchar [not null]
   product_category varchar [not null]
@@ -80,8 +82,8 @@ Table rfq_quotations {
   quote_version varchar [default: 'v1.0']
   approval_status ApprovalStatus [default: 'AUTO_APPROVED']
   sla_status varchar [default: 'GREEN']
-  created_by_user_id integer [ref: > users.id, not null]
-  assigned_manager_id integer [ref: > users.id]
+  created_by_user_id bigint [ref: > users.id, not null]
+  assigned_manager_id bigint [ref: > users.id]
   created_at timestamp [default: `now()`]
 }
 ```

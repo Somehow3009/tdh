@@ -4,7 +4,7 @@
 
 | Sprint / Week | Phase | Task ID | Deliverable / Output | Acceptance Criteria |
 | :--- | :--- | :--- | :--- | :--- |
-| **Week 1–2** | Plan & Design | T-001 | Full-stack project setup & Database Migration | PostgreSQL schema created with 7 roles & seed data loaded |
+| **Week 1–2** | Plan & Design | T-001 | Full-stack project setup & Database Migration | Original PostgreSQL plan; SQL Server schema/data migration is verified on the isolated DTHPortal test database |
 | **Week 1–2** | Plan & Design | T-002 | Core Costing Engine v1.0 Service | Unit tests pass 5 TDSW benchmark cases with 0% error |
 | **Week 3–4** | Do & Build | T-003 | Sales e-Form Portal & SLA Timer | Sales can input specs, calculate price, see SLA countdown |
 | **Week 3–4** | Do & Build | T-004 | Admin Portals (Pricing & Technical) | Dual-flow draft/approve and direct publish functionality working |

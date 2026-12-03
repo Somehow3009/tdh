@@ -8,7 +8,7 @@ import { formatQuantity } from "../lib/numberFormat";
 type PreviewKind = "pdf" | "excel" | "quotation-excel";
 
 export default function DocumentPreviewModal({ kind, quotationId, rfqCode, onClose, details }: {
-  kind: PreviewKind; quotationId: number; rfqCode: string; onClose: () => void;
+  kind: PreviewKind; quotationId: string; rfqCode: string; onClose: () => void;
   details?: { customerName?: string; productCategory?: string; specType?: string; woodFaceType?: string; areaSqm?: number; proposedPriceVnd?: number; costBreakdown?: Record<string, number> | null };
 }) {
   const [pdfUrl, setPdfUrl] = useState("");

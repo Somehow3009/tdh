@@ -1,5 +1,5 @@
 export type AppSessionUser = {
-  id: number;
+  id: string;
   username: string;
   fullName: string;
   role: string;
@@ -11,8 +11,12 @@ export type AppSessionUser = {
 export function readSessionUser(): AppSessionUser | null {
   try {
     const value = JSON.parse(sessionStorage.getItem("tdh_user") ?? "null") as Partial<AppSessionUser> | null;
-    if (!value || typeof value.id !== "number" || typeof value.role !== "string") return null;
-    return value as AppSessionUser;
+    if (!value || typeof value.role !== "string") return null;
+    const id = typeof value.id === "string" && /^[1-9]\d*$/.test(value.id)
+      ? value.id
+      : typeof value.id === "number" && Number.isSafeInteger(value.id) && value.id > 0
+        ? String(value.id) : null;
+    return id === null ? null : { ...value, id } as AppSessionUser;
   } catch {
     return null;
   }

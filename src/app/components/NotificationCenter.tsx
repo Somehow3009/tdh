@@ -7,7 +7,7 @@ import { formatIctDateTime } from "../lib/dateTime";
 
 type Notice = {
   id: string;
-  rfqId: number;
+  rfqId: string;
   title: string;
   message: string;
   severity: "warning" | "danger" | "info";

@@ -1,22 +1,14 @@
 import type { NextFunction, Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import jwt from "jsonwebtoken";
+import { SystemRole } from "../../shared/domainEnums";
+import { parseId } from "../utils/ids";
 
 const prisma = new PrismaClient();
 
-export type SystemRole =
-  | "SYSTEM_ADMIN"
-  | "SALES_STAFF"
-  | "SALES_MANAGER"
-  | "TECH_STAFF"
-  | "TECH_MANAGER"
-  | "PRICING_STAFF"
-  | "PRICING_MANAGER"
-  | "EXECUTIVE";
-
 export interface AuthenticatedRequest extends Request {
   auth?: {
-    userId: number;
+    userId: bigint;
     role: SystemRole;
     departmentCode?: string;
     positionLevel?: "STAFF" | "MANAGER";
@@ -44,8 +36,8 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
   let payload: string | jwt.JwtPayload;
   try { payload = jwt.verify(token, secret); }
   catch { response.status(401).json({ error: "Invalid or expired token" }); return; }
-  const userId = typeof payload === "string" ? Number.NaN : Number(payload.userId ?? payload.sub);
-  if (typeof payload === "string" || !Number.isInteger(userId) || userId <= 0 || !roles.has(payload.role as SystemRole)) {
+  const userId = typeof payload === "string" ? null : parseId(payload.userId ?? payload.sub);
+  if (typeof payload === "string" || userId === null || !roles.has(payload.role as SystemRole)) {
     response.status(401).json({ error: "Invalid token claims" });
     return;
   }

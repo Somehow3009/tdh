@@ -15,9 +15,13 @@
 | `/api/v1/technical-norms/approve`| POST | `TECH_MANAGER` | Approve pending Norm proposals |
 | `/api/v1/export/pdf` | POST | `SALES_STAFF`, `SALES_MANAGER` | Generate ISO Form KD-QT01-F03 PDF |
 
-## 2. Sample Response Payload (Data Masking Demonstrated)
+## 2. Database ID Format
 
-### 2.1 Request from `SALES_STAFF` or `SALES_MANAGER`
+Database primary keys and foreign keys are SQL Server `BIGINT`. The API returns these values as decimal strings (for example, `"9223372036854775807"`), and clients must keep them as strings rather than converting them to JavaScript `Number`. Route parameters and ID fields sent in request bodies should also use decimal strings.
+
+## 3. Sample Response Payload (Data Masking Demonstrated)
+
+### 3.1 Request from `SALES_STAFF` or `SALES_MANAGER`
 ```json
 {
   "rfq_code": "TDSW-2026-0008",
@@ -34,7 +38,7 @@
 ```
 *(Notice `calculated_factory_cost` and `gross_margin_percent` are completely stripped).*
 
-### 2.2 Request from `PRICING_MANAGER` or `EXECUTIVE`
+### 3.2 Request from `PRICING_MANAGER` or `EXECUTIVE`
 ```json
 {
   "rfq_code": "TDSW-2026-0008",

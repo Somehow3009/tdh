@@ -10,6 +10,7 @@
     "server:build": "tsc -p tsconfig.server.json",
     "server:start": "node dist/server/index.js",
     "db:push": "prisma db push",
+    "db:import-sqlite-mssql": "tsx scripts/migrate-sqlite-to-sqlserver.ts",
     "db:seed": "prisma db seed",
     "db:sync-vtp": "tsx scripts/sync-vtp-packages.ts",
     "db:import-price-bank": "tsx scripts/import-price-bank.ts",

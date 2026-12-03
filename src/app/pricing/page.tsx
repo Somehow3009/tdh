@@ -9,10 +9,10 @@ import RoleGate from "../components/RoleGate";
 import { formatIctDateTime } from "../lib/dateTime";
 import { useLiveRefresh, useRfqDeepLink } from "../lib/liveRefresh";
 
-type Price = { id: number; materialCode: string; materialName: string; unit: string | null; unitPriceVnd: number | null; unitPriceUsd: number | null; priceCurrency: string; materialGroup: string; priceVersion: string; status: string; isActive: boolean };
+type Price = { id: string; materialCode: string; materialName: string; unit: string | null; unitPriceVnd: number | null; unitPriceUsd: number | null; priceCurrency: string; materialGroup: string; priceVersion: string; status: string; isActive: boolean };
 type Settings = { USD_VND_RATE: number; COST_PRICE_RATIO: number };
 type Analytics = { costComposition: { directMaterialVnd: number; laborVnd: number; overheadVnd: number }; kpiSummary: { totalRfqs: number; averageGrossMarginPercent: number; averageEbitPercent: number; averageCostPriceRatioPercent: number } };
-type HistoryRow = { id: number; oldUnitPriceVnd: number | null; newUnitPriceVnd: number | null; oldUnitPriceUsd: number | null; newUnitPriceUsd: number | null; oldCurrency: string | null; newCurrency: string | null; oldUnit: string | null; newUnit: string | null; changedAt: string; changedBy: { username: string; fullName: string } };
+type HistoryRow = { id: string; oldUnitPriceVnd: number | null; newUnitPriceVnd: number | null; oldUnitPriceUsd: number | null; newUnitPriceUsd: number | null; oldCurrency: string | null; newCurrency: string | null; oldUnit: string | null; newUnit: string | null; changedAt: string; changedBy: { username: string; fullName: string } };
 type PricePage = { items: Price[]; page: number; limit: number; total: number; pageCount: number };
 
 const money = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
@@ -50,9 +50,9 @@ function PricingPortal() {
   const [role, setRole] = useState("");
   const [settings, setSettings] = useState<Settings>({ USD_VND_RATE: 26100, COST_PRICE_RATIO: 0.54 });
   const [form, setForm] = useState({ materialCode: "", materialName: "", unit: "m3", unitPrice: "", priceCurrency: "VND", priceVersion: "price_v2026.2", materialGroup: "WOOD" });
-  const [editing, setEditing] = useState<{ id: number; unit: string; unitPrice: string; priceCurrency: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; unit: string; unitPrice: string; priceCurrency: string } | null>(null);
   const [history, setHistory] = useState<{ code: string; rows: HistoryRow[] } | null>(null);
-  const [selectedRfqId, setSelectedRfqId] = useState<number | null>(null);
+  const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
   useRfqDeepLink(setSelectedRfqId);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [busy, setBusy] = useState(false);

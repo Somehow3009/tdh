@@ -1,8 +1,10 @@
-import { DataStatus, PrismaClient } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import { Router } from "express";
 import multer from "multer";
 import type { Response } from "express";
+import { DataStatus } from "../../shared/domainEnums";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
+import { parseId } from "../utils/ids";
 import { buildPriceBankWorkbook, inferMaterialGroup, parsePriceBankWorkbook, PRICE_BANK_GROUPS } from "../services/priceBankExcel";
 import { APPROVAL_POLICY_SETTING_KEYS, approvalPolicyFromSettings, DEFAULT_APPROVAL_POLICY } from "../services/approvalPolicy";
 
@@ -116,8 +118,8 @@ router.post("/prices", async (request: AuthenticatedRequest, response) => {
 
 router.patch("/prices/:id", async (request: AuthenticatedRequest, response) => {
   if (!allow(request, response, ["PRICING_STAFF", "PRICING_MANAGER"])) return;
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id)) { response.status(400).json({ error: "Invalid id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid id" }); return; }
   try {
     const result = await prisma.$transaction(async (tx) => {
       const current = await tx.priceBank.findUnique({ where: { id } });
@@ -164,8 +166,8 @@ router.patch("/prices/:id", async (request: AuthenticatedRequest, response) => {
 
 router.get("/prices/:id/history", async (request: AuthenticatedRequest, response) => {
   if (!allow(request, response, ["PRICING_STAFF", "PRICING_MANAGER"])) return;
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id)) { response.status(400).json({ error: "Invalid id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid id" }); return; }
   const rows = await prisma.priceHistory.findMany({ where: { priceBankId: id }, include: { changedBy: { select: { username: true, fullName: true } } }, orderBy: { changedAt: "desc" }, take: 10 });
   response.json(rows);
 });
@@ -224,8 +226,8 @@ router.post("/prices/import.xlsx", (request: AuthenticatedRequest, response, nex
 
 router.post("/prices/:id/approve", async (request: AuthenticatedRequest, response) => {
   if (!allow(request, response, ["PRICING_MANAGER"])) return;
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id)) { response.status(400).json({ error: "Invalid id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid id" }); return; }
   try {
     const existing = await prisma.priceBank.findUnique({ where: { id }, select: { unit: true, unitPriceVnd: true, unitPriceUsd: true } });
     if (!existing) { response.status(404).json({ error: "Price proposal not found" }); return; }
@@ -279,8 +281,8 @@ router.post("/norms", async (request: AuthenticatedRequest, response) => {
 
 router.post("/norms/:id/approve", async (request: AuthenticatedRequest, response) => {
   if (!allow(request, response, ["TECH_MANAGER"])) return;
-  const id = Number(request.params.id);
-  if (!Number.isInteger(id)) { response.status(400).json({ error: "Invalid id" }); return; }
+  const id = parseId(request.params.id);
+  if (id === null) { response.status(400).json({ error: "Invalid id" }); return; }
   try {
     const row = await prisma.technicalNorm.update({
       where: { id },

@@ -3,77 +3,27 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "sqlserver"
   url      = env("DATABASE_URL")
 }
 
-enum DepartmentCode {
-  ADMIN
-  SALES
-  TECHNICAL
-  PRICING
-  EXECUTIVE
-}
-
-enum PositionLevel {
-  MANAGER
-  STAFF
-}
-
-enum SystemRole {
-  SYSTEM_ADMIN
-  SALES_STAFF
-  SALES_MANAGER
-  TECH_STAFF
-  TECH_MANAGER
-  PRICING_STAFF
-  PRICING_MANAGER
-  EXECUTIVE
-}
-
-enum DataStatus {
-  DRAFT
-  PENDING_APPROVAL
-  ACTIVE
-  ARCHIVED
-}
-
-enum ApprovalStatus {
-  DRAFT
-  AUTO_APPROVED
-  PENDING_SALES_MGR
-  PENDING_PRICING_AND_EXEC
-  PENDING_PRICING
-  PENDING_EXEC
-  APPROVED
-  REJECTED
-  WON
-  LOST
-}
-
-enum SlaStatus {
-  GREEN
-  YELLOW
-  RED
-}
-
 model User {
-  id                    Int                 @id @default(autoincrement())
-  username              String              @unique
+  id                    BigInt              @id @default(autoincrement())
+  username              String              @unique @db.NVarChar(100)
   passwordHash          String
   fullName              String
-  role                  SystemRole
-  departmentCode        DepartmentCode
-  positionLevel         PositionLevel
+  role                  String              @db.NVarChar(32)
+  departmentCode        String              @db.NVarChar(32)
+  positionLevel         String              @db.NVarChar(32)
   isActive              Boolean             @default(true)
-  managerId             Int?
-  manager               User?               @relation("UserManagement", fields: [managerId], references: [id])
+  managerId             BigInt?
+  manager               User?               @relation("UserManagement", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   directReports         User[]              @relation("UserManagement")
   mustChangePassword    Boolean             @default(false)
   passwordChangedAt     DateTime?
   lastPasswordResetAt   DateTime?
-  lastPasswordResetById Int?
-  lastPasswordResetBy   User?               @relation("PasswordResetActor", fields: [lastPasswordResetById], references: [id], onDelete: SetNull)
+  lastPasswordResetById BigInt?
+  lastPasswordResetBy   User?               @relation("PasswordResetActor", fields: [lastPasswordResetById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   passwordsReset        User[]              @relation("PasswordResetActor")
   createdAt             DateTime            @default(now())
   createdPrices         PriceBank[]         @relation("PriceCreatedBy")
@@ -91,8 +41,8 @@ model User {
 }
 
 model PriceBank {
-  id              Int            @id @default(autoincrement())
-  materialCode    String
+  id              BigInt         @id @default(autoincrement())
+  materialCode    String         @db.NVarChar(100)
   materialName    String
   unit            String?
   unitPriceVnd    Float?
@@ -102,13 +52,13 @@ model PriceBank {
   sourceWorksheet String?
   sourceCell      String?
   materialGroup   String         @default("OTHER")
-  status          DataStatus     @default(ACTIVE)
-  priceVersion    String         @default("price_v2026.1")
+  status          String         @default("ACTIVE") @db.NVarChar(32)
+  priceVersion    String         @default("price_v2026.1") @db.NVarChar(50)
   isActive        Boolean        @default(true)
-  createdById     Int?
-  createdBy       User?          @relation("PriceCreatedBy", fields: [createdById], references: [id])
-  approvedById    Int?
-  approvedBy      User?          @relation("PriceApprovedBy", fields: [approvedById], references: [id])
+  createdById     BigInt?
+  createdBy       User?          @relation("PriceCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  approvedById    BigInt?
+  approvedBy      User?          @relation("PriceApprovedBy", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   updatedAt       DateTime       @updatedAt
   history         PriceHistory[]
 
@@ -116,10 +66,10 @@ model PriceBank {
 }
 
 model PriceHistory {
-  id              Int       @id @default(autoincrement())
-  priceBankId     Int
-  priceBank       PriceBank @relation(fields: [priceBankId], references: [id])
-  materialCode    String
+  id              BigInt    @id @default(autoincrement())
+  priceBankId     BigInt
+  priceBank       PriceBank @relation(fields: [priceBankId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  materialCode    String      @db.NVarChar(100)
   oldUnitPriceVnd Float?
   newUnitPriceVnd Float?
   oldUnitPriceUsd Float?
@@ -128,8 +78,8 @@ model PriceHistory {
   newCurrency     String?
   oldUnit         String?
   newUnit         String?
-  changedByUserId Int
-  changedBy       User      @relation(fields: [changedByUserId], references: [id])
+  changedByUserId BigInt
+  changedBy       User      @relation(fields: [changedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   changedAt       DateTime  @default(now())
 
   @@index([priceBankId, changedAt])
@@ -137,27 +87,27 @@ model PriceHistory {
 }
 
 model TechnicalNorm {
-  id              Int        @id @default(autoincrement())
-  structureType   String
+  id              BigInt     @id @default(autoincrement())
+  structureType   String     @db.NVarChar(100)
   woodYieldFactor Float
   glueNormKgSqm   Float
-  normVersion     String     @default("norm_v2026.1")
-  status          DataStatus @default(ACTIVE)
+  normVersion     String     @default("norm_v2026.1") @db.NVarChar(50)
+  status          String     @default("ACTIVE") @db.NVarChar(32)
   isActive        Boolean    @default(true)
-  createdById     Int?
-  createdBy       User?      @relation("NormCreatedBy", fields: [createdById], references: [id])
-  approvedById    Int?
-  approvedBy      User?      @relation("NormApprovedBy", fields: [approvedById], references: [id])
+  createdById     BigInt?
+  createdBy       User?      @relation("NormCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  approvedById    BigInt?
+  approvedBy      User?      @relation("NormApprovedBy", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   updatedAt       DateTime   @updatedAt
 
   @@unique([structureType, normVersion])
 }
 
 model ProductCostingProfile {
-  id                     Int        @id @default(autoincrement())
-  profileCode            String
-  profileVersion         String     @default("workbook_v1")
-  productCategory        String
+  id                     BigInt     @id @default(autoincrement())
+  profileCode            String     @db.NVarChar(100)
+  profileVersion         String     @default("workbook_v1") @db.NVarChar(50)
+  productCategory        String     @db.NVarChar(100)
   productName            String
   structureType          String?
   woodSpecies            String?
@@ -174,12 +124,12 @@ model ProductCostingProfile {
   baselineUnitPriceVnd   Float?
   baselineCostPriceRatio Float?
   baselineEbitPercent    Float?
-  bomJson                String
-  calculationJson        String
+  bomJson                String     @db.NVarChar(Max)
+  calculationJson        String     @db.NVarChar(Max)
   sourceWorkbook         String
   sourceWorksheet        String
   sourceRow              Int
-  status                 DataStatus @default(ACTIVE)
+  status                 String     @default("ACTIVE") @db.NVarChar(32)
   isActive               Boolean    @default(true)
   updatedAt              DateTime   @updatedAt
 
@@ -190,8 +140,8 @@ model ProductCostingProfile {
 }
 
 model RfqQuotation {
-  id                         Int                    @id @default(autoincrement())
-  rfqCode                    String                 @unique
+  id                         BigInt                 @id @default(autoincrement())
+  rfqCode                    String                 @unique @db.NVarChar(100)
   customerName               String
   productCategory            String
   specType                   String
@@ -200,24 +150,24 @@ model RfqQuotation {
   areaSqm                    Float
   quantity                   Float?
   quantityUnit               String?
-  costingProfileId           Int?
+  costingProfileId           BigInt?
   costingProfileCode         String?
-  costingProfileSnapshotJson String?
+  costingProfileSnapshotJson String?                @db.NVarChar(Max)
   salesMultiplier            Float                  @default(1.0)
   calculatedFactoryCost      Float
   proposedPriceVnd           Float
   quoteVersion               String                 @default("v1.0")
-  approvalStatus             ApprovalStatus         @default(AUTO_APPROVED)
-  slaStatus                  SlaStatus              @default(GREEN)
-  createdByUserId            Int
-  createdBy                  User                   @relation("RfqCreatedBy", fields: [createdByUserId], references: [id])
-  assignedManagerId          Int?
-  assignedManager            User?                  @relation("RfqAssignedManager", fields: [assignedManagerId], references: [id])
-  pricingApprovedByUserId    Int?
-  pricingApprovedBy          User?                  @relation("PricingRfqApprover", fields: [pricingApprovedByUserId], references: [id])
+  approvalStatus             String                 @default("AUTO_APPROVED") @db.NVarChar(50)
+  slaStatus                  String                 @default("GREEN") @db.NVarChar(20)
+  createdByUserId            BigInt
+  createdBy                  User                   @relation("RfqCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignedManagerId          BigInt?
+  assignedManager            User?                  @relation("RfqAssignedManager", fields: [assignedManagerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pricingApprovedByUserId    BigInt?
+  pricingApprovedBy          User?                  @relation("PricingRfqApprover", fields: [pricingApprovedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   pricingApprovedAt          DateTime?
-  executiveApprovedByUserId  Int?
-  executiveApprovedBy        User?                  @relation("ExecutiveRfqApprover", fields: [executiveApprovedByUserId], references: [id])
+  executiveApprovedByUserId  BigInt?
+  executiveApprovedBy        User?                  @relation("ExecutiveRfqApprover", fields: [executiveApprovedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   executiveApprovedAt        DateTime?
   rejectionReason            String?
   createdAt                  DateTime               @default(now())
@@ -225,20 +175,20 @@ model RfqQuotation {
   estimateSlaDeadline        DateTime?
   isLocked                   Boolean                @default(false)
   lockedAt                   DateTime?
-  lockedByUserId             Int?
-  lockedBy                   User?                  @relation("RfqLockedBy", fields: [lockedByUserId], references: [id], onDelete: SetNull)
-  currentStageDepartment     String?
+  lockedByUserId             BigInt?
+  lockedBy                   User?                  @relation("RfqLockedBy", fields: [lockedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  currentStageDepartment     String?                @db.NVarChar(32)
   stageStartedAt             DateTime?
   stageDeadline              DateTime?
   completedAt                DateTime?
   totalDurationMinutes       Int?
   isPriority                 Boolean                @default(false)
   priorityAt                 DateTime?
-  priorityByUserId           Int?
+  priorityByUserId           BigInt?
   versions                   RfqVersionHistory[]
   bomItems                   RfqBomItem[]
   costBreakdown              RfqCostBreakdown?
-  costingProfile             ProductCostingProfile? @relation(fields: [costingProfileId], references: [id])
+  costingProfile             ProductCostingProfile? @relation(fields: [costingProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   statusLogs                 RfqStatusLog[]
 
   @@index([currentStageDepartment, stageDeadline])
@@ -246,29 +196,29 @@ model RfqQuotation {
 }
 
 model RfqStatusLog {
-  id              Int          @id @default(autoincrement())
-  rfqId           Int
-  quotation       RfqQuotation @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  id              BigInt       @id @default(autoincrement())
+  rfqId           BigInt
+  quotation       RfqQuotation @relation(fields: [rfqId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   fromDepartment  String?
-  toDepartment    String?
+  toDepartment    String?       @db.NVarChar(32)
   entryTime       DateTime
   exitTime        DateTime?
   durationMinutes Int?
   actionType      String?
   actionNote      String?
-  actionByUserId  Int?
+  actionByUserId  BigInt?
 
   @@index([rfqId, entryTime])
   @@index([toDepartment, exitTime])
 }
 
 model RfqBomItem {
-  id                Int          @id @default(autoincrement())
-  rfqQuotationId    Int
-  quotation         RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade)
+  id                BigInt       @id @default(autoincrement())
+  rfqQuotationId    BigInt
+  quotation         RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   componentCode     String?
   componentName     String
-  costCategory      String
+  costCategory      String       @db.NVarChar(50)
   thicknessMm       Float?
   widthMm           Float?
   lengthMm          Float?
@@ -283,17 +233,17 @@ model RfqBomItem {
   paintAreaM2       Float?
   unitCostVnd       Float
   totalCostVnd      Float
-  updatedByUserId   Int?
-  updatedBy         User?        @relation("BomUpdatedBy", fields: [updatedByUserId], references: [id])
+  updatedByUserId   BigInt?
+  updatedBy         User?        @relation("BomUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   updatedAt         DateTime     @updatedAt
 
   @@index([rfqQuotationId, costCategory])
 }
 
 model RfqCostBreakdown {
-  id                         Int          @id @default(autoincrement())
-  rfqQuotationId             Int          @unique
-  quotation                  RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade)
+  id                         BigInt       @id @default(autoincrement())
+  rfqQuotationId             BigInt       @unique
+  quotation                  RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   woodCostVnd                Float        @default(0)
   plywoodCostVnd             Float        @default(0)
   thermoCostVnd              Float        @default(0)
@@ -319,13 +269,13 @@ model RfqCostBreakdown {
 }
 
 model RfqVersionHistory {
-  id              Int          @id @default(autoincrement())
-  quotationId     Int
-  quotation       RfqQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  version         String
-  snapshotJson    String
-  changedByUserId Int
-  changedBy       User         @relation(fields: [changedByUserId], references: [id])
+  id              BigInt       @id @default(autoincrement())
+  quotationId     BigInt
+  quotation       RfqQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  version         String       @db.NVarChar(50)
+  snapshotJson    String       @db.NVarChar(Max)
+  changedByUserId BigInt
+  changedBy       User         @relation(fields: [changedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   changeNote      String?
   createdAt       DateTime     @default(now())
 
@@ -333,7 +283,7 @@ model RfqVersionHistory {
 }
 
 model SystemSetting {
-  settingKey  String   @id
+  settingKey  String   @id @db.NVarChar(100)
   numberValue Float
   updatedAt   DateTime @updatedAt
 }

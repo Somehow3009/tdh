@@ -1,9 +1,11 @@
-import { DepartmentCode, PositionLevel, Prisma, PrismaClient, SystemRole } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import bcrypt from "bcryptjs";
+import { DepartmentCode, PositionLevel, SystemRole } from "../../shared/domainEnums";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
 import { createUserImportTemplate, generateTemporaryPassword, parseUserImportWorkbook, validateUserImportRows } from "../services/userProvisioning";
+import { parseId } from "../utils/ids";
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -94,16 +96,17 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
 router.post("/", async (request: AuthenticatedRequest, response) => {
   if (!isAdmin(request)) { response.status(403).json({ error: "System administrator role required" }); return; }
   const { username, fullName, role, departmentCode, positionLevel, managerId } = request.body ?? {};
+  const parsedManagerId = managerId === undefined || managerId === null ? null : parseId(managerId);
   const normalizedUsername = typeof username === "string" ? username.trim().toLowerCase() : "";
   if (!/^[a-z0-9._-]{3,50}$/.test(normalizedUsername) || typeof fullName !== "string" || fullName.trim().length < 2 || fullName.trim().length > 120
     || !Object.values(SystemRole).includes(role) || !Object.values(DepartmentCode).includes(departmentCode) || !Object.values(PositionLevel).includes(positionLevel)
     || expectedDepartment[role as SystemRole] !== departmentCode || expectedPosition[role as SystemRole] !== positionLevel
-    || (managerId !== undefined && managerId !== null && (!Number.isInteger(managerId) || managerId <= 0))) {
+    || (managerId !== undefined && managerId !== null && parsedManagerId === null)) {
     response.status(400).json({ error: "Kiểm tra username, họ tên, role, phòng ban, cấp bậc và quản lý." }); return;
   }
   try {
-    if (managerId !== undefined && managerId !== null) {
-      const manager = await prisma.user.findUnique({ where: { id: managerId }, select: { departmentCode: true, positionLevel: true, isActive: true } });
+    if (parsedManagerId !== null) {
+      const manager = await prisma.user.findUnique({ where: { id: parsedManagerId }, select: { departmentCode: true, positionLevel: true, isActive: true } });
       if (!manager || !manager.isActive || manager.positionLevel !== PositionLevel.MANAGER || manager.departmentCode !== departmentCode) {
         response.status(400).json({ error: "Quản lý phải là tài khoản đang hoạt động cùng phòng ban." }); return;
       }
@@ -112,7 +115,7 @@ router.post("/", async (request: AuthenticatedRequest, response) => {
     const now = new Date();
     const user = await prisma.user.create({
       data: { username: normalizedUsername, fullName: fullName.trim(), role, departmentCode, positionLevel,
-        passwordHash: await bcrypt.hash(temporaryPassword, 12), managerId: managerId ?? null, mustChangePassword: true,
+        passwordHash: await bcrypt.hash(temporaryPassword, 12), managerId: parsedManagerId, mustChangePassword: true,
         lastPasswordResetAt: now, lastPasswordResetById: request.auth!.userId },
       select: { id: true, username: true, fullName: true, role: true, departmentCode: true, positionLevel: true, managerId: true, isActive: true, mustChangePassword: true, createdAt: true },
     });
@@ -147,7 +150,7 @@ router.post("/import", requireSystemAdmin, uploadSingleUserFile, async (request:
     const credentials = new Map(normalized.rows.map((row) => [row.username, generateTemporaryPassword()]));
     const now = new Date();
     const created = await prisma.$transaction(async (tx) => {
-      const createdByUsername = new Map<string, { id: number; username: string }>();
+      const createdByUsername = new Map<string, { id: bigint; username: string }>();
       const createRow = async (row: typeof normalized.rows[number]) => {
         const managerId = row.managerUsername ? (createdByUsername.get(row.managerUsername)?.id ?? managerByUsername.get(row.managerUsername)?.id ?? null) : null;
         const user = await tx.user.create({ data: {
@@ -173,9 +176,9 @@ router.post("/import", requireSystemAdmin, uploadSingleUserFile, async (request:
 
 router.patch("/:id/status", async (request: AuthenticatedRequest, response) => {
   if (!isAdmin(request)) { response.status(403).json({ error: "System administrator role required" }); return; }
-  const id = Number(request.params.id);
+  const id = parseId(request.params.id);
   const { isActive, resetPassword } = request.body ?? {};
-  if (!Number.isInteger(id) || id <= 0 || (isActive === undefined && resetPassword === undefined)
+  if (id === null || (isActive === undefined && resetPassword === undefined)
     || (isActive !== undefined && typeof isActive !== "boolean") || (resetPassword !== undefined && resetPassword !== true)) {
     response.status(400).json({ error: "Cung cấp trạng thái hợp lệ và/hoặc resetPassword: true." }); return;
   }

@@ -3,7 +3,8 @@
  * Run with `npm run db:sync-vtp`; this intentionally does not run the full seed.
  */
 import "dotenv/config";
-import { DataStatus, PrismaClient } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
+import { DataStatus } from "../src/shared/domainEnums";
 
 const prisma = new PrismaClient();
 const PRICE_VERSION = "price_v2026.1";

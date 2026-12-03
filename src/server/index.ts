@@ -6,8 +6,10 @@ import mastersRouter from "./routes/masters";
 import executiveRouter from "./routes/executive";
 import usersRouter from "./routes/users";
 import { logger } from "./utils/logger";
+import { bigintJsonReplacer } from "./utils/json";
 
 const app = express();
+app.set("json replacer", bigintJsonReplacer);
 app.use(express.json());
 app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
 app.use("/api/v1/auth", authRouter);

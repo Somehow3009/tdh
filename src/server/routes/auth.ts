@@ -25,7 +25,7 @@ router.post("/login", async (request, response) => {
     // Prefer the complete current model. A local database may not yet have
     // received the password-rotation columns, so retry with legacy columns.
     let user: {
-      id: number; username: string; passwordHash: string; fullName: string;
+      id: bigint; username: string; passwordHash: string; fullName: string;
       role: string; departmentCode: string; positionLevel: string; isActive: boolean;
       mustChangePassword?: boolean;
     } | null;
@@ -45,7 +45,7 @@ router.post("/login", async (request, response) => {
     }
 
     const claims = {
-      userId: user.id,
+      userId: user.id.toString(),
       role: user.role,
       departmentCode: user.departmentCode,
       positionLevel: user.positionLevel,

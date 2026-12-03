@@ -28,7 +28,7 @@ type QuoteResult = {
   approvalStatus?: string;
   isProvisional?: boolean;
   matchedProfile?: { profileCode: string; productName: string };
-  id?: number;
+  id?: string;
   success?: boolean;
   completedAt?: string | null;
   productProfile?: { profileCode: string; productName: string; unit: string | null };
@@ -51,7 +51,7 @@ type QuoteResult = {
 type AdditionalQuoteItem = { id: string; profileCode: string; productCategory: string; woodSpecies: string; structureType: string; coreMaterial: string; customDimensions: boolean; thicknessMm: string; widthMm: string; lengthMm: string; quantity: string; finishingOption: "UNFINISHED" | "FINISHED" | "FINISHED_WITH_ACCESSORIES"; subFramePackage: string; collapsed?: boolean };
 
 type ProductProfileOption = {
-  id: number;
+  id: string;
   profileCode: string;
   productCategory: string;
   productName: string;
@@ -419,8 +419,8 @@ function profileStructureOption(profile: ProductProfileOption) {
 function SalesPortal() {
   const { format: formatMoney } = useCurrency();
   const [inputMode, setInputMode] = useState<"STANDARD" | "CUSTOM">("STANDARD");
-  const [approvalDetailId, setApprovalDetailId] = useState<number | null>(null);
-  const [salesDetailId, setSalesDetailId] = useState<number | null>(null);
+  const [approvalDetailId, setApprovalDetailId] = useState<string | null>(null);
+  const [salesDetailId, setSalesDetailId] = useState<string | null>(null);
   const [specType, setSpecType] = useState("2_LAYER");
   const [productCategory, setProductCategory] = useState("INDOOR_FLOORING");
   const [productFamily, setProductFamily] = useState("INDOOR_FLOORING");
@@ -467,7 +467,7 @@ function SalesPortal() {
   const [calculatedSignature, setCalculatedSignature] = useState("");
   const [calculatedInputSignature, setCalculatedInputSignature] = useState("");
   const [savedRfq, setSavedRfq] = useState<QuoteResult | null>(null);
-  const [editingRfqId, setEditingRfqId] = useState<number | null>(null);
+  const [editingRfqId, setEditingRfqId] = useState<string | null>(null);
   const [revisionReason, setRevisionReason] = useState("");
   const [revisionReasonDialogOpen, setRevisionReasonDialogOpen] = useState(false);
   const [revisionInfo, setRevisionInfo] = useState<{ rfqCode: string; currentVersion: string; nextVersion: string; note: string | null } | null>(null);
@@ -626,8 +626,8 @@ function SalesPortal() {
   useEffect(() => {
     const openHistory = (event: Event) => {
       document.getElementById("sales-rfq-history")?.setAttribute("open", "");
-      const detail = (event as CustomEvent<{ rfqId?: number; action?: string }>).detail;
-      if (!detail?.rfqId) return;
+      const detail = (event as CustomEvent<{ rfqId?: unknown; action?: string }>).detail;
+      if (typeof detail?.rfqId !== "string" || !/^[1-9]\d*$/.test(detail.rfqId)) return;
       if (detail.action === "REVISION") void startRevision(detail.rfqId);
       else if (detail.action === "DETAIL") setSalesDetailId(detail.rfqId);
     };
@@ -864,7 +864,7 @@ function SalesPortal() {
     finally { setBusy(false); }
   }
 
-  async function startRevision(id: number) {
+  async function startRevision(id: string) {
     setBusy(true); setError("");
     try {
       const response = await fetch(`/api/v1/quotations/${id}/revision-details`, { headers: { Authorization: `Bearer ${apiToken}` } });

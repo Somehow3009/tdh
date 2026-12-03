@@ -1,5 +1,8 @@
 import { roundPercent, roundVND } from "./mathUtils";
 import { DEFAULT_APPROVAL_POLICY, type ApprovalPolicy } from "./approvalPolicy";
+import type { SlaStatus } from "../../shared/domainEnums";
+
+export type { SlaStatus } from "../../shared/domainEnums";
 
 export const DEFAULT_COST_PRICE_RATIO = DEFAULT_APPROVAL_POLICY.maxBaselineCostPriceRatio;
 export const PRICE_ROUNDING_UNIT_VND = 5_000;
@@ -546,8 +549,6 @@ export function buildCostBreakdown(input: PersistedCostBreakdownInput) {
     exchangeRateUsd: input.exchangeRateUsd,
   };
 }
-
-export type SlaStatus = "GREEN" | "YELLOW" | "RED";
 
 export function calculateSlaDeadline(createdAt: Date, requestedDeadline?: Date | string | null): Date {
   if (!Number.isFinite(createdAt.getTime())) throw new RangeError("createdAt must be a valid date");

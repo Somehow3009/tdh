@@ -2,6 +2,8 @@
 
 Tài liệu này hướng dẫn giải nén source ZIP và chạy thử ứng dụng trên một máy Windows. Đây không phải hướng dẫn triển khai production.
 
+> **Trạng thái hiện tại:** schema và dữ liệu từ backup SQLite đã được chuyển sang database SQL Server thử nghiệm `DTHPortal`, và đã kiểm tra số dòng, checksum nội dung, CHECK constraints, quan hệ khóa ngoại. Đây vẫn là môi trường thử nghiệm, chưa phải production.
+
 ## 1. Chuẩn bị
 
 - Giải nén ZIP tải từ GitHub vào một thư mục có quyền ghi.
@@ -11,7 +13,7 @@ Tài liệu này hướng dẫn giải nén source ZIP và chạy thử ứng d�
 
 ## 2. Chuẩn bị database và file `.env`
 
-Đặt bản sao database `tdh_quotation.db` ở thư mục gốc của dự án, cùng cấp với `.env.example`. Trong mẫu, `DATABASE_URL="file:../tdh_quotation.db"` trỏ từ thư mục `prisma` lên file database ở thư mục gốc dự án.
+Tạo `.env` từ `.env.example`, rồi cấu hình `DATABASE_URL` để kết nối tới database SQL Server thử nghiệm riêng. Không dùng `master`, không nhập thông tin kết nối vào `.env.example`, và không trỏ ứng dụng vào database đang được người khác sử dụng.
 
 Nếu database nằm ở vị trí khác, chỉnh `DATABASE_URL` trong `.env` cho đúng vị trí. Không trỏ ứng dụng vào database đang được người khác sử dụng và không ghi đè database gốc.
 
@@ -114,7 +116,7 @@ Nếu ZIP có script seed, không mặc định chạy script này. Hãy xem scr
 
 - **API báo thiếu cấu hình `JWT_SECRET`:** điền secret riêng vào `.env`, lưu file và khởi động lại API.
 - **Giao diện không kết nối được API:** xác nhận API đang chạy ở cổng 4000 và `API_ORIGIN` trỏ đúng địa chỉ.
-- **Lỗi Prisma hoặc database:** kiểm tra `DATABASE_URL`, vị trí file SQLite và mức tương thích giữa database với `prisma/schema.prisma` trong ZIP.
+- **Lỗi Prisma hoặc database:** kiểm tra `DATABASE_URL`, quyền truy cập SQL Server, cổng TCP/firewall và trạng thái migration của database thử nghiệm. Không chạy lệnh thay đổi schema để thử khắc phục trên database dùng chung.
 - **Cổng đang được sử dụng:** nhờ IT kiểm tra tiến trình đang dùng cổng đó trước khi đổi cấu hình. Nếu đổi cổng API, cập nhật `API_PORT` và `API_ORIGIN` cho khớp.
 
 ## 9. Danh sách trước khi bàn giao

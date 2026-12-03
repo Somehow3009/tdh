@@ -10,15 +10,15 @@ import { useLiveRefresh, useRfqDeepLink } from "../lib/liveRefresh";
 
 type Dashboard = AnalyticsData & {
   kpiSummary: { totalRevenueVnd: number; pipelineForecastVnd: number; recognizedRevenueVnd: number; wonCount: number; lostCount: number; winRatePercent: number; totalRfqs: number; averageGrossMarginPercent: number; averageEbitPercent: number; totalPendingApprovals: number; slaDelayedCount: number; slaOnTimeRatePercent: number };
-  salesRanking: Array<{ userId: number; salesName: string; rfqCount: number; revenueVnd: number; wonRevenueVnd: number }>;
-  discountApprovals: Array<{ id: number; rfqCode: string; customerName: string; salesMultiplier: number; proposedPriceVnd: number; areaSqm: number; createdAt: string }>;
+  salesRanking: Array<{ userId: string; salesName: string; rfqCount: number; revenueVnd: number; wonRevenueVnd: number }>;
+  discountApprovals: Array<{ id: string; rfqCode: string; customerName: string; salesMultiplier: number; proposedPriceVnd: number; areaSqm: number; createdAt: string }>;
 };
 const money = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
 
 function ExecutiveDashboard() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
-  const [selectedRfqId, setSelectedRfqId] = useState<number | null>(null);
+  const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
   useRfqDeepLink((id) => { setSelectedRfqId(id); setSection("rfqs"); });
   const [section, setSection] = useState<"overview" | "analytics" | "rfqs">("overview");
   const [rfqStatus, setRfqStatus] = useState("");

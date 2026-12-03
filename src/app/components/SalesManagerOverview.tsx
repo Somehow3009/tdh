@@ -6,13 +6,13 @@ import { useLiveRefresh } from "../lib/liveRefresh";
 
 type Summary = {
   kpiSummary: { totalRfqs: number };
-  salesRanking: Array<{ userId: number; salesName: string; rfqCount: number; revenueVnd: number; wonRevenueVnd: number }>;
+  salesRanking: Array<{ userId: string; salesName: string; rfqCount: number; revenueVnd: number; wonRevenueVnd: number }>;
   salesMetrics: { pipelineForecastVnd: number; recognizedRevenueVnd: number; wonCount: number; lostCount: number; winRatePercent: number };
-  discountApprovals: Array<{ id: number; rfqCode: string; customerName: string; salesMultiplier: number; proposedPriceVnd: number; areaSqm: number }>;
+  discountApprovals: Array<{ id: string; rfqCode: string; customerName: string; salesMultiplier: number; proposedPriceVnd: number; areaSqm: number }>;
 };
 const money = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
 
-export default function SalesManagerOverview({ onOpenApproval }: { onOpenApproval: (id: number) => void }) {
+export default function SalesManagerOverview({ onOpenApproval }: { onOpenApproval: (id: string) => void }) {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {

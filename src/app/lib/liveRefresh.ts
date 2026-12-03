@@ -9,11 +9,11 @@ export function notifyRfqUpdated() {
 
 export type RfqNotificationAction = "REVISION" | "DETAIL" | "APPROVAL";
 
-export function openRfqFromNotification(rfqId: number, action?: RfqNotificationAction) {
+export function openRfqFromNotification(rfqId: string, action?: RfqNotificationAction) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(RFQ_OPEN_EVENT, { detail: { rfqId, action } }));
 }
 
-export function useRfqDeepLink(open: (rfqId: number, action?: RfqNotificationAction) => void) {
+export function useRfqDeepLink(open: (rfqId: string, action?: RfqNotificationAction) => void) {
   const openRef = useRef(open);
   useEffect(() => { openRef.current = open; }, [open]);
   useEffect(() => {
@@ -21,8 +21,11 @@ export function useRfqDeepLink(open: (rfqId: number, action?: RfqNotificationAct
       const detail = (event as CustomEvent<{ rfqId?: unknown; action?: unknown }>).detail;
       const rfqId = detail?.rfqId;
       const action = detail?.action;
-      if (typeof rfqId === "number" && Number.isInteger(rfqId) && rfqId > 0) {
-        openRef.current(rfqId, action === "REVISION" || action === "DETAIL" || action === "APPROVAL" ? action : undefined);
+      const parsedId = typeof rfqId === "string" && /^[1-9]\d*$/.test(rfqId)
+        ? rfqId
+        : typeof rfqId === "number" && Number.isSafeInteger(rfqId) && rfqId > 0 ? String(rfqId) : null;
+      if (parsedId !== null) {
+        openRef.current(parsedId, action === "REVISION" || action === "DETAIL" || action === "APPROVAL" ? action : undefined);
       }
     };
     window.addEventListener(RFQ_OPEN_EVENT, handle);

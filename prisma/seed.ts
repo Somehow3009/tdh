@@ -1,7 +1,8 @@
 import "dotenv/config";
-import { PrismaClient, DepartmentCode, PositionLevel, SystemRole, DataStatus } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { APPROVAL_POLICY_SETTING_KEYS, DEFAULT_APPROVAL_POLICY } from "../src/server/services/approvalPolicy";
+import { DepartmentCode, PositionLevel, SystemRole, DataStatus } from "../src/shared/domainEnums";
 
 const prisma = new PrismaClient();
 const seedPassword = process.env.TDH_SEED_PASSWORD ?? "";

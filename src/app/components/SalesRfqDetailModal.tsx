@@ -26,7 +26,7 @@ type SalesRfqDetail = {
 
 const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 });
 
-export default function SalesRfqDetailModal({ quotationId, onClose }: { quotationId: number; onClose: () => void }) {
+export default function SalesRfqDetailModal({ quotationId, onClose }: { quotationId: string; onClose: () => void }) {
   const [detail, setDetail] = useState<SalesRfqDetail | null>(null);
   const [error, setError] = useState("");
 

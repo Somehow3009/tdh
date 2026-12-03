@@ -6,12 +6,11 @@ Initial TypeScript foundation for the TD Shieldwood estimation platform.
 
 Requirements: Node.js 20+ and npm.
 
-1. Install packages with `npm install`.
-2. Copy `.env.example` to `.env` and set a local `TDH_SEED_PASSWORD`. The seed script hashes this password with bcrypt (10 rounds) for all seven sample accounts. Keep `.env` private; it is ignored by Git.
-3. Generate Prisma Client with `npx prisma generate`.
-4. Start Next.js with `npm run dev` and the Express API in a second terminal with `npm run server:dev`.
+1. Configure `.env` with a SQL Server **test** database connection based on `.env.example`. Keep credentials private; `.env` is ignored by Git.
+2. Install packages with `npm ci` and generate Prisma Client with `npx prisma generate`.
+3. Start Next.js with `npm run dev` and the Express API in a second terminal with `npm run server:dev`.
 
-The local SQLite URL in `.env.example` points to `tdh_quotation.db`. `npm run db:push` changes that file; back it up before schema changes. Run `npm run db:seed` to upsert the sample users, material prices, and technical norms.
+The Prisma schema now targets SQL Server. The schema and verified SQLite backup have been migrated into the isolated `DTHPortal` test database, with row counts, content hashes, CHECK constraints, and foreign-key references verified. Production backup/restore testing and application acceptance are still pending. Do not run `npm run db:push`, `npm run db:seed`, or import scripts against a shared or production database.
 
 ## Checks
 
@@ -21,11 +20,11 @@ The local SQLite URL in `.env.example` points to `tdh_quotation.db`. `npm run db
 
 The current costing service implements proposed-price conversion from a supplied factory cost. The complete parametric factory-cost model and exact five-case benchmark validation need the detailed v2 specification and exact benchmark inputs; the existing repository specification labels several factory-cost values approximate while requiring zero tolerance.
 
-The current Prisma schema targets local SQLite. Production PostgreSQL schema selection and deployment configuration are not set up yet.
+The approved database target is Microsoft SQL Server. Migration and import are verified on the test database only; this source is not yet a deployable MSSQL package.
 
 ## Deployment packaging
 
-The repository does not yet contain a production Dockerfile or deployment manifest. See [docs/DEPLOYMENT_PACKAGE.md](docs/DEPLOYMENT_PACKAGE.md) for the runtime/development file boundary, required environment values, and remaining production decisions. The current schema targets SQLite, so do not package the local database for a shared production deployment.
+The repository does not yet contain a production Dockerfile or deployment manifest. See [docs/DEPLOYMENT_PACKAGE.md](docs/DEPLOYMENT_PACKAGE.md) for the runtime/development file boundary, required environment values, and remaining production decisions. Do not package the local SQLite database for a shared deployment.
 
 ## Private source data
 

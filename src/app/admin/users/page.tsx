@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import RoleGate from "../../components/RoleGate";
 
-type UserRow = { id: number; username: string; fullName: string; role: string; departmentCode: string; positionLevel: string; managerId: number | null; isActive: boolean; mustChangePassword: boolean; lastPasswordResetAt?: string | null; manager?: { id: number; username: string; fullName: string } | null };
+type UserRow = { id: string; username: string; fullName: string; role: string; departmentCode: string; positionLevel: string; managerId: string | null; isActive: boolean; mustChangePassword: boolean; lastPasswordResetAt?: string | null; manager?: { id: string; username: string; fullName: string } | null };
 type TemporaryCredential = { username: string; fullName: string; temporaryPassword: string };
 type NewUserForm = { username: string; fullName: string; role: string; managerId: string };
 const initialForm: NewUserForm = { username: "", fullName: "", role: "SALES_STAFF", managerId: "" };
@@ -60,7 +60,7 @@ function AdminUsersPortal() {
     const assignment = roleAssignments[form.role];
     try {
       const response = await fetch("/api/v1/admin/users", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ username: form.username, fullName: form.fullName, role: form.role, ...assignment, managerId: form.managerId ? Number(form.managerId) : null }) });
+        body: JSON.stringify({ username: form.username, fullName: form.fullName, role: form.role, ...assignment, managerId: form.managerId || null }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.error ?? "Không tạo được tài khoản.");
       setCredentials([{ username: body.user.username, fullName: body.user.fullName, temporaryPassword: body.temporaryPassword }]);
       setForm(initialForm); setShowCreate(false); setNotice("Đã tạo tài khoản. Hãy chuyển mật khẩu tạm cho người dùng qua kênh riêng."); await load(token, 1);
@@ -90,7 +90,7 @@ function AdminUsersPortal() {
     const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "tdh-user-import-template.xlsx"; anchor.click(); URL.revokeObjectURL(url);
   }
 
-  async function updateUser(id: number, patch: { isActive?: boolean; resetPassword?: true }) {
+  async function updateUser(id: string, patch: { isActive?: boolean; resetPassword?: true }) {
     setError(""); setNotice(""); setCredentials([]);
     try {
       const response = await fetch(`/api/v1/admin/users/${id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(patch) });

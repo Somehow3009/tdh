@@ -6,7 +6,7 @@ This document separates source-controlled project files from files that belong i
 
 - There is no `Dockerfile`, Compose file, or production deployment workflow yet. `.dockerignore` only trims a future Docker build context; it does not create or deploy an image.
 - The application is two Node.js processes: Next.js (`npm run start`) and the Express API (`npm run server:start`, default port `4000`). The Next.js server proxy uses `API_ORIGIN` to reach the API.
-- Prisma currently targets SQLite. The repository has not selected a production database or an approved migration/backup/restore plan. A shared team deployment must resolve this before packaging.
+- Microsoft SQL Server is the approved database target. Schema and data migration have been applied and verified on the isolated `DTHPortal` test database. Production restore testing and application acceptance are incomplete; do not treat this source as production-ready.
 - No production TLS termination, reverse proxy, process supervisor, monitoring, or backup automation is configured in this repository.
 
 ## Keep in Git, exclude from the production image
@@ -40,7 +40,9 @@ Both services must be started and supervised. `npm run start` starts only Next.j
 
 ## Environment and data requirements
 
-- `DATABASE_URL`: current schema expects SQLite. The production value and persistent storage location are unresolved; do not point a production process at a developer's `tdh_quotation.db`.
+- `DATABASE_URL`: use a SQL Server connection string for a disposable test database while migration work is in progress. Inject credentials through the host's secret store; never point the application at `master` or an unapproved production database.
+- Enum-like values are `String` columns in Prisma because the SQL Server connector does not support Prisma enums. Application constants and SQL Server `CHECK` constraints enforce the allowed values; preserve those checks manually in future migrations.
+- For the isolated test database only, apply the initial migration with `npx prisma migrate deploy`, then run `npm run db:import-sqlite-mssql -- --dry-run` followed by `npm run db:import-sqlite-mssql`. The importer reads the verified backup in read-only mode, refuses a non-test or non-empty target, and verifies row counts and content hashes in one transaction. Later, `npm run db:import-sqlite-mssql -- --verify-only` performs a read-only content check. Run import only after network access is confirmed and the target database is approved.
 - `JWT_SECRET`: inject a unique, high-entropy production secret through the hosting platform's secret store. Never copy a local `.env` into an image or source control.
 - `API_PORT`: API listen port; defaults to `4000`.
 - `API_ORIGIN`: address of the API as reachable from the Next.js server process. `http://localhost:4000` is only suitable when both processes share the same network namespace.
@@ -52,8 +54,8 @@ Both services must be started and supervised. `npm run start` starts only Next.j
 
 ## Before producing a deployable artifact
 
-1. Choose the production database and document schema migration, backup, restore, and concurrency behavior.
-2. Add a reviewed production container/process configuration for both services, health checks, persistent database storage if SQLite remains, and graceful shutdown.
+1. Complete and review SQL Server backup/restore, production migration, and concurrency procedures; the isolated test migration/import has been verified.
+2. Add a reviewed production container/process configuration for both services, health checks, SQL Server connection management, and graceful shutdown.
 3. Configure TLS/reverse proxy, secret injection, logging, monitoring, and backup retention in the target environment.
 4. Build from the lockfile in CI, run relevant tests against an isolated database, and verify the produced artifact without local files.
 5. Complete role-by-role acceptance and restore testing before inviting the team.

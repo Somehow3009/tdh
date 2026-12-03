@@ -6,10 +6,10 @@ export type ImmutableVersionSnapshotInput = Prisma.RfqVersionHistoryUncheckedCre
 export async function ensureImmutableVersionSnapshot(
   transaction: Prisma.TransactionClient,
   input: ImmutableVersionSnapshotInput,
-): Promise<{ created: boolean; id: number }> {
+): Promise<{ created: boolean; id: bigint }> {
   const quotationId = input.quotationId;
   const version = input.version;
-  if (typeof quotationId !== "number" || typeof version !== "string") {
+  if (typeof quotationId !== "bigint" || typeof version !== "string") {
     throw new TypeError("A quotation id and version are required for an immutable snapshot");
   }
   const existing = await transaction.rfqVersionHistory.findUnique({

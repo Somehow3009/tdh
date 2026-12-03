@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import ExcelJS from "exceljs";
-import { DepartmentCode, PositionLevel, SystemRole } from "@prisma/client";
+import { DepartmentCode, PositionLevel, SystemRole } from "../../shared/domainEnums";
 
 export type UserProvisioningRow = {
   username: string;
