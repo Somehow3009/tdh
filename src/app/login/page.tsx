@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { destinationForRole, readApiPayload, type AppSessionUser } from "../lib/authSession";
+import { APP_VERSION } from "../../shared/appVersion";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -35,5 +36,6 @@ export default function LoginPage() {
     <p className="mt-3 text-xs text-slate-500">Quên mật khẩu? Liên hệ Quản trị hệ thống để được cấp mật khẩu tạm mới.</p>
     {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     <button disabled={busy} className="mt-7 w-full rounded-xl bg-blue-700 px-5 py-3.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-60">{busy ? "Đang xác thực…" : "Đăng nhập"}</button>
+    <div className="mt-1 flex justify-end"><span className="text-[10px] font-medium tracking-wide text-slate-400">{APP_VERSION}</span></div>
   </form></main>;
 }

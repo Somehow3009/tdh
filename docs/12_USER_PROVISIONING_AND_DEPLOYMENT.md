@@ -5,6 +5,7 @@ Tài liệu này dành cho người quản lý máy chủ. Hướng dẫn bao g�
 ## 1. Trạng thái source và database
 
 - Ứng dụng gồm hai tiến trình Node.js: giao diện Next.js và API Express. Mặc định Next.js dùng cổng `3000`, API dùng cổng `4000`.
+- Phiên bản ứng dụng hiển thị ở góc dưới bên phải thẻ đăng nhập. Trước mỗi lần phát hành source mới, cập nhật `APP_VERSION` trong `src/shared/appVersion.ts` theo dạng `yyyyMMddVxx.x`; ghi lại phiên bản cùng commit/ZIP đã bàn giao để có thể đối chiếu.
 - Prisma schema hiện dùng SQL Server. Các cột ID/khóa ngoại đã chuyển sang `BIGINT`; API biểu diễn ID dưới dạng chuỗi để tránh sai số số nguyên trong JavaScript.
 - Database `DTHPortal` đã được chuyển dữ liệu từ SQLite và kiểm tra đối chiếu trên môi trường thử nghiệm. Đây là database thử nghiệm cô lập, không mặc định là database production.
 - Source ZIP chỉ chứa mã nguồn và migration, không chứa file SQLite hoặc dữ liệu production. Nếu cấu hình ứng dụng trỏ tới chính database đã chuyển đổi, ứng dụng sẽ đọc dữ liệu ở đó. Nếu trỏ tới database mới, database đó chưa có dữ liệu nghiệp vụ.
