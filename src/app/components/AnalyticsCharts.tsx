@@ -5,6 +5,8 @@ import { roundPercent } from "../../server/services/mathUtils";
 
 export type AnalyticsData = {
   revenueByProductGroup: Array<{ category: string; label: string; revenue: number }>;
+  wonRevenueByProductGroup?: Array<{ category: string; label: string; revenue: number }>;
+  wonMonthlyTrend?: Array<{ month: string; revenueVnd: number }>;
   approvalStatusDistribution: Array<{ status: string; count: number }>;
   slaHealthBreakdown: Array<{ status: string; count: number }>;
   monthlyTrend: Array<{ month: string; revenueVnd: number; grossMarginPercent: number; ebitPercent: number }>;
@@ -21,15 +23,20 @@ function ChartCard({ title, subtitle, children }: { title: string; subtitle: str
 
 export default function AnalyticsCharts({ data }: { data: AnalyticsData }) {
   const trend = data.monthlyTrend.map((item) => ({ ...item, month: item.month.slice(5) }));
+  const wonTrend = (data.wonMonthlyTrend ?? []).map((item) => ({ ...item, month: item.month.slice(5) }));
   return <div className="grid gap-5 lg:grid-cols-2">
-    <ChartCard title="Doanh thu theo nhóm sản phẩm" subtitle="Tổng giá trị báo giá × diện tích">
+    <ChartCard title="Dự báo doanh số theo nhóm sản phẩm" subtitle="Giá trị RFQ đang xử lý hoặc đã duyệt; không bao gồm doanh thu đã chốt">
       <div className="h-72"><ResponsiveContainer width="100%" height="100%"><BarChart data={data.revenueByProductGroup} margin={{ top: 8, right: 10, left: 4, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="label" tick={{ fontSize: 12 }} /><YAxis tickFormatter={money} width={72} tick={{ fontSize: 11 }} /><Tooltip formatter={(value) => [money(Number(value)), "Doanh thu"]} /><Bar dataKey="revenue" name="Doanh thu" radius={[7, 7, 0, 0]}>{data.revenueByProductGroup.map((entry, index) => <Cell key={entry.category} fill={colors[index % colors.length]} />)}</Bar></BarChart></ResponsiveContainer></div>
+    </ChartCard>
+    <ChartCard title="Doanh thu đã chốt · WON" subtitle="Chỉ cộng RFQ trạng thái WON, theo tháng ghi nhận">
+      <div className="h-72"><ResponsiveContainer width="100%" height="100%"><BarChart data={wonTrend} margin={{ top: 8, right: 10, left: 4, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis tickFormatter={money} width={72} tick={{ fontSize: 11 }} /><Tooltip formatter={(value) => [money(Number(value)), "Doanh thu WON"]} /><Bar dataKey="revenueVnd" name="Doanh thu WON" fill="#059669" radius={[7, 7, 0, 0]} /></BarChart></ResponsiveContainer></div>
+      <div className="mt-4 border-t pt-3"><p className="mb-2 text-xs font-semibold text-slate-600">Cơ cấu theo nhóm sản phẩm</p><div className="flex flex-wrap gap-2">{(data.wonRevenueByProductGroup ?? []).map((item) => <span key={item.category} className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-800">{item.label}: {money(item.revenue)}</span>)}{!(data.wonRevenueByProductGroup ?? []).length && <span className="text-xs text-slate-500">Chưa có RFQ WON.</span>}</div></div>
     </ChartCard>
     <ChartCard title="Trạng thái phê duyệt" subtitle="Phân bổ RFQ theo trạng thái hiện tại">
       <div className="h-72"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data.approvalStatusDistribution} dataKey="count" nameKey="status" innerRadius={62} outerRadius={96} paddingAngle={3} label={({ name, value }) => `${String(name).replaceAll("_", " ")} (${value})`}>{data.approvalStatusDistribution.map((entry) => <Cell key={entry.status} fill={statusColors[entry.status] ?? colors[0]} />)}</Pie><Tooltip /><Legend /></PieChart></ResponsiveContainer></div>
     </ChartCard>
-    <ChartCard title="Xu hướng biên lợi nhuận" subtitle="Tỷ lệ trên giá chào khách: Gross Margin = Lợi nhuận gộp / Giá chào; EBIT = Lợi nhuận trước thuế / Giá chào">
-      <div className="h-72"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend} margin={{ top: 8, right: 10, left: 0, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis unit="%" /><Tooltip formatter={(value, name) => [`${roundPercent(Number(value)).toFixed(2)}%`, name]} /><Legend /><Area type="monotone" dataKey="grossMarginPercent" name="Gross Margin (Lợi nhuận gộp / Giá chào khách)" stroke="#2563eb" fill="#bfdbfe" fillOpacity={0.7} /><Area type="monotone" dataKey="ebitPercent" name="EBIT (Lợi nhuận trước thuế / Giá chào khách)" stroke="#0d9488" fill="#99f6e4" fillOpacity={0.65} /></AreaChart></ResponsiveContainer></div>
+    <ChartCard title="Xu hướng biên lợi nhuận" subtitle="Tỷ lệ trên giá chào khách: Lợi nhuận gộp / Giá chào và Lợi nhuận trước thuế / Giá chào">
+      <div className="h-72"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend} margin={{ top: 8, right: 10, left: 0, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="month" /><YAxis unit="%" /><Tooltip formatter={(value, name) => [`${roundPercent(Number(value)).toFixed(2)}%`, name]} /><Legend /><Area type="monotone" dataKey="grossMarginPercent" name="Biên lợi nhuận gộp / Giá chào khách" stroke="#1e5b44" fill="#bfdfce" fillOpacity={0.7} /><Area type="monotone" dataKey="ebitPercent" name="Lợi nhuận trước thuế / Giá chào khách" stroke="#c65e1b" fill="#fed7aa" fillOpacity={0.65} /></AreaChart></ResponsiveContainer></div>
     </ChartCard>
     <ChartCard title="Sức khỏe SLA" subtitle="Phân bổ trạng thái SLA của toàn bộ RFQ">
       <div className="flex h-72 flex-col justify-center gap-5 px-2">{[{ key: "GREEN", title: "Đúng hạn", color: "bg-emerald-500" }, { key: "YELLOW", title: "Sắp đến hạn", color: "bg-amber-400" }, { key: "RED", title: "Quá hạn", color: "bg-rose-500" }].map((item) => { const count = data.slaHealthBreakdown.find((entry) => entry.status === item.key)?.count ?? 0; const total = data.slaHealthBreakdown.reduce((sum, entry) => sum + entry.count, 0); const pct = total ? (count / total) * 100 : 0; return <div key={item.key}><div className="mb-1 flex justify-between text-sm"><span className="font-medium">{item.title}</span><span className="text-slate-500">{count.toLocaleString("vi-VN")} / {total.toLocaleString("vi-VN")} RFQ · {roundPercent(pct).toFixed(2)}% trong tổng số RFQ</span></div><div className="h-3 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${item.color}`} style={{ width: `${pct}%` }} /></div></div>; })}</div>

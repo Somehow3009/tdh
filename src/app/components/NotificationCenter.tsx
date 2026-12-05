@@ -79,7 +79,8 @@ export default function NotificationCenter() {
       initialized.current = true;
       next.forEach((notice) => seen.current.add(notice.id));
     } else {
-      const fresh = next.filter((notice) => !seen.current.has(notice.id) && !readIdsRef.current.has(notice.id));
+      // SLA reminders remain visible in the notification center, but do not open a toast on every new session.
+      const fresh = next.filter((notice) => !notice.id.startsWith("sla:") && !seen.current.has(notice.id) && !readIdsRef.current.has(notice.id));
       next.forEach((notice) => seen.current.add(notice.id));
       if (fresh.length) {
         setToast({ ...fresh[0], isRead: false });
@@ -164,19 +165,19 @@ export default function NotificationCenter() {
     </button>}
 
     {toast && <button onClick={() => openNotice(toast)} className="fixed z-[71] w-80 rounded-xl border border-blue-200 bg-white p-3 text-left text-slate-900 shadow-lg" style={{ left: toastLeft, top: toastTop }}>
-      <p className="text-sm font-semibold">{toast.title}</p><p className="mt-1 text-xs">{toast.message}</p><span className="mt-2 block text-[10px] font-semibold text-blue-700">Mở RFQ →</span>
+      <p className="text-sm font-semibold">{toast.title}</p><p className="mt-1 text-xs">{toast.message}</p><span className="mt-2 block text-[10px] font-semibold text-tdh-700">Mở RFQ →</span>
     </button>}
 
     {open && position && <section aria-label="Thông báo gần đây" className="fixed z-[70] max-h-[65vh] w-[min(24rem,calc(100vw-1rem))] overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl" style={{ left: panelLeft, top: panelTop }}>
       <header className="sticky top-0 flex items-center justify-between border-b bg-white px-4 py-3"><h2 className="text-sm font-semibold">Thông báo · {unreadCount} chưa đọc</h2><button onClick={() => setOpen(false)} className="text-xs text-slate-500">Đóng</button></header>
-      <nav className="sticky top-[53px] z-10 flex gap-2 border-b bg-white px-3 py-2">
-        <button onClick={() => { setTab("unread"); setVisibleCount(10); }} className={`rounded-full px-3 py-1 text-xs font-semibold ${tab === "unread" ? "bg-blue-100 text-blue-800" : "text-slate-500"}`}>🔵 Chưa đọc ({unreadCount})</button>
-        <button onClick={() => { setTab("all"); setVisibleCount(10); }} className={`rounded-full px-3 py-1 text-xs font-semibold ${tab === "all" ? "bg-blue-100 text-blue-800" : "text-slate-500"}`}>📜 Tất cả ({allCount})</button>
+      <nav className="sticky top-[53px] z-10 flex flex-nowrap gap-2 overflow-x-auto border-b bg-white px-3 py-2">
+        <button onClick={() => { setTab("unread"); setVisibleCount(10); }} className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${tab === "unread" ? "bg-tdh-100 text-tdh-800" : "text-slate-500"}`}>🔵 Chưa đọc ({unreadCount})</button>
+        <button onClick={() => { setTab("all"); setVisibleCount(10); }} className={`rounded-full px-3 py-1 text-xs font-semibold ${tab === "all" ? "bg-tdh-100 text-tdh-800" : "text-slate-500"}`}>📜 Tất cả ({allCount})</button>
       </nav>
       {visibleNotices.length ? <><ul className="divide-y">{visibleNotices.map((notice) => <li key={notice.id} className="p-1">
         <button onClick={() => openNotice(notice)} className={`m-1 w-[calc(100%-0.5rem)] rounded-lg border p-3 text-left ${notice.isRead ? "border-slate-200 bg-slate-100 text-slate-500" : "border-blue-200 bg-white text-slate-900 shadow-sm"}`}>
           <span className="flex items-start justify-between gap-3"><span className={`text-sm ${notice.isRead ? "font-normal" : "font-bold"}`}>{notice.priority && <span className="mr-1 rounded bg-rose-100 px-1.5 py-0.5 text-[9px] uppercase text-rose-800">Cần duyệt</span>}{notice.title}</span>
-            <span className={`shrink-0 text-[10px] ${notice.isRead ? "font-normal text-slate-500" : "font-semibold text-blue-700"}`}>{notice.isRead ? "✅ Đã đọc" : "🔵 Chưa đọc"}</span></span>
+            <span className={`shrink-0 text-[10px] ${notice.isRead ? "font-normal text-slate-500" : "font-semibold text-tdh-700"}`}>{notice.isRead ? "✅ Đã đọc" : "🔵 Chưa đọc"}</span></span>
           <span className={`mt-1 block text-xs ${notice.isRead ? "font-normal" : "font-semibold"}`}>{notice.message}</span>
           <time className="mt-2 block text-[10px] text-slate-500" dateTime={notice.createdAt}>{formatIctDateTime(notice.createdAt)}</time>
         </button>

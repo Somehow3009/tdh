@@ -8,6 +8,9 @@ import RfqVersionHistoryPanel from "./RfqVersionHistoryPanel";
 import RfqDetailShell from "./RfqDetailShell";
 import { notifyRfqUpdated, useLiveRefresh } from "../lib/liveRefresh";
 import { CurrencySelector, useCurrency } from "../lib/currency";
+import { confirmAction, notifyActionComplete } from "../lib/actionFeedback";
+import ActionIcon from "./ActionIcon";
+import ResponsiveColumnHeading from "./ResponsiveColumnHeading";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { roundPercent, roundVND } from "../../server/services/mathUtils";
 import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/numberFormat";
@@ -140,6 +143,11 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
 
   async function submit(url: string, data: unknown) {
     if (busy) return;
+    const isFinancialOverride = url.includes("financial-override");
+    if (!await confirmAction(isFinancialOverride ? "Lưu điều chỉnh tài chính và tạo phiên bản RFQ mới?" : "Thêm dòng vật tư và tạo phiên bản RFQ mới?", {
+      title: isFinancialOverride ? "Lưu điều chỉnh" : "Thêm vật tư",
+      confirmLabel: "Lưu phiên bản mới",
+    })) return;
     const requestKey = mutationKeyRef.current ?? (mutationKeyRef.current = createIdempotencyKey());
     setBusy(true); setError("");
     try {
@@ -151,6 +159,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
       if (!response.ok) throw new Error(payload.error ?? "Không lưu được thay đổi");
       notifyRfqUpdated();
       await refresh();
+      notifyActionComplete(isFinancialOverride ? "Đã lưu điều chỉnh tài chính và tạo phiên bản mới." : "Đã thêm vật tư và tạo phiên bản mới.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Không lưu được thay đổi"); }
     finally { setBusy(false); }
   }
@@ -182,7 +191,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
       version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} sla={detail?.slaStatus}
       masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
       footer={<div className="flex flex-wrap justify-between gap-2"><CurrencySelector />
-        <button disabled={!detail?.costBreakdown} onClick={() => setPreview(true)} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Xem trước Excel</button>
+        <button disabled={!detail?.costBreakdown} onClick={() => setPreview(true)} className="inline-flex items-center gap-2 rounded-lg bg-tdh-700 px-4 py-2 font-semibold text-white disabled:opacity-50"><ActionIcon name="eye"/>Xem Excel</button>
       </div>}>
       {error && <p role="alert" className="rounded bg-rose-50 p-3 text-rose-700">{error}</p>}
       {!detail && <p>Đang tải dữ liệu…</p>}
@@ -202,7 +211,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
           </article>
           <div className="grid gap-3 sm:grid-cols-2">
             <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Giá xưởng gốc / đơn vị</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{money(roundVND(detail.baseTargetPriceVnd ?? 0))}</p><p className="mt-1 text-[11px] text-slate-500">Mỏ neo NVLVT / giá xưởng gốc</p></article>
-            <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Cost/Price · NVLVT / giá xưởng</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{roundPercent((detail.baselineCostPriceRatio ?? 0.54) * 100).toFixed(2)}%</p><div className="mt-2"><CostPriceRatioBadge assessment={detail.ratioAssessment} /></div></article>
+            <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Tỷ lệ NVLVT / Giá xưởng gốc</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{roundPercent((detail.baselineCostPriceRatio ?? 0.54) * 100).toFixed(2)}%</p><div className="mt-2"><CostPriceRatioBadge assessment={detail.ratioAssessment} /></div></article>
             <article className="rounded-xl border bg-white p-4 sm:col-span-2"><p className="text-xs font-medium text-slate-500">Trạng thái phê duyệt</p><p className="mt-2"><span className={`inline-flex rounded-full px-3 py-1.5 text-sm font-semibold ${approvalTone}`}>{detail.approvalStatus.replaceAll("_", " ")}</span></p></article>
           </div>
         </section>
@@ -240,7 +249,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
                     className="rounded border px-1 py-1 text-xs" />
                   <button type="button" disabled={busy || !prices.some((price) => price.materialCode === material[item.id]?.skuCode)}
                     onClick={() => void submit(`/api/v1/quotations/${quotationId}/items/${item.id}/materials`, { skuCode: material[item.id]?.skuCode, quantity: Number(material[item.id]?.quantity ?? 1) })}
-                    className="rounded bg-blue-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">Thêm SKU</button>
+                    className="rounded bg-tdh-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">Thêm SKU</button>
                 </div>}
               </article>
               <article className="rounded-lg bg-slate-50 p-3"><h4 className="text-sm font-semibold">Chi phí sản xuất</h4>
@@ -279,38 +288,38 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
           <div className="grid gap-2 sm:grid-cols-3">
             <Metric label="Giá xưởng gốc (xem trước)" value={formatVnd(previewBase)} />
             <Metric label="Tổng giá vốn xưởng (xem trước)" value={formatVnd(previewFactory)} />
-            <Metric label="Gross Margin (xem trước)" value={`${roundPercent(previewMargin).toFixed(2)}%`} />
+            <Metric label="Biên lợi nhuận gộp (ước tính)" value={`${roundPercent(previewMargin).toFixed(2)}%`} />
           </div>
           <label className="block text-xs font-medium">Lý do điều chỉnh (ghi vào lịch sử)
             <textarea className="mt-1 w-full rounded border bg-white p-2 text-sm" required maxLength={1000} placeholder="Nêu rõ căn cứ thay đổi và tham số được điều chỉnh"
               value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} />
           </label>
-          <button disabled={busy || !form.reason.trim() || previewBase <= 0 || previewFactory <= 0} className="rounded bg-indigo-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+          <button disabled={busy || !form.reason.trim() || previewBase <= 0 || previewFactory <= 0} className="inline-flex items-center gap-2 rounded bg-indigo-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
             onClick={() => void submit(`/api/v1/quotations/${quotationId}/financial-override`, {
               directMaterialCostVnd: directMaterial, costPriceRatio: ratio, exchangeRateUsd: Number(form.fx),
               laborRatePercent: Number(form.labor), overheadRatePercent: Number(form.overhead), reason: form.reason,
-            })}>{busy ? "Đang lưu…" : "Lưu phiên bản và cập nhật giá"}</button>
+            })}><ActionIcon name="save"/>{busy ? "Đang lưu…" : "Lưu phiên bản"}</button>
         </section>}
       </div>}
 
       {detail && tab === "breakdown" && <div className="space-y-4">
         <section className="rounded-xl border p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div><h3 className="font-semibold">Dữ liệu nguồn từ workbook</h3>
-              <p className="text-xs text-slate-600">{source?.workbook ?? "Không có workbook gắn với RFQ"} · {source?.worksheet ?? "—"} · dòng {source?.row ?? "—"}</p></div>
+            <div><h3 className="font-semibold">Thông tin từ bảng tính mẫu</h3>
+              <p className="text-xs text-slate-600">{source?.workbook ?? "Không có bảng tính giá nguồn gắn với RFQ"} · {source?.worksheet ?? "—"} · dòng {source?.row ?? "—"}</p></div>
             {source && <p className="text-xs text-slate-600">Đơn giá nguồn: {source.baselineUnitPriceUsd !== null && source.baselineUnitPriceUsd !== undefined ? `${formatCompactNumber(source.baselineUnitPriceUsd, 4)} USD` : "—"}
               {source.baselineUnitPriceVnd !== null && source.baselineUnitPriceVnd !== undefined ? ` / ${formatVnd(source.baselineUnitPriceVnd)}` : ""} · Cost nguồn: {source.baselineCostUsd !== null && source.baselineCostUsd !== undefined ? `${formatCompactNumber(source.baselineCostUsd, 4)} USD` : "—"}
               {source.baselineCostVnd !== null && source.baselineCostVnd !== undefined ? ` / ${formatVnd(source.baselineCostVnd)}` : ""}</p>}
           </div>
-          {!snapshot && <p className="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">RFQ này chưa lưu bản chụp dữ liệu chi tiết từ workbook.</p>}
+          {!snapshot && <p className="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">RFQ này chưa lưu dữ liệu bóc tách chi tiết từ bảng tính giá nguồn.</p>}
           {snapshot && <>
             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Metric label="Mã dòng nguồn" value={snapshot.bom?.sourceCode ?? "—"} />
-              <Metric label="Tỷ giá trong workbook" value={source?.sourceExchangeRate?.toLocaleString("vi-VN") ?? "—"} />
-              <Metric label="Cost/Price trong workbook · tham chiếu" value={source?.workbookCostPriceRatio == null ? "—" : `${roundPercent(source.workbookCostPriceRatio * 100).toFixed(2)}%`} />
-              <Metric label="EBIT workbook" value={source?.workbookEbitPercent == null ? "—" : `${roundPercent(source.workbookEbitPercent).toFixed(2)}%`} />
+              <Metric label="Tỷ giá trong tài liệu nguồn" value={source?.sourceExchangeRate?.toLocaleString("vi-VN") ?? "—"} />
+              <Metric label="Tỷ lệ NVLVT / giá xưởng trong tài liệu nguồn" value={source?.workbookCostPriceRatio == null ? "—" : `${roundPercent(source.workbookCostPriceRatio * 100).toFixed(2)}%`} />
+              <Metric label="Lợi nhuận trước thuế trong tài liệu nguồn" value={source?.workbookEbitPercent == null ? "—" : `${roundPercent(source.workbookEbitPercent).toFixed(2)}%`} />
             </div>
-            <p className="mt-2 text-xs text-slate-500">Tỷ lệ workbook chỉ dùng để đối chiếu nguồn. Phân luồng duyệt dùng mỏ neo Master đã lưu trong RFQ, trước khi làm tròn đơn giá.</p>
+            <p className="mt-2 text-xs text-slate-500">Tỷ lệ trong tài liệu nguồn chỉ dùng để đối chiếu. Phân luồng duyệt dùng mốc chuẩn đã lưu trong RFQ, trước khi làm tròn đơn giá.</p>
             <h4 className="mb-1 mt-4 text-sm font-semibold">Các giá trị trên dòng sản phẩm gốc</h4>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {sourceCells.filter((cell) => cell.value !== null && cell.value !== undefined && cell.value !== "" || cell.formula).map((cell) =>
@@ -324,7 +333,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
               <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Công thức Excel gốc ({formulaCells.length})</summary>
               <div className="max-h-72 overflow-auto p-2">
                 {formulaCells.map((cell) => <div key={cell.address} className="grid gap-1 border-b py-2 text-xs md:grid-cols-[5rem_1fr_12rem]">
-                  <b>{cell.address}</b><code className="break-all text-blue-900">={cell.formula}</code><span>Kết quả lưu trong workbook: {displayValue(cell.result)}</span>
+                  <b>{cell.address}</b><code className="break-all text-blue-900">={cell.formula}</code><span>Kết quả lưu trong bảng tính nguồn: {displayValue(cell.result)}</span>
                 </div>)}
                 {!formulaCells.length && <p className="text-xs text-slate-500">Bản chụp không có công thức Excel cho dòng này.</p>}
               </div>
@@ -333,8 +342,8 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
         </section>
 
         {componentRows.length > 0 && <section className="space-y-2 rounded-xl border p-3">
-          <h3 className="font-semibold">Các dòng vật tư và công đoạn trong workbook ({componentRows.length})</h3>
-          <p className="text-xs text-slate-600">Giá trị và công thức được giữ nguyên theo bản nhập workbook; phần xem này không tự tính lại công thức Excel.</p>
+          <h3 className="font-semibold">Các dòng vật tư và công đoạn trong tài liệu nguồn ({componentRows.length})</h3>
+          <p className="text-xs text-slate-600">Giá trị và công thức được giữ nguyên theo dữ liệu đã nhập; màn hình này không tính lại công thức bảng tính.</p>
           {componentRows.map((row) => {
             const cells = (row.cells ?? []).filter((cell) => cell.value !== null && cell.value !== undefined && cell.value !== "" || cell.formula);
             const name = row.values?.find((value) => typeof value === "string" && value.trim()) ?? `Dòng ${row.sourceRow}`;
@@ -354,7 +363,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
         {detail.bomItems?.length ? <section className="overflow-auto rounded-xl border">
           <h3 className="bg-slate-100 p-3 font-semibold">BOM đã lưu theo RFQ</h3>
           <table className="w-full min-w-[850px] text-xs"><thead className="sticky top-0 bg-slate-50"><tr>
-            {["Thành phần", "Nhóm", "Quy cách (mm)", "m³ tinh / thô", "Yield", "Keo / Sơn", "Đơn giá", "Thành tiền"].map((heading) => <th className="p-2 text-left" key={heading}>{heading}</th>)}
+            {[["Thành phần", "📦"], ["Nhóm", "🏷️"], ["Quy cách (mm)", "📐"], ["m³ tinh / thô", "🪵"], ["Hệ số phôi", "↕"], ["Keo / Sơn", "🧪"], ["Đơn giá", "💰"], ["Thành tiền", "∑"]].map(([heading, icon]) => <th className="p-2 text-left" key={heading}><ResponsiveColumnHeading label={heading} icon={icon}/></th>)}
           </tr></thead><tbody>{detail.bomItems.map((row) => <tr className="border-t" key={row.id}>
             <td className="p-2">{row.componentName} · {row.componentCode ?? "—"}</td><td className="p-2">{row.costCategory}</td>
             <td className="p-2">{[row.thicknessMm, row.widthMm, row.lengthMm].map(formatDimensionMm).join(" × ")}</td>

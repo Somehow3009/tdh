@@ -71,7 +71,7 @@ async function createSingleRfq(request: APIRequestContext, multiplier = 1): Prom
   return { salesToken: sales.token, profileCode: profile.profileCode, quote };
 }
 
-async function createMultiItemRfq(request: APIRequestContext) {
+async function createMultiItemRfq(request: APIRequestContext, includeSecondItem = false) {
   const sales = await loginViaApi(request, "sales_staff");
   const profile = await getConfiguredFlooringProfile(request, sales.token, "FINISHED");
   const response = await request.post(`${API_BASE_URL}/api/v1/quotations/create`, {
@@ -82,7 +82,10 @@ async function createMultiItemRfq(request: APIRequestContext) {
       customerType: "COMPANY",
       vatRate: 0.08,
       useMasterOverrides: true,
-      items: [{ id: "qa-item-1", profileCode: profile.profileCode, quantity: 2, multiplier: 1, finishingOption: "FINISHED" }],
+      items: [
+        { id: "qa-item-1", profileCode: profile.profileCode, quantity: 2, multiplier: 1, finishingOption: "FINISHED" },
+        ...(includeSecondItem ? [{ id: "qa-item-2", profileCode: profile.profileCode, quantity: 3, multiplier: 1, finishingOption: "FINISHED" }] : []),
+      ],
     },
   });
   expect(response.status(), `Multi-item RFQ creation returned ${response.status()}: ${await response.text()}`).toBe(201);
@@ -427,4 +430,54 @@ test("Pricing Manager adds a material SKU to a multi-item RFQ and persists a ver
   const versionPayload = await versionsResponse.json() as { versions: Array<{ version: string; changeNote: string | null }> };
   expect(versionPayload.versions.some((version) => version.version === "v1.1" && version.changeNote?.includes(sku!.materialCode))).toBeTruthy();
   await page.screenshot({ path: testInfo.outputPath("pricing-multi-item-sku-variance.png"), fullPage: true });
+});
+
+test("Sales revision pre-fills and updates every item in a multi-item RFQ", async ({ page, request }, testInfo) => {
+  test.setTimeout(150_000);
+  test.skip(testInfo.project.name.includes("mobile"), "Multi-item revision workflow runs once on desktop Chromium.");
+  const { quote } = await createMultiItemRfq(request, true);
+
+  await signIn(page, "sales_staff", "/sales");
+  const search = page.getByLabel("Tìm RFQ, khách hàng hoặc Sales");
+  await search.fill(quote.rfqCode);
+  const row = page.locator("tbody tr").filter({ hasText: quote.rfqCode }).first();
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Sửa RFQ" }).click();
+  await expect(page.getByText(new RegExp(`ĐANG CHỈNH SỬA RFQ #${quote.rfqCode}`))).toBeVisible();
+  await expect(page.getByText("Hạng mục #2 ·")).toBeVisible();
+
+  const form = page.locator("main form").first();
+  const primaryQuantity = form.locator("label").filter({ hasText: "Diện tích" }).locator('input[type="number"]').first();
+  await expect(primaryQuantity).toHaveValue("2");
+  await page.getByRole("button", { name: "✏️ Sửa" }).click();
+  const itemDialog = page.getByRole("dialog", { name: "Hạng mục #2" });
+  const secondQuantity = itemDialog.locator("label").filter({ hasText: "Diện tích / số lượng của hạng mục" }).locator('input[type="number"]');
+  await expect(secondQuantity).toHaveValue("3");
+  await secondQuantity.fill("4");
+  await itemDialog.getByRole("button", { name: "Lưu hạng mục" }).click();
+  await primaryQuantity.fill("5");
+
+  const calculatePromise = page.waitForResponse((response) => response.url().includes("/api/v1/quotations/calculate") && response.request().method() === "POST");
+  await form.getByRole("button", { name: /Tính Giá Nhanh/i }).click();
+  const calculateResponse = await calculatePromise;
+  expect(calculateResponse.ok(), `Multi-item recalculation returned ${calculateResponse.status()}`).toBeTruthy();
+  const preview = page.getByRole("dialog", { name: "Bảng giá nhanh" });
+  await expect(preview).toBeVisible();
+  await preview.getByRole("button", { name: "Đóng" }).click();
+
+  const updateButton = page.locator('section[aria-live="polite"]').getByRole("button", { name: "💾 Cập nhật RFQ" });
+  await expect(updateButton).toBeVisible();
+  await updateButton.click();
+  const reasonDialog = page.getByRole("dialog", { name: "Lý do cập nhật đơn hàng" });
+  await reasonDialog.locator("textarea").fill("E2E: cập nhật số lượng của cả hai hạng mục");
+  const revisePromise = page.waitForResponse((response) => response.url().endsWith(`/api/v1/quotations/${quote.id}/revise`));
+  await reasonDialog.getByRole("button", { name: "Lưu cập nhật" }).click();
+  const reviseResponse = await revisePromise;
+  const revised = await reviseResponse.json() as { quotation: { quoteVersion: string; areaSqm: number }; items: Array<{ id: string; quantity: number }> };
+  expect(reviseResponse.ok(), `Multi-item revision returned ${reviseResponse.status()}: ${JSON.stringify(revised)}`).toBeTruthy();
+  expect(revised.quotation.quoteVersion).toBe("v1.1");
+  expect(revised.quotation.areaSqm).toBe(9);
+  expect(revised.items).toHaveLength(2);
+  expect(revised.items.map((item) => item.quantity)).toEqual([5, 4]);
+  await page.screenshot({ path: testInfo.outputPath("sales-multi-item-revision-v1.1.png"), fullPage: true });
 });

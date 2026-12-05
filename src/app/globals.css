@@ -2,5 +2,23 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
-body { margin: 0; font-family: Arial, Helvetica, sans-serif; }
+:root {
+  color-scheme: light;
+  --tdh-brand-primary: #1e5b44;
+  --tdh-brand-accent: #c65e1b;
+  --tdh-page: #f8fafc;
+  --tdh-border: #e2e8f0;
+}
+
+@layer base {
+  html { background: var(--tdh-page); }
+  body { margin: 0; background: var(--tdh-page); color: #0f172a; font-family: Arial, Helvetica, sans-serif; }
+  :focus-visible { outline: 2px solid var(--tdh-brand-primary); outline-offset: 2px; }
+  button, input, select, textarea { font: inherit; }
+}
+
+@layer components {
+  .tdh-card { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
+  .tdh-primary-button { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-tdh-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-tdh-800 disabled:cursor-not-allowed disabled:opacity-50; }
+  .tdh-secondary-button { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50; }
+}

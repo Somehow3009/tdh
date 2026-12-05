@@ -2,6 +2,11 @@ import type { FinishingOption, MultiItemQuoteInput } from "./costingEngine";
 
 export type RfqItem = MultiItemQuoteInput & {
   productCode?: string;
+  productCategory?: string;
+  woodSpecies?: string;
+  structureType?: string;
+  coreMaterial?: string;
+  customDimensions?: { thicknessMm: number; widthMm: number; lengthMm: number };
   description?: string;
   thicknessMm?: number | null;
   widthMm?: number | null;
@@ -9,6 +14,7 @@ export type RfqItem = MultiItemQuoteInput & {
   notes?: string;
   profileCode?: string;
   profileVersion?: string;
+  subFramePackage?: string;
   customSpecPending?: boolean;
   nearestStandardProfileCode?: string;
   dimensionGuardrails?: Record<string, unknown>;

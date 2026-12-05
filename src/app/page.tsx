@@ -18,5 +18,5 @@ export default function HomePage() {
     router.replace(destinationForRole(user));
   }, [router]);
 
-  return <main className="grid min-h-screen place-items-center bg-slate-50"><div className="text-center"><div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-blue-700 font-bold text-white">TD</div><p className="mt-4 text-sm font-medium text-slate-700">Đang mở không gian làm việc…</p></div></main>;
+  return <main className="grid min-h-screen place-items-center bg-slate-50"><div className="text-center"><div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-tdh-700 font-bold text-white">TD</div><p className="mt-4 text-sm font-medium text-slate-700">Đang mở không gian làm việc…</p></div></main>;
 }

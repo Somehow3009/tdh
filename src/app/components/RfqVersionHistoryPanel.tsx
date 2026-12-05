@@ -1,5 +1,7 @@
 "use client";
 
+import { friendlyErrorMessage } from "../lib/friendlyErrors";
+
 import { useCallback, useEffect, useState } from "react";
 import { formatIctDateTime } from "../lib/dateTime";
 import { useLiveRefresh } from "../lib/liveRefresh";
@@ -18,7 +20,7 @@ function readable(key: string): string {
   const labels: Record<string, string> = {
     "quotation.customerName": "Khách hàng", "quotation.productCategory": "Dòng sản phẩm",
     "quotation.specType": "Cấu trúc", "quotation.woodFaceType": "Loại gỗ",
-    "quotation.areaSqm": "Diện tích", "quotation.salesMultiplier": "Sales multiplier",
+    "quotation.areaSqm": "Diện tích", "quotation.salesMultiplier": "Hệ số kinh doanh",
     "quotation.calculatedFactoryCost": "Giá vốn xưởng", "quotation.proposedPriceVnd": "Giá chào",
     "quotation.approvalStatus": "Trạng thái duyệt", "quotation.quoteVersion": "Phiên bản",
     "costBreakdown.totalFactoryCostVnd": "Tổng giá vốn xưởng", "costBreakdown.proposedPriceVnd": "Giá chào",
@@ -26,7 +28,7 @@ function readable(key: string): string {
   if (labels[key]) return labels[key];
   const leaf = key.split(".").pop() ?? key;
   if (/yieldFactor/i.test(leaf)) return `Hệ số phôi · ${leaf.match(/\[(\d+)\]/)?.[1] ?? "BOM"}`;
-  if (/grossMarginPercent/i.test(leaf)) return "Gross Margin";
+  if (/grossMarginPercent/i.test(leaf)) return "Biên lợi nhuận gộp";
   return key.replace(/^quotation\./, "").replaceAll(".", " · ").replaceAll(/([A-Z])/g, " $1").replaceAll("_", " ").trim();
 }
 
@@ -49,10 +51,10 @@ export default function RfqVersionHistoryPanel({ quotationId }: { quotationId: s
     if (!response.ok) throw new Error(body.error ?? "Không tải được lịch sử phiên bản");
     setEntries(body.versions ?? []); setError("");
   }, [quotationId]);
-  useEffect(() => { void refresh().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Không tải được lịch sử phiên bản")); }, [refresh]);
-  useLiveRefresh(() => refresh().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Không tải được lịch sử phiên bản")));
+  useEffect(() => { void refresh().catch((cause: unknown) => setError(friendlyErrorMessage(cause, "Không tải được lịch sử phiên bản"))); }, [refresh]);
+  useLiveRefresh(() => refresh().catch((cause: unknown) => setError(friendlyErrorMessage(cause, "Không tải được lịch sử phiên bản"))));
   const parsed = entries.map((entry) => ({ ...entry, snapshot: (() => { try { return flatten(JSON.parse(entry.snapshotJson)); } catch { return {}; } })() }));
-  return <section className="rounded-xl border bg-white"><header className="border-b px-4 py-3"><h3 className="font-semibold">Lịch sử phiên bản & thay đổi</h3><p className="text-xs text-slate-500">Snapshot được lưu nguyên trạng tại mỗi lần cập nhật</p></header>{error ? <p role="alert" className="p-4 text-sm text-rose-700">{error}</p> : !parsed.length ? <p className="p-4 text-sm text-slate-500">Chưa có snapshot lịch sử cho RFQ này.</p> : <ol className="divide-y">{parsed.map((entry, index) => {
+  return <section className="rounded-xl border bg-white"><header className="border-b px-4 py-3"><h3 className="font-semibold">Lịch sử phiên bản & thay đổi</h3><p className="text-xs text-slate-500">Bản lưu được giữ nguyên tại mỗi lần cập nhật</p></header>{error ? <p role="alert" className="p-4 text-sm text-rose-700">{error}</p> : !parsed.length ? <p className="p-4 text-sm text-slate-500">Chưa có lịch sử phiên bản cho RFQ này.</p> : <ol className="divide-y">{parsed.map((entry, index) => {
     const newer = parsed[index - 1]; const keys = new Set([...Object.keys(entry.snapshot), ...Object.keys(newer?.snapshot ?? {})]);
     const preferred = ["quotation.customerName", "quotation.productCategory", "quotation.specType", "quotation.woodFaceType", "quotation.areaSqm", "quotation.salesMultiplier", "quotation.calculatedFactoryCost", "quotation.proposedPriceVnd", "costBreakdown.totalFactoryCostVnd", "costBreakdown.proposedPriceVnd"];
     const changes = newer ? [...new Set([...preferred, ...keys])].filter((key) => entry.snapshot[key] !== newer.snapshot[key]).slice(0, 12) : [];

@@ -1,9 +1,14 @@
 "use client";
 
+import { friendlyErrorMessage } from "../lib/friendlyErrors";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import RfqVersionHistoryPanel from "./RfqVersionHistoryPanel";
 import RfqDetailShell, { RfqDetailTab } from "./RfqDetailShell";
 import { notifyRfqUpdated, useLiveRefresh } from "../lib/liveRefresh";
+import { confirmAction, notifyActionComplete } from "../lib/actionFeedback";
+import ActionIcon from "./ActionIcon";
+import ResponsiveColumnHeading from "./ResponsiveColumnHeading";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { formatCompactNumber, formatDimensionMm } from "../lib/numberFormat";
 import { createIdempotencyKey } from "../lib/idempotency";
@@ -77,11 +82,11 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
     setRole(user.role ?? "");
     let cancelled = false;
     load().catch((cause: unknown) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : "Không tải được BOM");
+      if (!cancelled) setError(friendlyErrorMessage(cause, "Không tải được BOM"));
     });
     return () => { cancelled = true; };
   }, [quotationId, load]);
-  useLiveRefresh(() => load().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Không tải được BOM")));
+  useLiveRefresh(() => load().catch((cause: unknown) => setError(friendlyErrorMessage(cause, "Không tải được BOM"))));
 
   function setEdit(item: BomItem, field: keyof Edit, value: string) {
     const parsed = Number(value);
@@ -116,6 +121,9 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
     const changes = Object.entries(edits).filter(([, edit]) => Object.keys(edit).length > 0).map(([id, edit]) => ({ id, ...edit }));
     if (!changes.length) { setError("Nhập thông số cần cập nhật."); return; }
     if (!changeReason.trim()) { setError("Nhập lý do điều chỉnh BOM trước khi lưu."); return; }
+    if (!await confirmAction("Lưu điều chỉnh BOM và tạo phiên bản RFQ mới?", {
+      title: "Lưu BOM", confirmLabel: "Lưu phiên bản mới",
+    })) return;
     const previous = details;
     setDetails((current) => current ? { ...current, bomItems: current.bomItems.map((item) => {
       const edit = edits[item.id];
@@ -141,9 +149,10 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
       setChangeReason("");
       await load();
       notifyRfqUpdated();
+      notifyActionComplete("Đã lưu BOM và tạo phiên bản RFQ mới.");
     } catch (cause) {
       if (previous) setDetails(previous);
-      setError(cause instanceof Error ? cause.message : "Không tính lại được BOM");
+      setError(friendlyErrorMessage(cause, "Không tính lại được BOM"));
     } finally {
       setSaving(false);
     }
@@ -152,7 +161,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
   const canEdit = role === "TECH_MANAGER" && details?.detailedBomAvailable === true;
   const profile = productDimensions
     ? [productDimensions.thicknessMm, productDimensions.widthMm, productDimensions.lengthMm].map(formatDimensionMm).join(" × ")
-    : "Chưa có snapshot quy cách";
+    : "Chưa có bản lưu quy cách";
 
   return <RfqDetailShell
     label="Chi tiết BOM kỹ thuật"
@@ -168,7 +177,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
     onClose={onClose}
     footer={canEdit && details?.bomItems.length ? <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-1 items-center gap-3"><span className="shrink-0 text-sm text-slate-600">{Object.keys(edits).length} thay đổi</span><input aria-label="Lý do điều chỉnh BOM" value={changeReason} onChange={(event) => setChangeReason(event.target.value)} placeholder="Lý do điều chỉnh (bắt buộc)" className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm" /></div>
-      <button disabled={saving || !Object.keys(edits).length || !changeReason.trim()} onClick={() => void save()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu BOM & tạo phiên bản"}</button>
+      <button disabled={saving || !Object.keys(edits).length || !changeReason.trim()} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><ActionIcon name="save"/>{saving ? "Đang lưu…" : "Lưu BOM"}</button>
     </div> : undefined}
   >
     {error && <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
@@ -185,7 +194,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
           <section className="rounded-xl border border-blue-100 bg-blue-50/50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><p className="text-xs text-slate-500">Quy cách · Dày × Rộng × Dài</p><p className="text-lg font-semibold text-slate-900">{profile} {productDimensions ? "mm" : ""}</p></div>
-              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-blue-800">{items.length} dòng BOM snapshot</span>
+              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-blue-800">{items.length} dòng BOM đã lưu</span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Metric label="m² / thanh" value={profileArea === null ? "—" : `${decimal.format(profileArea)} m²`} />
@@ -201,17 +210,17 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
             <Kpi label="Phụ kiện / đóng gói" value={accessoryItems.length ? `${accessoryItems.length} dòng` : "Chưa có dữ liệu"} detail={accessoryItems.map((item) => item.componentName).join(" · ")} />
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            {woodItems.map((item) => <span key={item.id} title={`${item.componentName}: ${formatCompactNumber(item.yieldFactor, 2)} m³ phôi thô / m³ gỗ tinh`} className="rounded-full border bg-white px-2.5 py-1">Yield {item.componentName}: {formatCompactNumber(item.yieldFactor, 2)}</span>)}
-            {details.bomItems.length === 0 && <span className="rounded-lg border border-dashed px-3 py-2">RFQ này chưa có dòng BOM snapshot.</span>}
+            {woodItems.map((item) => <span key={item.id} title={`${item.componentName}: ${formatCompactNumber(item.yieldFactor, 2)} m³ phôi thô / m³ gỗ tinh`} className="rounded-full border bg-white px-2.5 py-1">Hệ số phôi {item.componentName}: {formatCompactNumber(item.yieldFactor, 2)}</span>)}
+            {details.bomItems.length === 0 && <span className="rounded-lg border border-dashed px-3 py-2">RFQ này chưa có bản lưu BOM.</span>}
           </div>
         </div>
         : <div className="space-y-3">
-          <div role="tablist" aria-label="Nhóm BOM" className="flex flex-wrap gap-2">
-            {([["wood", "Gỗ"], ["chemistry", "Keo & sơn"], ["accessories", "Phụ kiện"]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={bomTab === id} onClick={() => setBomTab(id)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${bomTab === id ? "bg-blue-700 text-white" : "border text-slate-700"}`}>{label}</button>)}
+          <div role="tablist" aria-label="Nhóm BOM" className="flex flex-nowrap gap-2 overflow-x-auto whitespace-nowrap">
+            {([["wood", "Gỗ"], ["chemistry", "Keo & sơn"], ["accessories", "Phụ kiện"]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={bomTab === id} onClick={() => setBomTab(id)} className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium ${bomTab === id ? "bg-tdh-700 text-white" : "border text-slate-700"}`}>{label}</button>)}
           </div>
           <div className="max-h-[58vh] overflow-auto rounded-xl border">
             <table className="w-full min-w-[850px] text-left text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-100 text-[11px] text-slate-600"><tr>{["Thành phần", "Quy cách mm", "Định mức / m²", "m³ tinh / đơn", "Yield", "m³ thô / đơn", "Keo / sơn", "Xử lý"].map((label) => <th key={label} className="whitespace-nowrap px-2 py-2">{label}</th>)}</tr></thead>
+              <thead className="sticky top-0 z-10 bg-slate-100 text-[11px] text-slate-600"><tr>{[["Thành phần", "📦"], ["Quy cách mm", "📐"], ["Định mức / m²", "⚖️"], ["m³ tinh / đơn", "🪵"], ["Hệ số phôi", "↕"], ["m³ thô / đơn", "🪓"], ["Keo / sơn", "🧪"], ["Xử lý", "♨️"]].map(([label, icon]) => <th key={label} className="whitespace-nowrap px-2 py-2"><ResponsiveColumnHeading label={label} icon={icon}/></th>)}</tr></thead>
               <tbody>{visibleItems.map((item) => {
                 const edit = edits[item.id] ?? {};
                 const isWood = woodCategories.includes(item.costCategory);
@@ -225,7 +234,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
                   <td className="whitespace-nowrap px-2 py-2">{[item.thicknessMm, item.widthMm, item.lengthMm].map(formatDimensionMm).join(" × ")}</td>
                   <td className="px-2 py-2">{decimal.format(item.quantityPerSqm)}</td>
                   <td className="whitespace-nowrap px-2 py-2">{isWood && item.netVolumeM3 !== null ? `${decimal.format(net * areaSqm)} m³` : "—"}</td>
-                  <td className="px-2 py-2">{isWood && canEdit ? <input aria-label={`${item.componentName}: Yield`} type="number" min="0" step="0.01" value={yieldFactor} onChange={(event) => setEdit(item, "yieldFactor", event.target.value)} className="w-16 rounded border px-1.5 py-1" /> : isWood ? formatCompactNumber(yieldFactor, 2) : "—"}</td>
+                  <td className="px-2 py-2">{isWood && canEdit ? <input aria-label={`${item.componentName}: Hệ số phôi`} type="number" min="0" step="0.01" value={yieldFactor} onChange={(event) => setEdit(item, "yieldFactor", event.target.value)} className="w-16 rounded border px-1.5 py-1" /> : isWood ? formatCompactNumber(yieldFactor, 2) : "—"}</td>
                   <td className="whitespace-nowrap px-2 py-2">{isWood ? `${decimal.format(gross * areaSqm)} m³` : "—"}</td>
                   <td className="px-2 py-2">{item.glueType ? <>{item.glueType}{canEdit ? <input aria-label={`${item.componentName}: định mức keo kg/m²`} type="number" min="0" step="0.01" value={glueNorm ?? ""} onChange={(event) => setEdit(item, "glueNormKgM2", event.target.value)} className="mt-1 block w-20 rounded border px-1.5 py-1" /> : <span className="block">{glueNorm ?? "—"} kg/m² · {decimal.format((glueNorm ?? 0) * areaSqm)} kg</span>}</> : item.paintType ? <>{item.paintType}{canEdit ? <input aria-label={`${item.componentName}: diện tích sơn/m²`} type="number" min="0" step="0.01" value={paintArea ?? ""} onChange={(event) => setEdit(item, "paintAreaM2", event.target.value)} className="mt-1 block w-20 rounded border px-1.5 py-1" /> : <span className="block">{paintArea ?? "—"} m²/m²</span>}</> : "—"}</td>
                   <td className="px-2 py-2">{item.chemicalTreatment ?? "—"}</td>
@@ -233,8 +242,8 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
               })}</tbody>
             </table>
           </div>
-          {!visibleItems.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Không có thành phần trong snapshot của nhóm này.</p>}
-          <p className="text-[11px] text-slate-500" title="Gỗ thô = gỗ tinh × Yield. Keo tổng = định mức × diện tích RFQ. Sơn tổng = diện tích phủ trên m² × diện tích RFQ.">Công thức: gỗ thô = gỗ tinh × Yield · keo / sơn = định mức × diện tích RFQ</p>
+          {!visibleItems.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Không có thành phần đã lưu trong nhóm này.</p>}
+          <p className="text-[11px] text-slate-500" title="Gỗ thô = gỗ tinh × hệ số phôi. Keo tổng = định mức × diện tích RFQ. Sơn tổng = diện tích phủ trên m² × diện tích RFQ.">Công thức: gỗ thô = gỗ tinh × hệ số phôi · keo / sơn = định mức × diện tích RFQ</p>
         </div>}
   </RfqDetailShell>;
 }

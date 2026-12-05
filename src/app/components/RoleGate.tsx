@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import NotificationCenter from "./NotificationCenter";
 import { clearLocalSession, destinationForRole, readSessionUser, tokenExpiresAt, type AppSessionUser } from "../lib/authSession";
+import { TDH_BRAND_IMAGE_URL } from "../../shared/brand";
 
 const roleLabels: Record<string, string> = {
   SYSTEM_ADMIN: "Quản trị hệ thống", SALES_STAFF: "Nhân viên Kinh doanh", SALES_MANAGER: "Quản lý Kinh doanh",
@@ -85,9 +86,9 @@ export default function RoleGate({ allowed, children }: { allowed: string[]; chi
   return <SessionChromeContext.Provider value>
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
-        <Link href="/" className="flex items-center gap-2 font-bold tracking-tight text-slate-900"><span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-700 text-xs text-white">TD</span><span>TD Shieldwood <span className="hidden font-normal text-slate-400 sm:inline">· Fast Estimation</span></span></Link>
-        <nav aria-label="Điều hướng phòng ban" className="flex flex-wrap items-center gap-1">
-          {links.map((link) => <Link key={link.href} href={link.href} aria-current={pathname === link.href ? "page" : undefined} className={`rounded-lg px-3 py-2 text-xs font-semibold ${pathname === link.href ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:bg-slate-100"}`}>{link.label}</Link>)}
+        <Link href="/" className="flex items-center gap-2 font-bold tracking-tight text-slate-900"><img src={TDH_BRAND_IMAGE_URL} alt="Logo Trần Đức Homes" className="h-10 w-auto max-w-[180px] shrink-0 object-contain"/><span>TD Shieldwood <span className="hidden font-normal text-slate-400 sm:inline">· Fast Estimation</span></span></Link>
+        <nav aria-label="Điều hướng phòng ban" className="order-3 flex min-w-0 w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap sm:order-none sm:w-auto sm:flex-1 sm:justify-center">
+          {links.map((link) => <Link key={link.href} href={link.href} aria-current={pathname === link.href ? "page" : undefined} className={`shrink-0 rounded-xl px-3 py-2 text-xs font-semibold ${pathname === link.href ? "bg-tdh-50 text-tdh-800" : "text-slate-600 hover:bg-slate-100"}`}>{link.label}</Link>)}
         </nav>
         <div className="flex items-center gap-3">
           <div className="hidden text-right sm:block"><p className="text-xs font-semibold text-slate-800">{user?.fullName ?? user?.username}</p><p className="text-[11px] text-slate-500">{roleLabels[user?.role ?? ""] ?? user?.role}</p></div>

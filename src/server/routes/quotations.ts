@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Router, type Response } from "express";
+import { Router, type RequestHandler, type Response } from "express";
 import { Prisma, PrismaClient } from "@prisma/client";
 import {
   DEFAULT_COST_PRICE_RATIO,
@@ -44,6 +44,32 @@ const prisma = new PrismaClient();
 const router = Router();
 const LEGACY_PENDING_PRICING_STATUS = "PENDING_PRICING_MGR";
 
+function isTransactionConflict(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "P2034");
+}
+
+async function retryReadOnTransactionConflict<T>(read: () => Promise<T>, maxRetries = 2): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try { return await read(); }
+    catch (error) {
+      if (!isTransactionConflict(error) || attempt >= maxRetries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
+
+function asyncReadRoute(handler: (request: AuthenticatedRequest, response: Response) => Promise<void>): RequestHandler {
+  return (request, response, next) => {
+    void retryReadOnTransactionConflict(() => handler(request as AuthenticatedRequest, response))
+      .catch((error: unknown) => {
+        if (isTransactionConflict(error) && error && typeof error === "object") {
+          (error as { statusCode?: number }).statusCode = 503;
+        }
+        next(error);
+      });
+  };
+}
+
 function projectNameFromSnapshot(snapshotJson: string | null | undefined): string | null {
   if (!snapshotJson) return null;
   try {
@@ -61,6 +87,23 @@ function baseTargetPriceFromSnapshot(snapshotJson: string | null | undefined): n
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function discountAmountVndForQuote(input: {
+  baseTargetPriceVnd: number | null | undefined;
+  proposedPriceVnd: number;
+  areaSqm: number;
+  multiItemQuote: ReturnType<typeof readMultiItemSnapshot>;
+}): number | undefined {
+  const { baseTargetPriceVnd, proposedPriceVnd, areaSqm, multiItemQuote } = input;
+  if (multiItemQuote) {
+    const itemBaseTotal = multiItemQuote.items.reduce((sum, item) => sum + item.baseUnitPrice * item.quantity, 0);
+    const baselineTotal = Number.isFinite(itemBaseTotal) && itemBaseTotal > 0 ? itemBaseTotal : baseTargetPriceVnd;
+    if (typeof baselineTotal !== "number" || !Number.isFinite(baselineTotal)) return undefined;
+    return roundVND(Math.max(0, baselineTotal - multiItemQuote.subtotalVnd));
+  }
+  if (typeof baseTargetPriceVnd !== "number" || !Number.isFinite(baseTargetPriceVnd)) return undefined;
+  return roundVND(Math.max(0, (baseTargetPriceVnd - proposedPriceVnd) * areaSqm));
+}
+
 type SnapshotVersion = { key: string; label: string; version: string };
 type RfqVersionSnapshots = { pricing: SnapshotVersion[]; technical: SnapshotVersion[] };
 
@@ -68,6 +111,12 @@ function readRfqSnapshot(snapshotJson: string | null | undefined): Record<string
   let snapshot: Record<string, unknown> = {};
   try { const parsed: unknown = snapshotJson ? JSON.parse(snapshotJson) : {}; if (isRecord(parsed)) snapshot = parsed; } catch { /* tolerate legacy malformed snapshots */ }
   return snapshot;
+}
+
+function manualRequestItemsFromSnapshot(snapshotJson: string | null | undefined): Array<Record<string, unknown>> {
+  const quotation = readRfqSnapshot(snapshotJson).quotation;
+  if (!isRecord(quotation) || !Array.isArray(quotation.items)) return [];
+  return quotation.items.filter(isRecord);
 }
 
 function customerTypeFromSnapshot(snapshotJson: string | null | undefined): "INDIVIDUAL" | "COMPANY" {
@@ -146,6 +195,106 @@ function approvalReasonPreview(multiplier: number, costPriceRatio: number, total
   return explainRfqApproval(costPriceRatio, multiplier, totalOrderValueVnd, policy);
 }
 
+const approvalAssigneeSettingByRole = {
+  SALES_MANAGER: "APPROVAL_DEFAULT_SALES_MANAGER_USER_ID",
+  EXECUTIVE: "APPROVAL_DEFAULT_EXECUTIVE_USER_ID",
+} as const;
+
+/** Resolve one accountable approver. Ambiguous multi-user roles require an Admin choice. */
+async function designatedApproverId(
+  role: keyof typeof approvalAssigneeSettingByRole,
+  client: Pick<Prisma.TransactionClient, "user" | "systemSetting"> = prisma,
+): Promise<bigint | null> {
+  const setting = await client.systemSetting.findUnique({ where: { settingKey: approvalAssigneeSettingByRole[role] }, select: { numberValue: true } });
+  const configuredId = setting?.numberValue;
+  if (configuredId !== undefined && Number.isSafeInteger(configuredId) && configuredId > 0) {
+    const configured = await client.user.findFirst({ where: { id: BigInt(configuredId), role, isActive: true }, select: { id: true } });
+    if (configured) return configured.id;
+  }
+  const activeUsers = await client.user.findMany({ where: { role, isActive: true }, orderBy: { id: "asc" }, take: 2, select: { id: true } });
+  return activeUsers.length === 1 ? activeUsers[0].id : null;
+}
+
+/** Assign the RFQ to the specific manager/executive rather than broadcasting by role. */
+async function resolveApprovalAssigneeId(status: ApprovalStatus, salesUserId: bigint): Promise<bigint | null> {
+  const role = status === "PENDING_SALES_MGR" ? "SALES_MANAGER" : status === "PENDING_EXEC" ? "EXECUTIVE" : null;
+  if (!role) return null;
+  if (role === "SALES_MANAGER") {
+    const owner = await prisma.user.findUnique({ where: { id: salesUserId }, select: { managerId: true } });
+    if (owner?.managerId) {
+      const manager = await prisma.user.findFirst({ where: { id: owner.managerId, role, isActive: true }, select: { id: true } });
+      if (manager) return manager.id;
+    }
+  }
+  const assignee = await designatedApproverId(role);
+  if (!assignee) {
+    const roleLabel = role === "SALES_MANAGER" ? "Giám đốc Sales" : "Giám đốc Điều hành";
+    throw Object.assign(new Error(`Chưa xác định được người duyệt ${roleLabel}. Quản trị viên cần chọn người duyệt mặc định trong Cài đặt hệ thống.`), { statusCode: 409 });
+  }
+  return assignee;
+}
+
+async function salesManagerRfqScope(userId: bigint): Promise<Prisma.RfqQuotationWhereInput> {
+  const designatedId = await designatedApproverId("SALES_MANAGER");
+  return { AND: [
+    { createdBy: { departmentCode: "SALES" } },
+    { OR: [
+      { assignedManagerId: userId },
+      { createdBy: { managerId: userId } },
+      ...(designatedId === userId ? [{ assignedManagerId: null, createdBy: { managerId: null } }] : []),
+    ] },
+  ] };
+}
+
+function executiveApprovalRfqScope(userId: bigint, isDesignatedApprover: boolean): Prisma.RfqQuotationWhereInput {
+  const fallbackForDesignatedApprover: Prisma.RfqQuotationWhereInput[] = isDesignatedApprover
+    ? [
+        { assignedManagerId: null },
+        // Older RFQs may have kept a Sales/Pricing assignee when Pricing handed
+        // an exception to Executive. Only the designated Executive can claim
+        // those records; a record assigned to another Executive stays private.
+        { AND: [
+          { currentStageDepartment: "EXECUTIVE" },
+          { assignedManagerId: { not: null } },
+          { assignedManager: { is: { role: { not: "EXECUTIVE" } } } },
+        ] },
+      ]
+    : [];
+  return { OR: [
+    { approvalStatus: "PENDING_EXEC", executiveApprovedAt: null,
+      OR: [{ assignedManagerId: userId }, ...fallbackForDesignatedApprover] },
+    ...(isDesignatedApprover ? [{ approvalStatus: "PENDING_PRICING_AND_EXEC", executiveApprovedAt: null }] : []),
+  ] };
+}
+
+async function assertApprovalAssignee(
+  tx: Prisma.TransactionClient,
+  role: string,
+  status: ApprovalStatus,
+  userId: bigint,
+  assignedManagerId: bigint | null,
+  salesManagerId: bigint | null,
+) {
+  const expectedRole = status === "PENDING_SALES_MGR" ? "SALES_MANAGER" : status === "PENDING_EXEC" ? "EXECUTIVE" : null;
+  if (expectedRole !== role) return;
+  if (assignedManagerId !== null) {
+    if (assignedManagerId === userId) return;
+    const assignedUser = await tx.user.findUnique({ where: { id: assignedManagerId }, select: { role: true } });
+    const designated = await designatedApproverId(expectedRole, tx);
+    // A prior Pricing handoff could leave a Sales/Pricing assignee on an
+    // Executive-stage RFQ. Let only the configured Executive recover that
+    // stale assignment; never let one Executive take another Executive's RFQ.
+    if (assignedUser?.role !== expectedRole && designated === userId) return;
+    throw Object.assign(new Error("Yêu cầu này đã được giao cho người duyệt khác."), { statusCode: 403 });
+  }
+  if (status === "PENDING_SALES_MGR" && salesManagerId !== null) {
+    if (salesManagerId !== userId) throw Object.assign(new Error("Yêu cầu này thuộc nhóm của Giám đốc Sales khác."), { statusCode: 403 });
+    return;
+  }
+  const designated = expectedRole === "SALES_MANAGER" || expectedRole === "EXECUTIVE" ? await designatedApproverId(expectedRole, tx) : null;
+  if (designated !== userId) throw Object.assign(new Error("Yêu cầu này chưa được giao cho tài khoản của bạn."), { statusCode: 403 });
+}
+
 function readProductDimensions(body: Record<string, unknown>, areaSqm: number): ProductDimensions | undefined {
   const keys = ["thicknessMm", "widthMm", "lengthMm"] as const;
   if (body.widthMm === undefined && body.lengthMm === undefined) return undefined;
@@ -168,76 +317,146 @@ export const analyticsRouter = Router();
 router.use(requireAuth);
 analyticsRouter.use(requireAuth);
 
-router.get("/notifications", async (request: AuthenticatedRequest, response) => {
+router.get("/notifications", asyncReadRoute(async (request, response) => {
   const approvalPolicy = await loadApprovalPolicy(prisma);
   const role = request.auth!.role;
   const userId = request.auth!.userId;
+  const managerRoleByDepartment: Record<string, string> = { SALES: "SALES_MANAGER", TECHNICAL: "TECH_MANAGER", PRICING: "PRICING_MANAGER", EXECUTIVE: "EXECUTIVE" };
   const departmentByRole: Record<string, string> = {
     SALES_STAFF: "SALES", SALES_MANAGER: "SALES", TECH_STAFF: "TECHNICAL", TECH_MANAGER: "TECHNICAL",
     PRICING_STAFF: "PRICING", PRICING_MANAGER: "PRICING",
   };
+  const recipientDepartment = departmentByRole[role] ?? (role === "EXECUTIVE" ? "EXECUTIVE" : null);
+  const managerRole = recipientDepartment ? managerRoleByDepartment[recipientDepartment] : null;
+  const designatedManagerId = managerRole === "SALES_MANAGER" || managerRole === "EXECUTIVE"
+    ? await designatedApproverId(managerRole)
+    : managerRole ? (await prisma.user.findFirst({ where: { role: managerRole, isActive: true }, orderBy: { id: "asc" }, select: { id: true } }))?.id ?? null : null;
+  const isDesignatedManager = designatedManagerId === userId;
   const now = new Date();
   const nearDeadline = new Date(now.getTime() + 12 * 60 * 60 * 1000);
-  const stageScope = role === "EXECUTIVE" ? {} : departmentByRole[role] ? { currentStageDepartment: departmentByRole[role] } : null;
+  const stageScope: Prisma.RfqQuotationWhereInput | null = role === "SALES_STAFF" ? { currentStageDepartment: "SALES", createdByUserId: userId }
+    : isDesignatedManager || role === "SALES_MANAGER" || role === "TECH_MANAGER" || role === "PRICING_MANAGER" || role === "EXECUTIVE"
+      ? { currentStageDepartment: recipientDepartment ?? undefined, OR: [
+          { assignedManagerId: userId },
+          ...(role === "SALES_MANAGER" ? [{ createdBy: { managerId: userId } }] : []),
+          ...(isDesignatedManager && role === "SALES_MANAGER" ? [{ assignedManagerId: null, createdBy: { managerId: null } }] : []),
+          ...(isDesignatedManager && role !== "SALES_MANAGER" ? [{}] : []),
+        ] }
+      : null;
   const stageAlerts = stageScope === null ? [] : await prisma.rfqQuotation.findMany({
     where: { completedAt: null, stageDeadline: { lte: nearDeadline }, ...stageScope },
     orderBy: { stageDeadline: "asc" }, take: 30,
-    select: { id: true, rfqCode: true, currentStageDepartment: true, stageDeadline: true },
+    select: { id: true, rfqCode: true, currentStageDepartment: true, stageDeadline: true, stageStartedAt: true,
+      costingProfileSnapshotJson: true, statusLogs: { where: { OR: [{ actionNote: { contains: "CUSTOM_SPEC_PENDING" } }, { actionNote: { contains: "MANUAL_REVIEW_REQUIRED" } }] }, select: { id: true }, take: 1 } },
   });
-  const approverStatus = role === "SALES_MANAGER" ? ["PENDING_SALES_MGR"]
-    : role === "EXECUTIVE" ? ["PENDING_EXEC", "PENDING_PRICING_AND_EXEC"] : [];
-  const exceptionAlerts = approverStatus.length ? await prisma.rfqQuotation.findMany({
-    where: { approvalStatus: { in: approverStatus as ApprovalStatus[] }, createdBy: { departmentCode: "SALES" },
-      ...(role === "EXECUTIVE" ? { executiveApprovedAt: null } : {}) }, orderBy: { createdAt: "desc" }, take: 50,
+  const technicalManager = role === "TECH_MANAGER"
+    ? (isDesignatedManager ? { id: userId } : await prisma.user.findFirst({ where: { role: "TECH_MANAGER", isActive: true, id: userId }, select: { id: true } }))
+    : null;
+  const customSpecRequests = technicalManager ? await prisma.rfqQuotation.findMany({
+    where: { currentStageDepartment: "TECHNICAL", completedAt: null,
+      statusLogs: { some: { OR: [{ actionNote: { contains: "CUSTOM_SPEC_PENDING" } }, { actionNote: { contains: "MANUAL_REVIEW_REQUIRED" } }] } },
+      OR: [{ assignedManagerId: userId }, ...(isDesignatedManager ? [{ assignedManagerId: null }] : [])] },
+    orderBy: { createdAt: "desc" }, take: 30,
+    select: { id: true, rfqCode: true, approvalStatus: true, stageStartedAt: true, createdAt: true },
+  }) : [];
+  const exceptionWhere: Prisma.RfqQuotationWhereInput | null = role === "SALES_MANAGER"
+    ? { approvalStatus: "PENDING_SALES_MGR", createdBy: { departmentCode: "SALES" },
+        OR: [{ assignedManagerId: userId }, { assignedManagerId: null, createdBy: { managerId: userId } },
+          ...(isDesignatedManager ? [{ assignedManagerId: null, createdBy: { managerId: null } }] : [])] }
+    : role === "EXECUTIVE"
+      ? { createdBy: { departmentCode: "SALES" }, ...executiveApprovalRfqScope(userId, isDesignatedManager) }
+      : null;
+  const exceptionAlerts = exceptionWhere ? await prisma.rfqQuotation.findMany({
+    where: exceptionWhere, orderBy: { createdAt: "desc" }, take: 50,
     select: { id: true, rfqCode: true, customerName: true, approvalStatus: true, salesMultiplier: true, calculatedFactoryCost: true,
       proposedPriceVnd: true, areaSqm: true, costingProfileSnapshotJson: true, createdAt: true,
       createdBy: { select: { fullName: true } } },
   }) : [];
-  const recentLogs = await prisma.rfqStatusLog.findMany({
-    where: { actionType: { in: ["STAGE_START", "STAGE_HANDOFF", "FAST_TRACK", "SALES_MANAGER_APPROVED", "RFQ_APPROVED", "REJECTED", "SALES_REVISION", "PRICING_FINANCIAL_OVERRIDE", "PRICING_MATERIAL_OVERRIDE", "TECHNICAL_BOM_OVERRIDE"] } },
+  let recipientLogScope: Prisma.RfqStatusLogWhereInput | null = null;
+  if (role === "SALES_STAFF") {
+    recipientLogScope = { quotation: { is: { createdByUserId: userId } } };
+  } else if (role === "SALES_MANAGER") {
+    const managerScope = await salesManagerRfqScope(userId);
+    recipientLogScope = { OR: [
+      { toDepartment: "SALES", quotation: { is: managerScope } },
+      { quotation: { is: { createdByUserId: userId } } },
+    ] };
+  } else if (recipientDepartment && managerRole) {
+    const assignedScope: Prisma.RfqQuotationWhereInput = {
+      OR: [{ assignedManagerId: userId }, ...(isDesignatedManager ? [{ assignedManagerId: null }] : [])],
+    };
+    recipientLogScope = { OR: [
+      { toDepartment: recipientDepartment, quotation: { is: assignedScope } },
+      { quotation: { is: { createdByUserId: userId } } },
+    ] };
+  }
+  const recentLogs = recipientLogScope ? await prisma.rfqStatusLog.findMany({
+    where: { actionType: { in: ["STAGE_START", "STAGE_HANDOFF", "FAST_TRACK", "SALES_MANAGER_APPROVED", "RFQ_APPROVED", "REJECTED", "SALES_REVISION", "PRICING_FINANCIAL_OVERRIDE", "PRICING_MATERIAL_OVERRIDE", "TECHNICAL_BOM_OVERRIDE", "PRICING_REPRICE"] }, ...recipientLogScope },
     orderBy: { entryTime: "desc" }, take: 100,
     select: { id: true, rfqId: true, actionType: true, actionNote: true, fromDepartment: true, toDepartment: true, entryTime: true,
       actionByUserId: true,
-      quotation: { select: { rfqCode: true, createdByUserId: true, salesMultiplier: true, proposedPriceVnd: true } } },
-  });
+      quotation: { select: { rfqCode: true, createdByUserId: true, assignedManagerId: true, salesMultiplier: true, proposedPriceVnd: true,
+        createdBy: { select: { managerId: true } } } } },
+  }) : [];
   const actorIds = [...new Set(recentLogs.flatMap((log) => log.actionByUserId === null ? [] : [log.actionByUserId]))];
   const actors = new Map((await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, departmentCode: true } }))
     .map((user) => [user.id, user]));
   const notifications: Array<{ id: string; rfqId: string; title: string; message: string; severity: "warning" | "danger" | "info"; createdAt: string; priority: boolean; action?: "REVISION" | "DETAIL" | "APPROVAL" }> = [];
   for (const quote of stageAlerts) {
     const overdue = quote.stageDeadline !== null && quote.stageDeadline.getTime() <= now.getTime();
-    notifications.push({ id: `sla:${quote.id}:${quote.stageDeadline?.toISOString() ?? "none"}`, rfqId: quote.id.toString(), title: overdue ? "RFQ quá hạn SLA" : "RFQ sắp đến hạn SLA",
-      message: `${quote.rfqCode} · Bộ phận xử lý: ${quote.currentStageDepartment ?? "Chưa phân công"}`, severity: overdue ? "danger" : "warning", createdAt: now.toISOString(), priority: false });
+    const missingTechnicalData = quote.currentStageDepartment === "TECHNICAL" && quote.statusLogs.length > 0;
+    // Technical requests with missing data get one explicit review notification below;
+    // suppress the generic SLA duplicate for the same stage.
+    if (missingTechnicalData) continue;
+    const stableStageKey = quote.stageStartedAt?.toISOString() ?? quote.currentStageDepartment ?? "stage";
+    notifications.push({ id: `sla:${quote.id}:${stableStageKey}`, rfqId: quote.id.toString(), title: missingTechnicalData ? "Cần thẩm định dữ liệu kỹ thuật" : overdue ? "RFQ quá hạn SLA" : "RFQ sắp đến hạn SLA",
+      message: missingTechnicalData ? `${quote.rfqCode} · Quy cách hoặc BOM chưa đủ dữ liệu tự động; cần kỹ thuật xác nhận thủ công.` : `${quote.rfqCode} · Bộ phận phụ trách: ${quote.currentStageDepartment ?? "Chưa phân công"}`,
+      severity: missingTechnicalData ? "warning" : overdue ? "danger" : "warning", createdAt: quote.stageStartedAt?.toISOString() ?? quote.stageDeadline?.toISOString() ?? now.toISOString(), priority: missingTechnicalData });
+  }
+  for (const quote of customSpecRequests) {
+    const stageKey = quote.stageStartedAt?.toISOString() ?? quote.createdAt.toISOString();
+    const manualRequest = quote.approvalStatus === "UNCONFIGURED";
+    notifications.push({ id: `custom-spec:${quote.id}:${stageKey}`, rfqId: quote.id.toString(), title: `${manualRequest ? "Yêu cầu báo giá cần xử lý thủ công" : "Cần thẩm định quy cách"}: ${quote.rfqCode}`,
+      message: manualRequest ? "Chưa đủ dữ liệu để tính giá trong hệ thống. Vui lòng tiếp tục quy trình bóc BOM và báo giá thủ công; hệ thống không tạo giá tham khảo." : "Dữ liệu cấu hình hiện chưa đủ để phát hành giá tự động. Vui lòng kiểm tra BOM và định mức; Sales đang giữ giá tham khảo.",
+      severity: "warning", createdAt: quote.createdAt.toISOString(), priority: true, action: "DETAIL" });
   }
   for (const quote of exceptionAlerts) {
     const basePrice = baseTargetPriceFromSnapshot(quote.costingProfileSnapshotJson)
       ?? (quote.salesMultiplier > 0 ? quote.proposedPriceVnd / quote.salesMultiplier : quote.proposedPriceVnd);
     const ratio = basePrice > 0 ? quote.calculatedFactoryCost / basePrice * 100 : 0;
     const discountPercent = roundPercent(Math.max(0, (1 - quote.salesMultiplier) * 100));
-    const trigger = explainRfqApproval(ratio / 100, quote.salesMultiplier, quote.proposedPriceVnd * quote.areaSqm, approvalPolicy);
+    const multiItemQuote = readMultiItemSnapshot(quote.costingProfileSnapshotJson);
+    const contractValue = multiItemQuote?.grandTotalVnd ?? quote.proposedPriceVnd * quote.areaSqm;
+    const trigger = explainRfqApproval(ratio / 100, quote.salesMultiplier, contractValue, approvalPolicy);
     notifications.push({ id: `approval:${quote.id}:${quote.approvalStatus}`, rfqId: quote.id.toString(),
       title: `Chờ duyệt: RFQ ${quote.rfqCode} · ${quote.createdBy.fullName}`,
       message: `${quote.customerName} · Chiết khấu ${discountPercent.toFixed(1)}% · Giá chào ${quote.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị · ${trigger}`,
-      severity: "warning", createdAt: quote.createdAt.toISOString(), priority: true });
+      severity: "warning", createdAt: quote.createdAt.toISOString(), priority: true, action: "APPROVAL" });
   }
   for (const log of recentLogs) {
+    // Before rejection events were recorded only once, the terminal event was
+    // also duplicated as a second zero-duration row ending at COMPLETED.
+    // Ignore that historical duplicate while keeping the stage-duration row.
+    if (log.actionType === "REJECTED" && log.toDepartment === "COMPLETED") continue;
     const isSalesOwner = log.quotation.createdByUserId === userId;
     const pricingFinancialOverride = log.actionType === "PRICING_FINANCIAL_OVERRIDE";
     const materialOverride = log.actionType === "PRICING_MATERIAL_OVERRIDE";
     const technicalOverride = log.actionType === "TECHNICAL_BOM_OVERRIDE";
-    const isOverride = pricingFinancialOverride || materialOverride || technicalOverride;
-    const belongsToCurrentDepartment = (["STAGE_START", "FAST_TRACK"].includes(log.actionType ?? "")
-      || (isOverride && log.toDepartment === departmentByRole[role]))
-      && (role === "EXECUTIVE" || log.toDepartment === departmentByRole[role]);
+    const pricingReprice = log.actionType === "PRICING_REPRICE";
+    const isOverride = pricingFinancialOverride || materialOverride || technicalOverride || pricingReprice;
+    const belongsToCurrentDepartment = log.toDepartment === recipientDepartment
+      && (log.quotation.assignedManagerId === userId
+        || (role === "SALES_MANAGER" && log.quotation.createdBy.managerId === userId)
+        || (isDesignatedManager && (role !== "SALES_MANAGER" || (log.quotation.assignedManagerId === null && log.quotation.createdBy.managerId === null))));
     const salesHandoff = log.actionType === "STAGE_HANDOFF" && log.fromDepartment === "PRICING";
-    const isSalesUpdate = ["RFQ_APPROVED", "REJECTED", "SALES_REVISION", "SALES_MANAGER_APPROVED", "PRICING_FINANCIAL_OVERRIDE", "PRICING_MATERIAL_OVERRIDE", "TECHNICAL_BOM_OVERRIDE"].includes(log.actionType ?? "") || salesHandoff;
-    if ((belongsToCurrentDepartment && (log.actionType !== "STAGE_HANDOFF" || log.toDepartment === departmentByRole[role])) || (isSalesUpdate && isSalesOwner)) {
+    const isSalesUpdate = ["RFQ_APPROVED", "REJECTED", "SALES_REVISION", "SALES_MANAGER_APPROVED", "PRICING_FINANCIAL_OVERRIDE", "PRICING_MATERIAL_OVERRIDE", "TECHNICAL_BOM_OVERRIDE", "PRICING_REPRICE"].includes(log.actionType ?? "") || salesHandoff;
+    if ((belongsToCurrentDepartment && (log.actionType !== "STAGE_HANDOFF" || log.toDepartment === recipientDepartment)) || (isSalesUpdate && isSalesOwner)) {
       const actor = log.actionByUserId === null ? undefined : actors.get(log.actionByUserId);
       const executiveApproval = log.actionType === "RFQ_APPROVED" && actor?.departmentCode === "EXECUTIVE";
       const discountPercent = roundPercent(Math.max(0, (1 - log.quotation.salesMultiplier) * 100));
       const basePriceFromNote = pricingFinancialOverride ? Number(/newBasePrice=(\d+(?:\.\d+)?)/.exec(log.actionNote ?? "")?.[1]) : undefined;
-      notifications.push({ id: `log:${log.id}`, rfqId: log.rfqId.toString(),
-        title: pricingFinancialOverride ? `Cập nhật giá: RFQ ${log.quotation.rfqCode}`
+    notifications.push({ id: `log:${log.id}`, rfqId: log.rfqId.toString(),
+        title: pricingReprice ? `Đã tính lại RFQ ${log.quotation.rfqCode} theo giá mới` : pricingFinancialOverride ? `Cập nhật giá: RFQ ${log.quotation.rfqCode}`
           : materialOverride ? `Cập nhật vật tư: RFQ ${log.quotation.rfqCode}`
             : technicalOverride ? `Cập nhật BOM kỹ thuật: RFQ ${log.quotation.rfqCode}`
               : executiveApproval ? `Đã duyệt ngoại lệ: RFQ ${log.quotation.rfqCode}`
@@ -245,7 +464,8 @@ router.get("/notifications", async (request: AuthenticatedRequest, response) => 
                   : log.actionType === "STAGE_START" || salesHandoff ? "RFQ đã chuyển công đoạn"
                     : log.actionType === "REJECTED" ? `RFQ ${log.quotation.rfqCode} bị từ chối`
                       : log.actionType === "SALES_REVISION" ? `RFQ ${log.quotation.rfqCode} cần cập nhật` : `RFQ ${log.quotation.rfqCode} đã được duyệt`,
-        message: pricingFinancialOverride ? `Phòng Báo giá đã lưu phiên bản mới. Giá xưởng gốc: ${(Number.isFinite(basePriceFromNote) && basePriceFromNote ? roundVND(basePriceFromNote) : log.quotation.proposedPriceVnd).toLocaleString("vi-VN")} đồng/đơn vị.`
+        message: pricingReprice ? `Phòng Báo giá đã tạo phiên bản mới theo Price Bank hiện hành. ${log.actionNote ?? ""}`
+          : pricingFinancialOverride ? `Phòng Báo giá đã lưu phiên bản mới. Giá xưởng gốc: ${(Number.isFinite(basePriceFromNote) && basePriceFromNote ? roundVND(basePriceFromNote) : log.quotation.proposedPriceVnd).toLocaleString("vi-VN")} đồng/đơn vị.`
           : materialOverride ? `${log.quotation.rfqCode} · ${log.actionNote ?? "Đã cập nhật vật tư và lưu phiên bản mới."}`
             : technicalOverride ? `${log.quotation.rfqCode} · ${log.actionNote ?? "Đã cập nhật BOM và lưu phiên bản mới."}`
               : executiveApproval ? `Người duyệt: ${actor?.fullName ?? "Executive"} · Chiết khấu ${discountPercent.toFixed(1)}% · Giá chào ${log.quotation.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị.`
@@ -258,7 +478,7 @@ router.get("/notifications", async (request: AuthenticatedRequest, response) => 
   }
   notifications.sort((a, b) => Number(b.priority) - Number(a.priority) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
   response.json({ notifications: notifications.slice(0, 30) });
-});
+}));
 
 router.get("/currency-rate", async (_request: AuthenticatedRequest, response) => {
   const setting = await prisma.systemSetting.findUnique({ where: { settingKey: "USD_VND_RATE" }, select: { numberValue: true } });
@@ -315,10 +535,12 @@ router.get("/customers", async (request: AuthenticatedRequest, response) => {
 
 async function closeCurrentStage(tx: Prisma.TransactionClient, quotationId: bigint, now: Date, action?: { type: string; note?: string; userId: bigint }) {
   const open = await tx.rfqStatusLog.findFirst({ where: { rfqId: quotationId, exitTime: null }, orderBy: { entryTime: "desc" } });
-  if (open) await tx.rfqStatusLog.update({ where: { id: open.id }, data: {
+  if (!open) return false;
+  await tx.rfqStatusLog.update({ where: { id: open.id }, data: {
     exitTime: now, durationMinutes: durationMinutes(open.entryTime, now),
     ...(action ? { actionType: action.type, actionNote: action.note, actionByUserId: action.userId } : {}),
   } });
+  return true;
 }
 
 async function handoffStage(tx: Prisma.TransactionClient, quotationId: bigint, department: string, now: Date, userId: bigint, note: string) {
@@ -331,8 +553,10 @@ async function handoffStage(tx: Prisma.TransactionClient, quotationId: bigint, d
 
 async function finishRfqSla(tx: Prisma.TransactionClient, quotationId: bigint, now: Date, userId: bigint, note: string, actionType = "COMPLETED") {
   const quotation = await tx.rfqQuotation.findUniqueOrThrow({ where: { id: quotationId }, select: { currentStageDepartment: true, createdAt: true, slaDeadline: true } });
-  await closeCurrentStage(tx, quotationId, now, { type: actionType, note, userId });
-  if (actionType !== "COMPLETED") await tx.rfqStatusLog.create({ data: { rfqId: quotationId, fromDepartment: quotation.currentStageDepartment, toDepartment: "COMPLETED", entryTime: now, exitTime: now, durationMinutes: 0, actionType, actionNote: note, actionByUserId: userId } });
+  // Record the terminal action once on the closed stage row. Only create a
+  // standalone event when a legacy RFQ has no open stage to close.
+  const stageClosed = await closeCurrentStage(tx, quotationId, now, { type: actionType, note, userId });
+  if (!stageClosed && actionType !== "COMPLETED") await tx.rfqStatusLog.create({ data: { rfqId: quotationId, fromDepartment: quotation.currentStageDepartment, toDepartment: quotation.currentStageDepartment, entryTime: now, exitTime: now, durationMinutes: 0, actionType, actionNote: note, actionByUserId: userId } });
   return tx.rfqQuotation.update({ where: { id: quotationId }, data: {
     currentStageDepartment: null, stageDeadline: null, completedAt: now,
     totalDurationMinutes: durationMinutes(quotation.createdAt, now),
@@ -347,6 +571,7 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
     response.status(403).json({ error: "Manager or executive role required" }); return;
   }
   const monthBucket = `CONVERT(char(7), DATEADD(hour, 7, q."createdAt"), 120)`;
+  const wonMonthBucket = `CONVERT(char(7), DATEADD(hour, 7, won."wonAt"), 120)`;
   const ICT_OFFSET_MS = 7 * 60 * 60 * 1000;
   const ictNow = new Date(Date.now() + ICT_OFFSET_MS);
   const ictYear = ictNow.getUTCFullYear();
@@ -356,8 +581,14 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
   const sinceParameter = since;
   const monthStartParameter = monthStart;
   const pipelineStatuses = ["AUTO_APPROVED", "APPROVED", "PENDING_SALES_MGR", "PENDING_PRICING_AND_EXEC", "PENDING_PRICING", "PENDING_EXEC", LEGACY_PENDING_PRICING_STATUS];
+  const discountApproverScope = role === "SALES_MANAGER" ? await salesManagerRfqScope(request.auth!.userId) : {};
+  const isDesignatedExecutive = role === "EXECUTIVE"
+    && await designatedApproverId("EXECUTIVE") === request.auth!.userId;
+  const executiveApprovalScope = role === "EXECUTIVE"
+    ? executiveApprovalRfqScope(request.auth!.userId, isDesignatedExecutive)
+    : null;
   const [quotationCount, revenueRows, categoryRows, approvalRows, slaRows, margin, ebit, costPriceRatio, monthlyTrend,
-    costComposition, technicalVolumeRows, yieldRows, salesRanking, discountApprovals, stageDurationRows, stageOverdueRows, wonRows, dealCounts] = await Promise.all([
+    costComposition, technicalVolumeRows, yieldRows, salesRanking, discountApprovals, executiveApprovals, stageDurationRows, stageOverdueRows, wonRows, dealCounts, wonCategoryRows, wonMonthlyRows] = await Promise.all([
     prisma.rfqQuotation.count(),
     prisma.$queryRaw<Array<{ revenue: number | bigint | null }>>(Prisma.sql`SELECT COALESCE(SUM("proposedPriceVnd" * "areaSqm"), 0) AS revenue FROM "RfqQuotation" WHERE "approvalStatus" IN (${Prisma.join(pipelineStatuses)})`),
     prisma.$queryRaw<Array<{ category: string; revenue: number | bigint | null }>>(Prisma.sql`SELECT "productCategory" AS category, COALESCE(SUM("proposedPriceVnd" * "areaSqm"), 0) AS revenue FROM "RfqQuotation" WHERE "approvalStatus" IN (${Prisma.join(pipelineStatuses)}) GROUP BY "productCategory"`),
@@ -371,11 +602,26 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
     prisma.$queryRaw<Array<{ netVolumeM3: number | null; grossVolumeM3: number | null }>>(Prisma.sql`SELECT COALESCE(SUM(b."netVolumeM3" * q."areaSqm"), 0) AS netVolumeM3, COALESCE(SUM(b."grossVolumeM3" * q."areaSqm"), 0) AS grossVolumeM3 FROM "RfqBomItem" b JOIN "RfqQuotation" q ON q."id" = b."rfqQuotationId" WHERE b."costCategory" IN ('WOOD_FACE', 'PLYWOOD', 'THERMO_CORE') AND q."createdAt" >= ${monthStartParameter}`),
     prisma.rfqBomItem.groupBy({ by: ["costCategory"], where: { costCategory: { in: ["WOOD_FACE", "PLYWOOD", "THERMO_CORE", "SOLID"] } }, _avg: { yieldFactor: true }, _count: { _all: true } }),
     prisma.$queryRaw<Array<{ userId: bigint; salesName: string; rfqCount: number | bigint; revenue: number | bigint | null; wonRevenue: number | bigint | null }>>(Prisma.sql`SELECT TOP (10) u."id" AS userId, u."fullName" AS salesName, COUNT(q."id") AS rfqCount, COALESCE(SUM(CASE WHEN q."approvalStatus" IN (${Prisma.join(pipelineStatuses)}) THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS revenue, COALESCE(SUM(CASE WHEN q."approvalStatus" = 'WON' THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS wonRevenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' GROUP BY u."id", u."fullName" ORDER BY revenue DESC`),
-    prisma.rfqQuotation.findMany({ where: { salesMultiplier: { lt: 1 }, approvalStatus: "PENDING_SALES_MGR" }, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, rfqCode: true, customerName: true, salesMultiplier: true, proposedPriceVnd: true, areaSqm: true, createdAt: true } }),
+    role === "SALES_MANAGER"
+      ? prisma.rfqQuotation.findMany({ where: { salesMultiplier: { lt: 1 }, approvalStatus: "PENDING_SALES_MGR", ...discountApproverScope }, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, rfqCode: true, customerName: true, salesMultiplier: true, proposedPriceVnd: true, areaSqm: true, createdAt: true } })
+      : Promise.resolve([]),
+    executiveApprovalScope
+      ? prisma.rfqQuotation.findMany({ where: { createdBy: { departmentCode: "SALES" }, ...executiveApprovalScope }, orderBy: { createdAt: "desc" }, take: 20,
+          select: { id: true, rfqCode: true, customerName: true, salesMultiplier: true, proposedPriceVnd: true, areaSqm: true, approvalStatus: true, currentStageDepartment: true, createdAt: true } })
+      : Promise.resolve([]),
     prisma.rfqStatusLog.groupBy({ by: ["toDepartment"], where: { durationMinutes: { not: null }, actionType: { in: ["STAGE_HANDOFF", "COMPLETED", "REJECTED", "EXECUTIVE_OVERRIDE", "SALES_REVISION"] }, toDepartment: { not: null } }, _avg: { durationMinutes: true }, _count: { _all: true } }),
     prisma.rfqQuotation.groupBy({ by: ["currentStageDepartment"], where: { completedAt: null, stageDeadline: { lt: new Date() }, currentStageDepartment: { not: null } }, _count: { _all: true } }),
     prisma.$queryRaw<Array<{ revenue: number | bigint | null }>>(Prisma.sql`SELECT COALESCE(SUM("proposedPriceVnd" * "areaSqm"), 0) AS revenue FROM "RfqQuotation" WHERE "approvalStatus" = 'WON'`),
     prisma.rfqQuotation.groupBy({ by: ["approvalStatus"], where: { approvalStatus: { in: ["WON", "LOST"] } }, _count: { _all: true } }),
+    prisma.$queryRaw<Array<{ category: string; revenue: number | bigint | null }>>(Prisma.sql`SELECT "productCategory" AS category, COALESCE(SUM("proposedPriceVnd" * "areaSqm"), 0) AS revenue FROM "RfqQuotation" WHERE "approvalStatus" = 'WON' GROUP BY "productCategory"`),
+    prisma.$queryRaw<Array<{ month: string; revenue: number | bigint | null }>>(Prisma.sql`WITH won AS (
+      SELECT q."id", q."proposedPriceVnd" * q."areaSqm" AS revenue,
+        COALESCE(MAX(CASE WHEN l."actionType" = 'DEAL_WON' THEN l."entryTime" END), q."createdAt") AS "wonAt"
+      FROM "RfqQuotation" q LEFT JOIN "RfqStatusLog" l ON l."rfqId" = q."id"
+      WHERE q."approvalStatus" = 'WON'
+      GROUP BY q."id", q."proposedPriceVnd", q."areaSqm", q."createdAt"
+    ) SELECT ${Prisma.raw(wonMonthBucket)} AS month, COALESCE(SUM(won."revenue"), 0) AS revenue FROM won
+      WHERE won."wonAt" >= ${sinceParameter} GROUP BY ${Prisma.raw(wonMonthBucket)} ORDER BY month`),
   ]);
   const approvals = approvalRows.map((row) => ({ status: row.approvalStatus, count: row._count._all }));
   const sla = slaRows.map((row) => ({ status: row.slaStatus, count: row._count._all }));
@@ -398,8 +644,14 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
     label: ({ INDOOR_FLOORING: "Ván sàn", INDOOR_WALL_CEILING: "Vách/Trần", OUTDOOR_DECKING: "Decking", OUTDOOR_WALL: "Vách Outdoor", BOARD: "Board" } as Record<string, string>)[row.category] ?? row.category,
     revenue: Number(row.revenue ?? 0),
   }));
+  const wonRevenueByProductGroup = wonCategoryRows.map((row) => ({
+    category: row.category,
+    label: ({ INDOOR_FLOORING: "Ván sàn", INDOOR_WALL_CEILING: "Vách/Trần", OUTDOOR_DECKING: "Decking", OUTDOOR_WALL: "Vách Outdoor", BOARD: "Board", MULTI_ITEM: "Đa hạng mục" } as Record<string, string>)[row.category] ?? row.category,
+    revenue: Number(row.revenue ?? 0),
+  }));
   const monthly = Array.from({ length: 12 }, (_, index) => { const date = new Date(Date.UTC(ictYear, ictMonth - 11 + index, 1)); return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`; });
   const trendMap = new Map(monthlyTrend.map((row) => [row.month, row]));
+  const wonTrendMap = new Map(wonMonthlyRows.map((row) => [row.month, Number(row.revenue ?? 0)]));
   if (role === "SALES_MANAGER") {
     const [salesPipeline, salesRecognized, salesDeals] = await Promise.all([
       prisma.$queryRaw<Array<{ revenue: number | bigint | null }>>(Prisma.sql`SELECT COALESCE(SUM(q."proposedPriceVnd" * q."areaSqm"), 0) AS revenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' AND q."approvalStatus" IN (${Prisma.join(pipelineStatuses)})`),
@@ -413,6 +665,7 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
       salesRanking: salesRanking.map((row) => ({ userId: row.userId, salesName: row.salesName, rfqCount: Number(row.rfqCount), revenueVnd: Number(row.revenue ?? 0), wonRevenueVnd: Number(row.wonRevenue ?? 0) })),
       salesMetrics: { pipelineForecastVnd: Number(salesPipeline[0]?.revenue ?? 0), recognizedRevenueVnd: Number(salesRecognized[0]?.revenue ?? 0), wonCount: salesWonCount, lostCount: salesLostCount, winRatePercent: salesWonCount + salesLostCount ? salesWonCount / (salesWonCount + salesLostCount) * 100 : 0 },
       discountApprovals,
+      executiveApprovals: [],
       slaBottleneck,
     });
     return;
@@ -422,6 +675,7 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
       kpiSummary: { totalRfqs: quotationCount, totalPendingApprovals: pendingApprovals, slaDelayedCount: Number(slaCounts.RED ?? 0) },
       technicalVolume: { netVolumeM3: Number(technicalVolumeRows[0]?.netVolumeM3 ?? 0), grossVolumeM3: Number(technicalVolumeRows[0]?.grossVolumeM3 ?? 0) },
       yieldDistribution: yieldRows.map((row) => ({ component: row.costCategory, averageYieldFactor: row._avg.yieldFactor ?? 0, count: row._count._all })),
+      executiveApprovals: [],
       slaBottleneck,
     });
     return;
@@ -435,6 +689,8 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
       slaDelayedCount: Number(slaCounts.RED ?? 0), slaOnTimeRatePercent: quotationCount ? ((quotationCount - Number(slaCounts.RED ?? 0)) / quotationCount) * 100 : 0,
     },
     revenueByProductGroup: byProduct,
+    wonRevenueByProductGroup,
+    wonMonthlyTrend: monthly.map((month) => ({ month, revenueVnd: wonTrendMap.get(month) ?? 0 })),
     approvalStatusDistribution: approvals,
     slaHealthBreakdown: sla,
     monthlyTrend: monthly.map((month) => { const row = trendMap.get(month); return { month, revenueVnd: Number(row?.revenue ?? 0), grossMarginPercent: row?.grossMarginPercent ?? 0, ebitPercent: row?.ebitPercent ?? 0 }; }),
@@ -443,6 +699,7 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
     yieldDistribution: yieldRows.map((row) => ({ component: row.costCategory, averageYieldFactor: row._avg.yieldFactor ?? 0, count: row._count._all })),
     salesRanking: salesRanking.map((row) => ({ userId: row.userId, salesName: row.salesName, rfqCount: Number(row.rfqCount), revenueVnd: Number(row.revenue ?? 0), wonRevenueVnd: Number(row.wonRevenue ?? 0) })),
     discountApprovals,
+    executiveApprovals,
     slaBottleneck,
   });
 });
@@ -470,7 +727,7 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
       salesMultiplier: true, quoteVersion: true, createdAt: true, slaStatus: true, slaDeadline: true, estimateSlaDeadline: true, approvalStatus: true,
       isLocked: true, lockedAt: true, lockedByUserId: true,
       currentStageDepartment: true, completedAt: true,
-      statusLogs: { where: { actionNote: { contains: "CUSTOM_SPEC_PENDING" } }, select: { id: true }, take: 1 },
+      statusLogs: { where: { OR: [{ actionNote: { contains: "CUSTOM_SPEC_PENDING" } }, { actionNote: { contains: "MANUAL_REVIEW_REQUIRED" } }] }, select: { actionNote: true }, take: 2 },
       bomItems: { orderBy: { id: "asc" } }, costBreakdown: true,
       costingProfile: { select: { sourceCurrency: true, sourceExchangeRate: true, baselineCostVnd: true,
         baselineCostUsd: true, baselineUnitPriceVnd: true, baselineUnitPriceUsd: true, baselineCostPriceRatio: true,
@@ -492,9 +749,12 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
       ? quotation.calculatedFactoryCost / baseTargetPriceVnd : DEFAULT_COST_PRICE_RATIO;
   const savedSnapshot = readRfqSnapshot(costingProfileSnapshotJson);
   const multiItemQuote = readMultiItemSnapshot(costingProfileSnapshotJson);
+  const manualRequestItems = quotation.approvalStatus === "UNCONFIGURED" ? manualRequestItemsFromSnapshot(costingProfileSnapshotJson) : [];
   const savedQuotation = isRecord(savedSnapshot.quotation) ? savedSnapshot.quotation : {};
   const profileSnapshot = isRecord(savedSnapshot.profileSnapshot) ? savedSnapshot.profileSnapshot : {};
   const metadata = isRecord(savedSnapshot.metadata) ? savedSnapshot.metadata : {};
+  const isCustomSpecPending = quotation.statusLogs.some((log) => log.actionNote?.includes("CUSTOM_SPEC_PENDING"));
+  const isUnconfigured = quotation.approvalStatus === "UNCONFIGURED";
   const costingSource = {
     workbook: typeof savedQuotation.sourceWorkbook === "string" ? savedQuotation.sourceWorkbook : null,
     worksheet: typeof savedQuotation.sourceWorksheet === "string" ? savedQuotation.sourceWorksheet : null,
@@ -513,25 +773,27 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
   };
   response.json(technicalDataMask({
     ...details,
+    ...(manualRequestItems.length ? { items: manualRequestItems } : {}),
     ...(multiItemQuote ? { items: multiItemQuote.items, subtotalVnd: multiItemQuote.subtotalVnd, vatRate: multiItemQuote.vatRate,
       vatVnd: multiItemQuote.vatVnd, grandTotalVnd: multiItemQuote.grandTotalVnd } : {}),
     calculatedFactoryCost: role === "SALES_MANAGER" ? undefined : details.calculatedFactoryCost,
     projectName: projectNameFromSnapshot(costingProfileSnapshotJson),
     customerType: customerTypeFromSnapshot(costingProfileSnapshotJson),
-    baselineCostPriceRatio: canViewFinancials ? baseCostPriceRatio : undefined,
+    baselineCostPriceRatio: canViewFinancials && !isUnconfigured ? baseCostPriceRatio : undefined,
     costingSource: canViewFinancials ? costingSource : undefined,
     financialOverride: role === "PRICING_MANAGER" && isRecord(metadata.financialOverride) ? metadata.financialOverride : undefined,
-    baseTargetPriceVnd: canViewQuoteMetrics ? baseTargetPriceVnd : undefined,
-    workflowStatus: quotation.currentStageDepartment === "TECHNICAL" && !quotation.completedAt && quotation.statusLogs.length
+    baseTargetPriceVnd: canViewQuoteMetrics && !isUnconfigured ? baseTargetPriceVnd : undefined,
+    workflowStatus: isCustomSpecPending
       ? "CUSTOM_SPEC_PENDING" : quotation.approvalStatus,
-    isCustomSpecPending: quotation.currentStageDepartment === "TECHNICAL" && !quotation.completedAt && quotation.statusLogs.length > 0,
-    proposedTotalVnd: canViewQuoteMetrics ? multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm : undefined,
+    isCustomSpecPending,
+    proposedPriceVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : details.proposedPriceVnd,
+    proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : canViewQuoteMetrics ? multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm : undefined,
     discountAmountVnd: canViewQuoteMetrics && quotation.salesMultiplier > 0
-      ? ((baseTargetPriceVnd ?? quotation.proposedPriceVnd) - quotation.proposedPriceVnd) * quotation.areaSqm : undefined,
+      ? discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }) : undefined,
     discountPercent: canViewQuoteMetrics ? roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)) : undefined,
-    approvalReason: canViewApprovalMetrics ? explainRfqApproval(baseCostPriceRatio, quotation.salesMultiplier, quotation.proposedPriceVnd * quotation.areaSqm, approvalPolicy) : undefined,
-    costPriceRatioPercent: canViewFinancials || role === "EXECUTIVE" ? roundPercent(baseCostPriceRatio * 100) : undefined,
-    grossMarginPercent: (canViewFinancials || role === "EXECUTIVE") && baseTargetPriceVnd ? roundPercent((baseTargetPriceVnd - quotation.calculatedFactoryCost) / baseTargetPriceVnd * 100) : undefined,
+    approvalReason: canViewApprovalMetrics && !isUnconfigured ? explainRfqApproval(baseCostPriceRatio, quotation.salesMultiplier, multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm, approvalPolicy) : undefined,
+    costPriceRatioPercent: !isUnconfigured && (canViewFinancials || role === "EXECUTIVE") ? roundPercent(baseCostPriceRatio * 100) : undefined,
+    grossMarginPercent: !isUnconfigured && (canViewFinancials || role === "EXECUTIVE") && baseTargetPriceVnd ? roundPercent((baseTargetPriceVnd - quotation.calculatedFactoryCost) / baseTargetPriceVnd * 100) : undefined,
     masterVersions,
     detailedBomAvailable: quotation.productCategory === "INDOOR_FLOORING",
     costBreakdown: canViewFinancials ? costBreakdown : undefined,
@@ -735,9 +997,10 @@ router.get("/:id", async (request: AuthenticatedRequest, response) => {
   const id = parseId(request.params.id);
   if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
   const role = request.auth!.role;
+  const managerScope = role === "SALES_MANAGER" ? await salesManagerRfqScope(request.auth!.userId) : null;
   const where: Prisma.RfqQuotationWhereInput = role === "SALES_STAFF"
     ? { id, createdByUserId: request.auth!.userId }
-    : role === "SALES_MANAGER" ? { id, createdBy: { departmentCode: "SALES" } } : { id };
+    : role === "SALES_MANAGER" ? { id, ...managerScope } : { id };
   const quotation = await prisma.rfqQuotation.findFirst({
     where,
     select: { id: true, rfqCode: true, customerName: true, costingProfileSnapshotJson: true, costingProfileCode: true, productCategory: true, specType: true, woodFaceType: true,
@@ -751,14 +1014,17 @@ router.get("/:id", async (request: AuthenticatedRequest, response) => {
   const now = new Date();
   const { costingProfileSnapshotJson, ...quotationRow } = quotation;
   const multiItemQuote = readMultiItemSnapshot(costingProfileSnapshotJson);
+  const manualRequestItems = quotation.approvalStatus === "UNCONFIGURED" ? manualRequestItemsFromSnapshot(costingProfileSnapshotJson) : [];
   const baseTargetPriceVnd = baseTargetPriceFromSnapshot(costingProfileSnapshotJson)
     ?? (quotation.salesMultiplier > 0 ? quotation.proposedPriceVnd / quotation.salesMultiplier : undefined);
-  const stageAware = { ...quotationRow, baseTargetPriceVnd,
+  const stageAware = { ...quotationRow, baseTargetPriceVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : baseTargetPriceVnd,
     ...(multiItemQuote ? { items: multiItemQuote.items, subtotalVnd: multiItemQuote.subtotalVnd, vatRate: multiItemQuote.vatRate,
       vatVnd: multiItemQuote.vatVnd, grandTotalVnd: multiItemQuote.grandTotalVnd } : {}),
-    discountAmountVnd: baseTargetPriceVnd === undefined ? undefined : Math.max(0, (baseTargetPriceVnd - quotation.proposedPriceVnd) * quotation.areaSqm),
+    ...(manualRequestItems.length ? { items: manualRequestItems } : {}),
+    proposedPriceVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : quotation.proposedPriceVnd,
+    discountAmountVnd: discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }),
     discountPercent: roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
-    proposedTotalVnd: multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
+    proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
     projectName: projectNameFromSnapshot(costingProfileSnapshotJson), customerType: customerTypeFromSnapshot(costingProfileSnapshotJson), masterVersions: await resolveMasterVersionBadges(costingProfileSnapshotJson, quotation.costingProfileCode), stageSlaStatus: quotation.completedAt ? "COMPLETE" : quotation.stageDeadline ? getStageSlaStatus(quotation.stageDeadline, now) : "UNTRACKED",
     elapsedMinutes: quotation.completedAt ? quotation.totalDurationMinutes : durationMinutes(quotation.createdAt, now) };
   response.json(technicalDataMask(salesDataMask(stageAware, role), role));
@@ -771,10 +1037,11 @@ router.get("/:id/versions", async (request: AuthenticatedRequest, response) => {
   }
   const id = parseId(request.params.id);
   if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
-  const quotation = await prisma.rfqQuotation.findUnique({ where: { id }, select: { id: true, createdByUserId: true, createdBy: { select: { departmentCode: true } } } });
+  const quotation = role === "SALES_MANAGER"
+    ? await prisma.rfqQuotation.findFirst({ where: { id, ...(await salesManagerRfqScope(request.auth!.userId)) }, select: { id: true, createdByUserId: true, createdBy: { select: { departmentCode: true } } } })
+    : await prisma.rfqQuotation.findUnique({ where: { id }, select: { id: true, createdByUserId: true, createdBy: { select: { departmentCode: true } } } });
   if (!quotation) { response.status(404).json({ error: "RFQ not found" }); return; }
   if (role === "SALES_STAFF" && quotation.createdByUserId !== request.auth!.userId) { response.status(404).json({ error: "RFQ not found" }); return; }
-  if (role === "SALES_MANAGER" && quotation.createdBy.departmentCode !== "SALES") { response.status(404).json({ error: "RFQ not found" }); return; }
   const versions = await prisma.rfqVersionHistory.findMany({
     where: { quotationId: id }, orderBy: { createdAt: "desc" },
     select: { id: true, version: true, snapshotJson: true, changeNote: true, createdAt: true, changedBy: { select: { fullName: true, username: true } } },
@@ -794,7 +1061,12 @@ router.get("/:id/revision-details", async (request: AuthenticatedRequest, respon
   if (!['SALES_STAFF', 'SALES_MANAGER'].includes(role)) { response.status(403).json({ error: "Sales role required" }); return; }
   const id = parseId(request.params.id);
   if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
-  const quotation = await prisma.rfqQuotation.findUnique({ where: { id }, include: {
+  const salesManagerScope = role === "SALES_MANAGER" ? await salesManagerRfqScope(request.auth!.userId) : null;
+  const quotation = role === "SALES_MANAGER"
+    ? await prisma.rfqQuotation.findFirst({ where: { id, ...salesManagerScope }, include: {
+      createdBy: { select: { departmentCode: true } }, bomItems: { orderBy: { id: "asc" } }, costingProfile: { select: { finishType: true, bomJson: true } },
+    } })
+    : await prisma.rfqQuotation.findUnique({ where: { id }, include: {
     createdBy: { select: { departmentCode: true } },
     bomItems: { orderBy: { id: "asc" } },
     costingProfile: { select: { finishType: true, bomJson: true } },
@@ -814,14 +1086,34 @@ router.get("/:id/revision-details", async (request: AuthenticatedRequest, respon
   const selectedThicknessMm = productDimension?.thicknessMm ?? (structureType === "SOLID" ? solidThicknessMm
     : [9, 12, 13, 15, 18, 21, 27].includes(savedProductThicknessMm) ? savedProductThicknessMm
       : structureType === "2_LAYER" ? 12 : 18);
+  const multiItemQuote = readMultiItemSnapshot(quotation.costingProfileSnapshotJson);
+  const quantityUnit = quotation.quantityUnit?.trim() ?? "";
+  const isSquareMeter = quantityUnit === "m²" || quantityUnit.toLocaleLowerCase("vi-VN") === "m2";
+  const currentQuantity = isSquareMeter ? quotation.areaSqm : quotation.quantity ?? quotation.areaSqm;
+  const baseTargetPriceVnd = baseTargetPriceFromSnapshot(quotation.costingProfileSnapshotJson)
+    ?? (quotation.salesMultiplier > 0 ? quotation.proposedPriceVnd / quotation.salesMultiplier : quotation.proposedPriceVnd);
+  const safeItems = multiItemQuote?.items.map((item) => ({ id: item.id, productCode: item.productCode,
+    productFamily: item.productFamily, productSpec: item.productSpec, finishingOption: item.finishingOption,
+    quantity: item.quantity, quantityUnit: item.quantityUnit, baseUnitPrice: item.baseUnitPrice,
+    quotedUnitPrice: item.quotedUnitPrice, subtotalAmountVnd: item.subtotalAmountVnd,
+    profileCode: item.profileCode, productCategory: item.productCategory, woodSpecies: item.woodSpecies,
+    structureType: item.structureType, coreMaterial: item.coreMaterial, customDimensions: item.customDimensions,
+    thicknessMm: item.thicknessMm, widthMm: item.widthMm, lengthMm: item.lengthMm, subFramePackage: item.subFramePackage,
+    accessoryItems: item.accessoryItems }));
   response.json(salesDataMask({
     id: quotation.id, rfqCode: quotation.rfqCode, quoteVersion: quotation.quoteVersion,
     nextVersion: incrementQuoteVersion(quotation.quoteVersion), rejectionReason: quotation.rejectionReason,
+    approvalStatus: quotation.approvalStatus, salesMultiplier: quotation.salesMultiplier,
+    proposedPriceVnd: quotation.proposedPriceVnd, baseTargetPriceVnd,
+    currentQuantity, currentQuantityUnit: quantityUnit || "đơn vị",
+    currentTotalVnd: multiItemQuote?.grandTotalVnd ?? roundVND(quotation.proposedPriceVnd * currentQuantity),
+    vatRate: multiItemQuote?.vatRate,
+    ...(safeItems ? { items: safeItems } : {}),
     customerName: quotation.customerName,
     projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson),
     customerType: customerTypeFromSnapshot(quotation.costingProfileSnapshotJson),
     productCategory: quotation.productCategory, specType: quotation.specType, structureType,
-    woodFaceCode: faceCode, areaSqm: quotation.areaSqm, salesMultiplier: quotation.salesMultiplier,
+    woodFaceCode: faceCode, areaSqm: quotation.areaSqm,
     coreMaterial: quotation.costingProfile ? profileCoreMaterialFromBomJson(quotation.costingProfile.bomJson) : "",
     finishType: quotation.costingProfile?.finishType ?? "",
     subFramePackage: quotation.subFramePackage ?? "NONE", thicknessMm: selectedThicknessMm,
@@ -976,7 +1268,7 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
   const legacyPendingPricingRows = await prisma.$queryRaw<Array<{ id: bigint }>>(Prisma.sql`SELECT "id" AS id FROM "RfqQuotation" WHERE "approvalStatus" = ${LEGACY_PENDING_PRICING_STATUS}`);
   const legacyPendingPricingIds = legacyPendingPricingRows.map((row) => row.id);
   if (role === "SALES_STAFF") clauses.push({ createdByUserId: request.auth!.userId });
-  if (role === "SALES_MANAGER") clauses.push({ createdBy: { departmentCode: "SALES" } });
+  if (role === "SALES_MANAGER") clauses.push(await salesManagerRfqScope(request.auth!.userId));
 
   const categoryAliases: Record<string, string> = {
     FLOORING: "INDOOR_FLOORING", WALL_CEILING: "INDOOR_WALL_CEILING", DECKING: "OUTDOOR_DECKING",
@@ -1081,7 +1373,8 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
   const stageAwareQuotations = await Promise.all(quotations.map(async (quotation) => {
     const { costingProfileSnapshotJson, ...quotationRow } = quotation;
     const multiItemQuote = readMultiItemSnapshot(costingProfileSnapshotJson);
-    const baseTargetPriceVnd = baseTargetPriceFromSnapshot(costingProfileSnapshotJson)
+    const manualRequestItems = quotation.approvalStatus === "UNCONFIGURED" ? manualRequestItemsFromSnapshot(costingProfileSnapshotJson) : [];
+    const baseTargetPriceVnd = quotation.approvalStatus === "UNCONFIGURED" ? undefined : baseTargetPriceFromSnapshot(costingProfileSnapshotJson)
       ?? (quotation.salesMultiplier > 0 ? quotation.proposedPriceVnd / quotation.salesMultiplier : undefined);
     return { ...quotationRow, baseTargetPriceVnd,
     ...(multiItemQuote ? {
@@ -1091,9 +1384,11 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
       vatVnd: multiItemQuote.vatVnd,
       grandTotalVnd: multiItemQuote.grandTotalVnd,
     } : {}),
-    proposedTotalVnd: multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
-    discountPercent: roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
-    discountAmountVnd: baseTargetPriceVnd === undefined ? undefined : Math.max(0, (baseTargetPriceVnd - quotation.proposedPriceVnd) * quotation.areaSqm),
+    ...(manualRequestItems.length ? { items: manualRequestItems } : {}),
+    proposedPriceVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : quotation.proposedPriceVnd,
+    proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
+    discountPercent: quotation.approvalStatus === "UNCONFIGURED" ? undefined : roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
+    discountAmountVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }),
     projectName: projectNameFromSnapshot(costingProfileSnapshotJson), customerType: customerTypeFromSnapshot(costingProfileSnapshotJson),
     masterVersions: await resolveMasterVersionBadges(costingProfileSnapshotJson, quotation.costingProfileCode),
     workflowStatus: quotation.currentStageDepartment === "TECHNICAL" && !quotation.completedAt && quotation.statusLogs.length > 0
@@ -1143,10 +1438,12 @@ router.post("/:id/stage/complete", idempotencyKey(), async (request: Authenticat
           return completed;
         }
         if (route === "PENDING_SALES_MGR") {
-          await tx.rfqQuotation.update({ where: { id }, data: { approvalStatus: "PENDING_SALES_MGR" } });
+          const assignedManagerId = await resolveApprovalAssigneeId("PENDING_SALES_MGR", quote.createdByUserId);
+          await tx.rfqQuotation.update({ where: { id }, data: { approvalStatus: "PENDING_SALES_MGR", assignedManagerId } });
           return handoffStage(tx, id, "SALES", now, request.auth!.userId, note || "Pricing completed; Sales Manager approval required");
         }
-        await tx.rfqQuotation.update({ where: { id }, data: { approvalStatus: "PENDING_EXEC" } });
+        const assignedManagerId = await resolveApprovalAssigneeId("PENDING_EXEC", quote.createdByUserId);
+        await tx.rfqQuotation.update({ where: { id }, data: { approvalStatus: "PENDING_EXEC", assignedManagerId } });
         return handoffStage(tx, id, "EXECUTIVE", now, request.auth!.userId, note || "Executive approval required by the unified approval policy");
       }
       if (department === "SALES" && quote.approvalStatus === "PENDING_SALES_MGR") {
@@ -1214,7 +1511,7 @@ router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) =>
   if (currency !== "VND" && currency !== "USD") { response.status(400).json({ error: "currency must be VND or USD" }); return; }
   const scope: Prisma.RfqQuotationWhereInput = role === "SALES_STAFF"
     ? { id, createdByUserId: request.auth!.userId }
-    : { id, createdBy: { departmentCode: "SALES" } };
+    : { id, ...(await salesManagerRfqScope(request.auth!.userId)) };
   const quotation = await prisma.rfqQuotation.findFirst({ where: scope, include: { createdBy: { select: { fullName: true } }, costBreakdown: { select: { exchangeRateUsd: true } } } });
   if (!quotation) { response.status(404).json({ error: "RFQ not found" }); return; }
   try {
@@ -1237,40 +1534,8 @@ router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) =>
   }
 });
 
-router.get("/:id/export-xlsx", async (request: AuthenticatedRequest, response) => {
-  const role = request.auth!.role;
-  if (role !== "SALES_STAFF" && role !== "SALES_MANAGER") { response.status(403).json({ error: "Only Sales roles can export customer quotations" }); return; }
-  const id = parseId(request.params.id);
-  if (id === null) { response.status(400).json({ error: "Invalid RFQ id" }); return; }
-  const currency = String(request.query.currency ?? "VND").toUpperCase();
-  if (currency !== "VND" && currency !== "USD") { response.status(400).json({ error: "currency must be VND or USD" }); return; }
-  const scope: Prisma.RfqQuotationWhereInput = role === "SALES_STAFF"
-    ? { id, createdByUserId: request.auth!.userId }
-    : { id, createdBy: { departmentCode: "SALES" } };
-  const quotation = await prisma.rfqQuotation.findFirst({ where: scope, include: {
-    createdBy: { select: { fullName: true } }, costBreakdown: { select: { exchangeRateUsd: true } },
-  } });
-  if (!quotation) { response.status(404).json({ error: "RFQ not found" }); return; }
-  try {
-    const { generateCustomerQuotationSpreadsheet } = await import("../services/quotationSpreadsheetService");
-    const multiItemQuote = readMultiItemSnapshot(quotation.costingProfileSnapshotJson);
-    const content = await generateCustomerQuotationSpreadsheet({
-      rfqCode: quotation.rfqCode, createdAt: quotation.createdAt, customerName: quotation.customerName,
-      salesOwner: quotation.createdBy.fullName, productCategory: quotation.productCategory,
-      specType: quotation.specType, woodFaceType: quotation.woodFaceType, areaSqm: quotation.areaSqm,
-      proposedPriceVnd: quotation.proposedPriceVnd, currency: currency as "VND" | "USD",
-      exchangeRateUsd: quotation.costBreakdown?.exchangeRateUsd ?? 26_100,
-      projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson), vatRate: multiItemQuote?.vatRate ?? 0.08,
-      items: multiItemQuote?.items, approvalStatus: quotation.approvalStatus,
-    });
-    const filename = `${quotation.rfqCode.replace(/[^A-Za-z0-9_-]/g, "_")}-draft-quote.xlsx`;
-    response.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    response.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    response.setHeader("Content-Length", content.length);
-    response.send(content);
-  } catch {
-    response.status(500).json({ error: "Unable to generate customer quotation spreadsheet" });
-  }
+router.get("/:id/export-xlsx", (_request: AuthenticatedRequest, response) => {
+  response.status(410).json({ error: "Customer quotation export is available as PDF only." });
 });
 
 const decideQuotation = async (request: AuthenticatedRequest, response: Response) => {
@@ -1283,10 +1548,13 @@ const decideQuotation = async (request: AuthenticatedRequest, response: Response
   if (decision === "REJECT" && !rejectionReason) { response.status(400).json({ error: "A rejection reason is required" }); return; }
   try {
     const updated = await prisma.$transaction(async (tx) => {
-      const current = await tx.rfqQuotation.findUnique({ where: { id }, select: { approvalStatus: true, pricingApprovedAt: true, executiveApprovedAt: true, currentStageDepartment: true, completedAt: true, salesMultiplier: true } });
+      const current = await tx.rfqQuotation.findUnique({ where: { id }, select: { approvalStatus: true, pricingApprovedAt: true, executiveApprovedAt: true,
+        currentStageDepartment: true, completedAt: true, salesMultiplier: true, assignedManagerId: true, createdBy: { select: { managerId: true } } } });
       if (!current) throw Object.assign(new Error("RFQ not found"), { statusCode: 404 });
       if (current.completedAt) throw Object.assign(new Error("RFQ SLA is already complete"), { statusCode: 409 });
       const role = request.auth!.role;
+      await assertApprovalAssignee(tx, role, current.approvalStatus as ApprovalStatus, request.auth!.userId,
+        current.assignedManagerId, current.createdBy.managerId);
       if (current.approvalStatus === "PENDING_EXEC" && role === "EXECUTIVE") {
         const now = new Date();
         if (current.currentStageDepartment !== "EXECUTIVE") {
@@ -1711,7 +1979,7 @@ async function calculateMultiItemRows(rawItems: unknown, vatRateValue: unknown, 
   const [profiles, ratioSetting, rateSetting] = await Promise.all([
     prisma.productCostingProfile.findMany({ where: { status: "ACTIVE", isActive: true, sourceWorkbook: { in: [...TDSW_RUNTIME_WORKBOOKS] }, OR: [
       { profileCode: { in: [...new Set(inputs.map((item) => item.profileCode).filter(Boolean))] } },
-      ...[...new Set(inputs.filter((item) => item.dimensions).map((item) => item.productCategory))].map((productCategory) => ({ productCategory })),
+      ...[...new Set(inputs.map((item) => item.productCategory).filter(Boolean))].map((productCategory) => ({ productCategory })),
     ] } }),
     prisma.systemSetting.findUnique({ where: { settingKey: "COST_PRICE_RATIO" } }),
     prisma.systemSetting.findUnique({ where: { settingKey: "USD_VND_RATE" } }),
@@ -1730,21 +1998,31 @@ async function calculateMultiItemRows(rawItems: unknown, vatRateValue: unknown, 
       && (!candidate.structureType || candidate.structureType === structureType)
       && (!coreMaterial || profileCoreMaterialFromBomJson(candidate.bomJson) === coreMaterial)
       && hasUsableWorkbookCosting(candidate)), finishingOption) : [];
+    const requestedProfile = dimensions ? undefined : profileByCode.get(profileCode);
+    const sameProductProfiles = requestedProfile ? profiles.filter((candidate) => candidate.productCategory === requestedProfile.productCategory
+      && candidate.thicknessMm === requestedProfile.thicknessMm && candidate.widthMm === requestedProfile.widthMm && candidate.lengthMm === requestedProfile.lengthMm
+      && candidate.woodSpecies === requestedProfile.woodSpecies && candidate.structureType === requestedProfile.structureType
+      && (!coreMaterial || profileCoreMaterialFromBomJson(candidate.bomJson) === coreMaterial) && hasUsableWorkbookCosting(candidate)) : [];
+    const compatibleProfiles = requestedProfile ? workbookProfilesForFinishing(sameProductProfiles, finishingOption) : [];
+    const compatibleFromSameWorkbook = requestedProfile
+      ? compatibleProfiles.filter((candidate) => candidate.sourceWorkbook === requestedProfile.sourceWorkbook) : [];
     const selectedProfile = dimensions ? (candidates.find((candidate) => candidate.thicknessMm === dimensions.thicknessMm && candidate.widthMm === dimensions.widthMm && candidate.lengthMm === dimensions.lengthMm)
       ?? candidates.sort((a, b) => {
         const distance = (candidate: typeof a) => Math.abs((candidate.thicknessMm ?? 0) - dimensions.thicknessMm) / Math.max(1, dimensions.thicknessMm)
           + Math.abs((candidate.widthMm ?? 0) - dimensions.widthMm) / Math.max(1, dimensions.widthMm)
           + Math.abs((candidate.lengthMm ?? 0) - dimensions.lengthMm) / Math.max(1, dimensions.lengthMm);
         return distance(a) - distance(b);
-      })[0]) : profileByCode.get(profileCode);
+      })[0]) : requestedProfile && workbookProfilesForFinishing([requestedProfile], finishingOption).length
+        ? requestedProfile : compatibleFromSameWorkbook[0] ?? compatibleProfiles[0];
     const profile = selectedProfile && workbookProfilesForFinishing([selectedProfile], finishingOption).length
       ? selectedProfile : undefined;
-    if (selectedProfile && !profile) {
-      throw new TypeError(`items[${index}] has no source workbook baseline for finishing option ${finishingOption}; choose a configured matching finish sheet`);
+    if (requestedProfile && !profile) {
+      const finishLabel = finishingOption === "UNFINISHED" ? "ván mộc, không sơn" : "sơn hoàn thiện";
+      throw new TypeError(`Hạng mục ${index + 1}: chưa có cấu hình giá từ dữ liệu chuẩn cho phương án ${finishLabel} của sản phẩm đã chọn. Hãy chọn phương án hoàn thiện có sẵn hoặc nhờ Phòng Báo giá bổ sung cấu hình.`);
     }
-    if (!profile || !hasUsableWorkbookCosting(profile)) throw new TypeError(`items[${index}] profile is unavailable or unconfigured: ${profileCode || `${productCategory}/${woodSpecies}/${structureType}`}`);
+    if (!profile || !hasUsableWorkbookCosting(profile)) throw new TypeError(`Hạng mục ${index + 1}: cấu hình sản phẩm hoặc dữ liệu giá chuẩn hiện không còn khả dụng. Hãy chọn lại sản phẩm đã có giá hoặc nhờ Phòng Báo giá kiểm tra cấu hình.`);
     if (coreMaterial && profileCoreMaterialFromBomJson(profile.bomJson) !== coreMaterial) {
-      throw new TypeError(`items[${index}] selected core does not match the chosen workbook profile; select the matching core profile before calculating`);
+      throw new TypeError(`Hạng mục ${index + 1}: loại cốt/đế không khớp với cấu hình sản phẩm. Hãy chọn đúng phương án cốt/đế của sản phẩm.`);
     }
     const customSpecPending = Boolean(dimensions && !candidates.some((candidate) => candidate.thicknessMm === dimensions.thicknessMm
       && candidate.widthMm === dimensions.widthMm && candidate.lengthMm === dimensions.lengthMm));
@@ -1757,7 +2035,7 @@ async function calculateMultiItemRows(rawItems: unknown, vatRateValue: unknown, 
       baselineCostPriceRatio: profile.baselineCostPriceRatio, salesMultiplier: 1, useMasterOverrides,
       masterExchangeRate: exchangeRate, masterCostPriceRatio: masterRatio });
     if (!quote.isCalculated || !baseQuote.isCalculated || quote.costBasisVnd === null || baseQuote.costBasisVnd === null) {
-      throw new TypeError(`items[${index}] has no complete costing baseline: ${profileCode}`);
+      throw new TypeError(`Hạng mục ${index + 1}: chưa có đủ dữ liệu giá chuẩn để tính phương án này. Hãy chọn phương án đã có giá hoặc nhờ Phòng Báo giá bổ sung cấu hình.`);
     }
     const bom = workbookProfileBomItems(profile, quote.costBasisVnd);
     // The selected workbook sheet is the source of truth for finish-specific cost.
@@ -1805,6 +2083,9 @@ async function calculateMultiItemRows(rawItems: unknown, vatRateValue: unknown, 
     const dimensionsBom = dimensions ? createProductDimensionBomItem(dimensions, quantity) : null;
     return {
       id, profileCode: profile.profileCode, profileVersion: profile.profileVersion,
+      productCategory: profile.productCategory, woodSpecies: profile.woodSpecies ?? woodSpecies,
+      structureType: profile.structureType ?? structureType, coreMaterial: profileCoreMaterialFromBomJson(profile.bomJson),
+      ...(dimensions ? { customDimensions: dimensions } : {}), subFramePackage,
       sourceWorkbook: profile.sourceWorkbook, sourceWorksheet: profile.sourceWorksheet,
       productCode: typeof source.productCode === "string" ? source.productCode : (() => { try { return (JSON.parse(profile.bomJson) as { catalogProductCode?: string }).catalogProductCode ?? profile.profileCode; } catch { return profile.profileCode; } })(),
       productFamily: profile.productCategory, productSpec: `${dimensions?.thicknessMm ?? profile.thicknessMm ?? "-"}×${dimensions?.widthMm ?? profile.widthMm ?? "-"}×${dimensions?.lengthMm ?? profile.lengthMm ?? "-"} mm · ${profile.productName}`,
@@ -2096,6 +2377,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
     ? "PENDING_PRICING"
     : resolveRfqApprovalStatus(baseCostPriceRatio, multiplier, totalValue, approvalPolicy);
   const initialStage = resolveInitialRfqStage(approvalStatus as RfqApprovalStatus, customSpecPending);
+  const assignedManagerId = await resolveApprovalAssigneeId(approvalStatus, request.auth!.userId);
   const workbookBom = workbookProfileBomItems(profile, unitCost);
   const profileVersionKey = `PROFILE:${profile.profileCode}`;
   const masterVersionSnapshot: RfqVersionSnapshots = {
@@ -2141,7 +2423,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
       costingProfileId: profile.id, costingProfileCode: profile.profileCode,
       costingProfileSnapshotJson: stringifyWithBigInt(versionSnapshot),
       subFramePackage: isCustomSpec && body.subFramePackage !== "NONE" && typeof body.subFramePackage === "string" ? body.subFramePackage : null,
-      salesMultiplier: multiplier, calculatedFactoryCost: unitCost,
+      salesMultiplier: multiplier, calculatedFactoryCost: unitCost, assignedManagerId,
       proposedPriceVnd: price, approvalStatus, slaStatus, createdByUserId: request.auth!.userId,
       createdAt: now, slaDeadline: deadline, estimateSlaDeadline: estimateDeadline, currentStageDepartment: initialStage, stageStartedAt: now,
       stageDeadline: stageDeadlineFrom(now), isPriority: false,
@@ -2185,6 +2467,76 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
     }
     const body = request.body;
     if (!isRecord(body)) throw new TypeError("Request body is required");
+    if (body.manualReviewRequest === true) {
+      if (typeof body.customerName !== "string" || !body.customerName.trim()) throw new TypeError("customerName is required");
+      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 20) throw new TypeError("A manual request must include between 1 and 20 items");
+      const items = body.items.map((value: unknown, index: number) => {
+        if (!isRecord(value) || typeof value.productFamily !== "string" || typeof value.productSpec !== "string"
+          || typeof value.quantity !== "number" || !Number.isFinite(value.quantity) || value.quantity <= 0
+          || typeof value.quantityUnit !== "string" || !["m²", "m³", "Thanh", "Gói", "Cái", "Bộ", "LOT"].includes(value.quantityUnit)
+          || !isFinishingOption(value.finishingOption)) throw new TypeError(`Item ${index + 1} is missing a valid product, specification, finishing option, or quantity`);
+        const dimensions = ["thicknessMm", "widthMm", "lengthMm"] as const;
+        for (const key of dimensions) if (value[key] !== undefined && (typeof value[key] !== "number" || !Number.isFinite(value[key]) || value[key] <= 0)) throw new TypeError(`Item ${index + 1} has an invalid ${key}`);
+        return {
+          id: typeof value.id === "string" ? value.id.slice(0, 80) : `manual-${index + 1}`,
+          productFamily: value.productFamily.slice(0, 100), productSpec: value.productSpec.slice(0, 300),
+          productCode: typeof value.productCode === "string" ? value.productCode.slice(0, 100) : undefined,
+          description: typeof value.description === "string" ? value.description.slice(0, 500) : undefined,
+          woodFaceType: typeof value.woodFaceType === "string" ? value.woodFaceType.slice(0, 100) : undefined,
+          coreMaterial: typeof value.coreMaterial === "string" ? value.coreMaterial.slice(0, 100) : undefined,
+          structureType: typeof value.structureType === "string" ? value.structureType.slice(0, 100) : undefined,
+          finishType: typeof value.finishType === "string" ? value.finishType.slice(0, 100) : undefined,
+          profileCode: typeof value.profileCode === "string" ? value.profileCode.slice(0, 100) : undefined,
+          finishingOption: value.finishingOption, quantity: value.quantity, quantityUnit: value.quantityUnit,
+          subFramePackage: typeof value.subFramePackage === "string" ? value.subFramePackage.slice(0, 50) : undefined,
+          thicknessMm: typeof value.thicknessMm === "number" ? value.thicknessMm : undefined,
+          widthMm: typeof value.widthMm === "number" ? value.widthMm : undefined,
+          lengthMm: typeof value.lengthMm === "number" ? value.lengthMm : undefined,
+          notes: typeof value.notes === "string" ? value.notes.slice(0, 500) : undefined,
+        };
+      });
+      const salesMultiplier = body.salesMultiplier === undefined ? 1 : body.salesMultiplier;
+      if (typeof salesMultiplier !== "number" || !Number.isFinite(salesMultiplier) || salesMultiplier <= 0) throw new TypeError("salesMultiplier must be positive");
+      const now = new Date();
+      const customerName = body.customerName.trim().slice(0, 200);
+      const projectName = typeof body.projectName === "string" ? body.projectName.trim().slice(0, 200) : null;
+      const customerType = body.customerType === "INDIVIDUAL" ? "INDIVIDUAL" : "COMPANY";
+      const technicalManager = await prisma.user.findFirst({ where: { role: "TECH_MANAGER", isActive: true }, orderBy: { id: "asc" }, select: { id: true } });
+      const rfqCode = `TDSW-${now.getUTCFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+      const quantitySqm = items.filter((item) => item.quantityUnit === "m²").reduce((sum, item) => sum + item.quantity, 0);
+      const snapshot = { metadata: { projectName, customerType, manualReviewRequired: true, calculated: false,
+        pricingNote: "No automatic price was calculated because required master data is incomplete." },
+        quotation: { items, requestedSalesMultiplier: salesMultiplier } };
+      const created = await prisma.$transaction(async (tx) => {
+        const quotation = await tx.rfqQuotation.create({ data: {
+          rfqCode, customerName, productCategory: items.length === 1 ? items[0].productFamily : "MULTI_ITEM",
+          specType: items.length === 1 ? items[0].productSpec : "MIXED",
+          woodFaceType: items.length === 1 ? items[0].woodFaceType ?? "UNSPECIFIED" : "MULTI",
+          subFramePackage: items.length === 1 ? items[0].subFramePackage ?? null : null,
+          areaSqm: quantitySqm, quantity: items.length === 1 ? items[0].quantity : quantitySqm,
+          quantityUnit: items.length === 1 ? items[0].quantityUnit : quantitySqm > 0 ? "m²" : "LOT",
+          costingProfileCode: null, costingProfileSnapshotJson: stringifyWithBigInt(snapshot), salesMultiplier,
+          calculatedFactoryCost: 0, proposedPriceVnd: 0, approvalStatus: "UNCONFIGURED", slaStatus: calculateSlaStatus(calculateSlaDeadline(now), now),
+          createdByUserId: request.auth!.userId, assignedManagerId: technicalManager?.id ?? null, createdAt: now,
+          slaDeadline: calculateSlaDeadline(now), estimateSlaDeadline: estimateSlaDeadlineFrom(now), currentStageDepartment: "TECHNICAL",
+          stageStartedAt: now, stageDeadline: stageDeadlineFrom(now),
+        } });
+        const note = `MANUAL_REVIEW_REQUIRED: missing costing data; no price calculated; items=${items.length}`;
+        await tx.rfqStatusLog.create({ data: { rfqId: quotation.id, fromDepartment: "SALES", toDepartment: "TECHNICAL", entryTime: now,
+          actionType: "STAGE_START", actionNote: note, actionByUserId: request.auth!.userId } });
+        const versionSnapshot = stringifyWithBigInt({ ...snapshot, quotation });
+        await tx.rfqVersionHistory.create({ data: { quotationId: quotation.id, version: quotation.quoteVersion,
+          changedByUserId: request.auth!.userId, changeNote: "Yêu cầu xử lý thủ công; chưa tính giá do thiếu dữ liệu cấu hình.", snapshotJson: versionSnapshot } });
+        return quotation;
+      });
+      logger.info({ event: "RFQ_MANUAL_REVIEW_REQUEST_CREATED", rfqId: created.id, rfqCode: created.rfqCode,
+        itemCount: items.length, currentStageDepartment: "TECHNICAL", assignedManagerId: technicalManager?.id ?? null,
+        actorUserId: request.auth!.userId });
+      response.status(201).json(salesDataMask({ ...created, status: "UNCONFIGURED", items,
+        isCalculated: false, proposedPriceVnd: undefined, proposedTotalVnd: undefined,
+        message: "Đã gửi yêu cầu xử lý thủ công. Hệ thống chưa tính giá vì còn thiếu dữ liệu cấu hình." }, request.auth!.role));
+      return;
+    }
     const approvalPolicy = await loadApprovalPolicy(prisma);
     if (Array.isArray(body.items)) {
       const firstItemInput = isRecord(body.items[0]) ? body.items[0] : {};
@@ -2203,6 +2555,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
       const estimateDeadline = estimateSlaDeadlineFrom(now);
       const approvalStatus = (customSpecPending ? "PENDING_PRICING" : totals.approvalStatus) as ApprovalStatus;
       const initialStage = resolveInitialRfqStage(approvalStatus as RfqApprovalStatus, customSpecPending);
+      const assignedManagerId = await resolveApprovalAssigneeId(approvalStatus, request.auth!.userId);
       const subtotalVnd = totals.subtotalVnd;
       const first = items[0];
       const weightedBasePrice = items.reduce((sum, item) => sum + item.baseUnitPrice * item.quantity, 0);
@@ -2247,7 +2600,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
           costingProfileSnapshotJson: stringifyWithBigInt(versionSnapshot), salesMultiplier: requestedMultiplier,
           calculatedFactoryCost: weightedCost, proposedPriceVnd: subtotalVnd, approvalStatus,
           slaStatus: calculateSlaStatus(deadline, now), createdByUserId: request.auth!.userId,
-          createdAt: now, slaDeadline: deadline, estimateSlaDeadline: estimateDeadline, currentStageDepartment: initialStage, stageStartedAt: now, stageDeadline: stageDeadlineFrom(now),
+          createdAt: now, slaDeadline: deadline, estimateSlaDeadline: estimateDeadline, currentStageDepartment: initialStage, assignedManagerId, stageStartedAt: now, stageDeadline: stageDeadlineFrom(now),
           bomItems: { create: bomRows },
           costBreakdown: { create: { totalDirectMaterialCostVnd: weightedMaterialCost, directLaborCostVnd: weightedLaborCost, factoryOverheadCostVnd: weightedOverheadCost,
             totalFactoryCostVnd: weightedCost, costPriceRatio: weightedBaselineRatio, proposedPriceVnd: subtotalVnd,
@@ -2350,6 +2703,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
       const baseTargetPriceVnd = costing.baseTargetPriceVnd;
     const approvalStatus: ApprovalStatus = resolveRfqApprovalStatus(costPriceRatio, multiplier, totalOrderValue, approvalPolicy);
     const initialStage = resolveInitialRfqStage(approvalStatus as RfqApprovalStatus, false);
+    const assignedManagerId = await resolveApprovalAssigneeId(approvalStatus, request.auth!.userId);
     const costBreakdown = buildCostBreakdown({ bomComponents, directCostPerSqm: breakdown.directCostPerSqm,
       factoryCostPerSqm: breakdown.factoryCostPerSqm, proposedPriceVnd, costPriceRatio,
       exchangeRateUsd: exchangeRate?.numberValue ?? 26_100, salesMultiplier: multiplier, laborRate: specInput.laborRate });
@@ -2377,6 +2731,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         approvalStatus,
         slaStatus,
         createdByUserId: request.auth!.userId,
+        assignedManagerId,
         createdAt,
         slaDeadline: deadline,
         estimateSlaDeadline: estimateDeadline,
@@ -2479,6 +2834,192 @@ router.post("/:id/unlock", idempotencyKey(), async (request: AuthenticatedReques
   }
 });
 
+router.post("/:id/reprice-latest", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
+  const role = request.auth!.role;
+  if (!["PRICING_MANAGER", "SYSTEM_ADMIN"].includes(role)) { response.status(403).json({ error: "Chỉ Trưởng phòng Báo giá hoặc Admin được tính lại RFQ theo bảng giá mới" }); return; }
+  const id = parseId(request.params.id);
+  const reason = typeof request.body?.reason === "string" ? request.body.reason.trim().slice(0, 500) : "";
+  if (id === null || reason.length < 5) { response.status(400).json({ error: "Cần mã RFQ hợp lệ và lý do tính lại giá (ít nhất 5 ký tự)" }); return; }
+  try {
+    const current = await prisma.rfqQuotation.findUnique({ where: { id }, include: { createdBy: { select: { managerId: true } }, bomItems: true, costBreakdown: true } });
+    if (!current) { response.status(404).json({ error: "Không tìm thấy RFQ" }); return; }
+    if (current.isLocked) { response.status(409).json({ error: "RFQ đang bị khóa. Hãy mở khóa trước khi tính lại giá." }); return; }
+    const approvalPolicy = await loadApprovalPolicy(prisma);
+    const rootSnapshot = readRfqSnapshot(current.costingProfileSnapshotJson);
+    const metadata = isRecord(rootSnapshot.metadata) ? rootSnapshot.metadata : {};
+    const multiSnapshot = readMultiItemSnapshot(current.costingProfileSnapshotJson);
+    let items: RfqItem[] = [];
+    let subtotalVnd: number;
+    let vatRate: 0.08 | 0.1 = 0.08;
+    let vatVnd = 0;
+    let grandTotalVnd: number;
+    let baseTargetPriceVnd: number;
+    let directMaterialCostVnd: number;
+    let factoryCostVnd: number;
+    let laborCostVnd: number;
+    let overheadCostVnd: number;
+    let costPriceRatio: number;
+    let proposedPriceVnd: number;
+    let approvalStatus: ApprovalStatus;
+    let bomRows: Array<Prisma.RfqBomItemUncheckedCreateInput>;
+    let costBreakdownData: Prisma.RfqCostBreakdownUncheckedCreateInput;
+    let newMetadata: Record<string, unknown> = { ...metadata, lastRepricedAt: new Date().toISOString(), lastRepricedByUserId: request.auth!.userId.toString(), lastRepriceReason: reason };
+
+    if (multiSnapshot) {
+      if (multiSnapshot.items.some((item) => item.customSpecPending)) {
+        response.status(422).json({ error: "RFQ có quy cách đang chờ thẩm định thủ công; không thể tự đồng bộ giá theo Master." }); return;
+      }
+      const inputRows = multiSnapshot.items.map((item) => ({
+        id: item.id, profileCode: item.profileCode, quantity: item.quantity, multiplier: item.multiplier ?? current.salesMultiplier,
+        finishingOption: item.finishingOption, subFramePackage: item.subFramePackage ?? "NONE", productCategory: item.productFamily,
+        accessories: (item.accessoryItems ?? []).map((accessory) => ({ skuCode: accessory.skuCode, quantity: accessory.quantity })),
+        ...(typeof item.thicknessMm === "number" && typeof item.widthMm === "number" && typeof item.lengthMm === "number"
+          ? { customDimensions: { thicknessMm: item.thicknessMm, widthMm: item.widthMm, lengthMm: item.lengthMm } } : {}),
+      }));
+      const recalculated = await calculateMultiItemRows(inputRows, multiSnapshot.vatRate, true, approvalPolicy);
+      if (recalculated.customSpecPending) { response.status(422).json({ error: "RFQ có quy cách ngoài chuẩn; cần Kỹ thuật thẩm định trước khi tính lại giá." }); return; }
+      items = recalculated.items;
+      vatRate = multiSnapshot.vatRate;
+      subtotalVnd = recalculated.totals.subtotalVnd;
+      vatVnd = recalculated.totals.vatVnd;
+      grandTotalVnd = recalculated.totals.grandTotalVnd;
+      approvalStatus = recalculated.totals.approvalStatus as ApprovalStatus;
+      const weightedBase = items.reduce((sum, item) => sum + item.baseUnitPrice * item.quantity, 0);
+      const weightedFactory = items.reduce((sum, item) => sum + (item.factoryCostVnd ?? 0) * item.quantity, 0);
+      const weightedMaterial = items.reduce((sum, item) => sum + (item.directMaterialCostVnd ?? 0) * item.quantity, 0);
+      const weightedExactBase = items.reduce((sum, item) => sum + ((item.baselineCostPriceRatio > 0 ? (item.directMaterialCostVnd ?? 0) / item.baselineCostPriceRatio : 0) * item.quantity), 0);
+      baseTargetPriceVnd = weightedBase;
+      directMaterialCostVnd = weightedMaterial;
+      factoryCostVnd = weightedFactory;
+      costPriceRatio = weightedExactBase > 0 ? weightedMaterial / weightedExactBase : items[0].baselineCostPriceRatio;
+      laborCostVnd = items.reduce((sum, item) => sum + ((item.directMaterialCostVnd ?? 0) / item.baselineCostPriceRatio) * item.quantity * ((item.laborRatePercent ?? 7.5) / 100), 0);
+      overheadCostVnd = items.reduce((sum, item) => sum + ((item.directMaterialCostVnd ?? 0) / item.baselineCostPriceRatio) * item.quantity * ((item.overheadRatePercent ?? 3.5) / 100), 0);
+      proposedPriceVnd = subtotalVnd;
+      const multiItemQuote = { schemaVersion: 1 as const, vatRate, subtotalVnd, vatVnd, grandTotalVnd, items };
+      newMetadata = { ...newMetadata, multiItemQuote, baseTargetPriceVnd, priceBankSync: "LATEST_MASTER" };
+      const bomCreateRows: Prisma.RfqBomItemUncheckedCreateInput[] = [
+        ...items.flatMap((item) => (item.bomItems ?? []).map((bom) => ({
+          rfqQuotationId: id, componentCode: typeof bom.componentCode === "string" ? bom.componentCode : null,
+          componentName: `${item.id} · ${String(bom.componentName ?? item.productSpec)}`, costCategory: String(bom.costCategory ?? "OTHER"),
+          thicknessMm: typeof bom.thicknessMm === "number" ? bom.thicknessMm : null, widthMm: typeof bom.widthMm === "number" ? bom.widthMm : null,
+          lengthMm: typeof bom.lengthMm === "number" ? bom.lengthMm : null, quantityPerSqm: typeof bom.quantityPerSqm === "number" ? bom.quantityPerSqm : 1,
+          yieldFactor: typeof bom.yieldFactor === "number" ? bom.yieldFactor : 1, netVolumeM3: typeof bom.netVolumeM3 === "number" ? bom.netVolumeM3 : null,
+          grossVolumeM3: typeof bom.grossVolumeM3 === "number" ? bom.grossVolumeM3 : null, unitCostVnd: typeof bom.unitCostVnd === "number" ? bom.unitCostVnd : 0,
+          totalCostVnd: typeof bom.totalCostVnd === "number" ? bom.totalCostVnd : 0,
+        }))),
+        ...items.flatMap((item) => item.accessoryItems ?? []).map((accessory) => ({ rfqQuotationId: id, componentCode: accessory.skuCode,
+          componentName: accessory.itemName, costCategory: "HARDWARE_VTP", quantityPerSqm: accessory.quantity, yieldFactor: 1,
+          unitCostVnd: accessory.unitPriceVnd, totalCostVnd: accessory.totalCostVnd })),
+      ];
+      bomRows = bomCreateRows;
+      costBreakdownData = { rfqQuotationId: id, totalDirectMaterialCostVnd: directMaterialCostVnd,
+        directLaborCostVnd: laborCostVnd, factoryOverheadCostVnd: overheadCostVnd, totalFactoryCostVnd: factoryCostVnd,
+        costPriceRatio, proposedPriceVnd, grossMarginPercent: subtotalVnd > 0 ? (subtotalVnd - factoryCostVnd) / subtotalVnd * 100 : 0 };
+    } else {
+      if (!current.costingProfileCode || current.productCategory === "MULTI_ITEM") {
+        response.status(422).json({ error: "RFQ này không có cấu hình workbook đang hỗ trợ tính lại tự động; vui lòng xử lý theo quy trình thủ công." }); return;
+      }
+      const profile = await prisma.productCostingProfile.findFirst({ where: { profileCode: current.costingProfileCode, sourceWorkbook: { in: [...TDSW_RUNTIME_WORKBOOKS] }, status: "ACTIVE", isActive: true } });
+      if (!profile) { response.status(422).json({ error: "Không tìm thấy Product Costing Profile đang hoạt động cho RFQ này." }); return; }
+      const [rateSetting, ratioSetting] = await Promise.all([
+        prisma.systemSetting.findUnique({ where: { settingKey: "USD_VND_RATE" } }),
+        prisma.systemSetting.findUnique({ where: { settingKey: "COST_PRICE_RATIO" } }),
+      ]);
+      const masterRate = rateSetting?.numberValue ?? 26_100;
+      const masterRatio = ratioSetting?.numberValue ?? DEFAULT_COST_PRICE_RATIO;
+      const useWorkbook = (multiplier: number) => calculateWorkbookProfileQuote({ baselineUnitPriceUsd: profile.baselineUnitPriceUsd,
+        baselineUnitPriceVnd: profile.baselineUnitPriceVnd, baselineCostVnd: profile.baselineCostVnd, baselineCostUsd: profile.baselineCostUsd,
+        sourceExchangeRate: profile.sourceExchangeRate, baselineCostPriceRatio: profile.baselineCostPriceRatio,
+        salesMultiplier: multiplier, useMasterOverrides: true, masterExchangeRate: masterRate, masterCostPriceRatio: masterRatio });
+      const multiplier = current.salesMultiplier;
+      const quote = useWorkbook(multiplier);
+      const baseQuote = useWorkbook(1);
+      if (!quote.isCalculated || quote.costBasisVnd === null || quote.costBasisVnd <= 0) {
+        response.status(422).json({ error: "Profile hiện tại không có đủ dữ liệu hoạt động để tính lại; RFQ được giữ nguyên." }); return;
+      }
+      const workbookBom = workbookProfileBomItems(profile, quote.costBasisVnd);
+      const quantity = current.quantity ?? current.areaSqm;
+      subtotalVnd = roundVND(quote.unitPriceVnd * quantity);
+      proposedPriceVnd = quote.unitPriceVnd;
+      baseTargetPriceVnd = baseQuote.isCalculated ? baseQuote.unitPriceVnd : quote.unitPriceVnd;
+      directMaterialCostVnd = quote.costBasisVnd;
+      factoryCostVnd = quote.costBasisVnd;
+      laborCostVnd = 0;
+      overheadCostVnd = 0;
+      costPriceRatio = quote.approvalCostPriceRatio;
+      vatRate = 0.08;
+      vatVnd = roundVND(subtotalVnd * vatRate);
+      grandTotalVnd = subtotalVnd + vatVnd;
+      approvalStatus = resolveRfqApprovalStatus(costPriceRatio, multiplier, grandTotalVnd, approvalPolicy) as ApprovalStatus;
+      bomRows = workbookBom.items.map((item) => ({ rfqQuotationId: id, componentCode: null,
+        componentName: item.componentName, costCategory: item.costCategory, thicknessMm: item.thicknessMm ?? null,
+        widthMm: null, lengthMm: null, quantityPerSqm: item.quantityPerSqm ?? 1, yieldFactor: item.yieldFactor ?? 1,
+        netVolumeM3: item.netVolumeM3 ?? null, grossVolumeM3: item.grossVolumeM3 ?? null, chemicalTreatment: item.chemicalTreatment ?? null,
+        glueType: item.glueType ?? null, glueNormKgM2: null, paintType: item.paintType ?? null,
+        paintAreaM2: item.paintAreaM2 ?? null, unitCostVnd: item.unitCostVnd ?? 0, totalCostVnd: item.totalCostVnd ?? 0 }));
+      const grossMarginPercent = proposedPriceVnd > 0 ? (1 - directMaterialCostVnd / proposedPriceVnd) * 100 : 0;
+      costBreakdownData = { rfqQuotationId: id, woodCostVnd: workbookBom.costByCategory.WOOD_FACE, plywoodCostVnd: workbookBom.costByCategory.PLYWOOD,
+        thermoCostVnd: workbookBom.costByCategory.THERMO_CORE, h3TreatmentCostVnd: 0, glueCostVnd: workbookBom.costByCategory.GLUE,
+        paintCostVnd: workbookBom.costByCategory.PAINT, packagingCostVnd: workbookBom.costByCategory.PACKAGING + workbookBom.costByCategory.HARDWARE_VTP + workbookBom.costByCategory.OTHER,
+        totalDirectMaterialCostVnd: directMaterialCostVnd, directLaborCostVnd: 0, factoryOverheadCostVnd: 0,
+        totalFactoryCostVnd: factoryCostVnd, costPriceRatio, proposedPriceVnd, grossMarginPercent, operatingCostVnd: 0,
+        indirectSalaryCostVnd: 0, financialCostVnd: 0, depreciationCostVnd: 0, contingencyCostVnd: 0,
+        ebitCostVnd: profile.baselineEbitPercent === null ? 0 : proposedPriceVnd * profile.baselineEbitPercent / 100, exchangeRateUsd: masterRate };
+      newMetadata = { ...newMetadata, baseTargetPriceVnd, activeProfileVersion: profile.profileVersion, priceBankSync: "LATEST_MASTER" };
+    }
+
+    const now = new Date();
+    const nextVersion = incrementQuoteVersion(current.quoteVersion);
+    let assignedManagerId: bigint | null = null;
+    let destination: string | null = null;
+    if (approvalStatus === "PENDING_SALES_MGR") {
+      destination = "SALES";
+      assignedManagerId = await resolveApprovalAssigneeId(approvalStatus, current.createdByUserId);
+    } else if (approvalStatus === "PENDING_EXEC") {
+      destination = "EXECUTIVE";
+      assignedManagerId = await resolveApprovalAssigneeId(approvalStatus, current.createdByUserId);
+    }
+    const updated = await prisma.$transaction(async (tx) => {
+      const latest = await tx.rfqQuotation.findUnique({ where: { id }, select: { quoteVersion: true, approvalStatus: true, currentStageDepartment: true } });
+      if (!latest || latest.quoteVersion !== current.quoteVersion) throw Object.assign(new Error("RFQ đã được cập nhật trong lúc tính lại; tải lại hồ sơ và thử lại."), { statusCode: 409 });
+      await ensureImmutableVersionSnapshot(tx, { quotationId: id, version: current.quoteVersion, changedByUserId: request.auth!.userId,
+        changeNote: "Bản chụp trước khi đồng bộ với Price Bank mới", snapshotJson: stringifyWithBigInt({ quotation: current, bomItems: current.bomItems, costBreakdown: current.costBreakdown }) });
+      await tx.rfqBomItem.deleteMany({ where: { rfqQuotationId: id } });
+      for (const bom of bomRows) await tx.rfqBomItem.create({ data: bom });
+      const updatedCost = await tx.rfqCostBreakdown.upsert({ where: { rfqQuotationId: id }, update: costBreakdownData, create: costBreakdownData });
+      const currentQuoteSnapshot = isRecord(rootSnapshot.quotation) ? rootSnapshot.quotation : {};
+      const multiItemQuote = multiSnapshot ? { schemaVersion: 1, vatRate, subtotalVnd, vatVnd, grandTotalVnd, items } : undefined;
+      await tx.rfqQuotation.update({ where: { id }, data: {
+        calculatedFactoryCost: factoryCostVnd, proposedPriceVnd, salesMultiplier: current.salesMultiplier, quoteVersion: nextVersion,
+        approvalStatus, rejectionReason: null, pricingApprovedByUserId: null, pricingApprovedAt: null, executiveApprovedByUserId: null, executiveApprovedAt: null,
+        assignedManagerId, currentStageDepartment: latest.currentStageDepartment, completedAt: null, totalDurationMinutes: null,
+        estimateSlaDeadline: estimateSlaDeadlineFrom(now), costingProfileSnapshotJson: stringifyWithBigInt({ ...rootSnapshot, metadata: newMetadata,
+          quotation: { ...currentQuoteSnapshot, proposedPriceVnd, calculatedFactoryCost: factoryCostVnd, quoteVersion: nextVersion,
+            ...(multiItemQuote ? { items, subtotalVnd, vatRate, vatVnd, grandTotalVnd, multiItemQuote } : {}) } }),
+      } });
+      if (destination) await handoffStage(tx, id, destination, now, request.auth!.userId, `Đồng bộ Price Bank mới ${current.quoteVersion} → ${nextVersion}; chờ ${destination === "SALES" ? "Giám đốc Sales" : "Executive"} duyệt.`);
+      else await finishRfqSla(tx, id, now, request.auth!.userId, `Đồng bộ Price Bank mới ${current.quoteVersion} → ${nextVersion}; đạt chính sách tự động.`);
+      await tx.rfqStatusLog.create({ data: { rfqId: id, fromDepartment: "PRICING", toDepartment: destination ?? "SALES", entryTime: now,
+        exitTime: now, durationMinutes: 0, actionType: "PRICING_REPRICE", actionNote: `version=${nextVersion}; reason=${reason}; newBasePrice=${roundVND(baseTargetPriceVnd)}; newPrice=${roundVND(proposedPriceVnd)}; status=${approvalStatus}`, actionByUserId: request.auth!.userId } });
+      const finalQuotation = await tx.rfqQuotation.findUniqueOrThrow({ where: { id } });
+      const finalBom = await tx.rfqBomItem.findMany({ where: { rfqQuotationId: id }, orderBy: { id: "asc" } });
+      const versionSnapshot = stringifyWithBigInt({ ...rootSnapshot, metadata: newMetadata, quotation: finalQuotation, bomItems: finalBom, costBreakdown: updatedCost });
+      await tx.rfqQuotation.update({ where: { id }, data: { costingProfileSnapshotJson: versionSnapshot } });
+      await tx.rfqVersionHistory.create({ data: { quotationId: id, version: nextVersion, changedByUserId: request.auth!.userId,
+        changeNote: `Đồng bộ theo Price Bank hiện hành: ${reason}`, snapshotJson: versionSnapshot } });
+      return { ...finalQuotation, quoteVersion: nextVersion };
+    });
+    logger.info({ event: "RFQ_REPRICED_FROM_LATEST_MASTER", rfqId: id, rfqCode: current.rfqCode, oldVersion: current.quoteVersion,
+      newVersion: nextVersion, previousPriceVnd: current.proposedPriceVnd, proposedPriceVnd, baseTargetPriceVnd, approvalStatus,
+      actorUserId: request.auth!.userId });
+    response.json(salesDataMask({ success: true, quotation: updated, previousPriceVnd: current.proposedPriceVnd,
+      proposedPriceVnd, baseTargetPriceVnd, subtotalVnd, vatVnd, grandTotalVnd, approvalStatus }, role));
+  } catch (error) {
+    const statusCode = typeof error === "object" && error && "statusCode" in error ? Number(error.statusCode) : 422;
+    response.status(statusCode).json({ error: error instanceof Error ? error.message : "Không thể tính lại RFQ theo bảng giá hiện hành" });
+  }
+});
+
 router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedRequest, response) => {
   const role = request.auth!.role;
   if (!["SALES_STAFF", "SALES_MANAGER"].includes(role)) { response.status(403).json({ error: "Sales role required" }); return; }
@@ -2487,12 +3028,124 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
   const reason = typeof body?.revisionReason === "string" ? body.revisionReason.trim().slice(0, 500) : "";
   if (id === null || !isRecord(body) || !reason) { response.status(400).json({ error: "RFQ id and revision reason are required" }); return; }
   try {
-    const current = await prisma.rfqQuotation.findUnique({ where: { id }, include: { createdBy: { select: { departmentCode: true } }, bomItems: true, costBreakdown: true } });
+    const salesManagerScope = role === "SALES_MANAGER" ? await salesManagerRfqScope(request.auth!.userId) : null;
+    const current = role === "SALES_MANAGER"
+      ? await prisma.rfqQuotation.findFirst({ where: { id, ...(salesManagerScope ?? {}) }, include: { createdBy: { select: { departmentCode: true, managerId: true } }, bomItems: true, costBreakdown: true } })
+      : await prisma.rfqQuotation.findUnique({ where: { id }, include: { createdBy: { select: { departmentCode: true, managerId: true } }, bomItems: true, costBreakdown: true } });
     if (!current || (role === "SALES_STAFF" && current.createdByUserId !== request.auth!.userId) || (role === "SALES_MANAGER" && current.createdBy.departmentCode !== "SALES")) {
       response.status(404).json({ error: "RFQ not found" }); return;
     }
     if (current.isLocked) { response.status(409).json({ error: "RFQ is locked by Pricing Manager and cannot be revised" }); return; }
     const approvalPolicy = await loadApprovalPolicy(prisma);
+    const previousMultiItemSnapshot = readMultiItemSnapshot(current.costingProfileSnapshotJson);
+    if (previousMultiItemSnapshot && Array.isArray(body.items)) {
+      const requestedMultiplier = body.salesMultiplier ?? current.salesMultiplier;
+      if (typeof requestedMultiplier !== "number" || !Number.isFinite(requestedMultiplier) || requestedMultiplier <= 0) {
+        throw new TypeError("Hệ số kinh doanh phải là số lớn hơn 0.");
+      }
+      const incomingItems = body.items.map((item: unknown) => isRecord(item)
+        ? { ...item, multiplier: requestedMultiplier, salesMultiplier: requestedMultiplier } : item);
+      const { items, totals, customSpecPending } = await calculateMultiItemRows(incomingItems, body.vatRate ?? previousMultiItemSnapshot.vatRate,
+        body.useMasterOverrides === true, approvalPolicy);
+      const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
+      if (!customerName) throw new TypeError("Cần nhập tên khách hàng.");
+      const projectName = typeof body.projectName === "string" ? body.projectName.trim().slice(0, 200) : null;
+      const customerType = body.customerType === "INDIVIDUAL" ? "INDIVIDUAL" : "COMPANY";
+      const now = new Date();
+      const nextVersion = incrementQuoteVersion(current.quoteVersion);
+      const approvalStatus = (customSpecPending ? "PENDING_PRICING" : totals.approvalStatus) as ApprovalStatus;
+      const assignedManagerId = await resolveApprovalAssigneeId(approvalStatus, current.createdByUserId);
+      const weightedBasePrice = items.reduce((sum, item) => sum + item.baseUnitPrice * item.quantity, 0);
+      const weightedFactoryCost = items.reduce((sum, item) => sum + (item.factoryCostVnd ?? 0) * item.quantity, 0);
+      const weightedMaterialCost = items.reduce((sum, item) => sum + (item.directMaterialCostVnd ?? 0) * item.quantity, 0);
+      const weightedExactBasePrice = items.reduce((sum, item) => {
+        const material = (item.directMaterialCostVnd ?? 0) * item.quantity;
+        return sum + (item.baselineCostPriceRatio > 0 ? material / item.baselineCostPriceRatio : 0);
+      }, 0);
+      const weightedBaselineRatio = weightedExactBasePrice > 0 ? weightedMaterialCost / weightedExactBasePrice : items[0].baselineCostPriceRatio;
+      const weightedLaborCost = items.reduce((sum, item) => sum + ((item.directMaterialCostVnd ?? 0) / item.baselineCostPriceRatio)
+        * item.quantity * ((item.laborRatePercent ?? (item.finishingOption === "UNFINISHED" ? 6 : 7.5)) / 100), 0);
+      const weightedOverheadCost = items.reduce((sum, item) => sum + ((item.directMaterialCostVnd ?? 0) / item.baselineCostPriceRatio)
+        * item.quantity * ((item.overheadRatePercent ?? 3.5) / 100), 0);
+      const quantitySqm = items.filter((item) => item.quantityUnit === "m²").reduce((sum, item) => sum + item.quantity, 0);
+      const multiItemQuote = { schemaVersion: 1 as const, vatRate: totals.vatRate, subtotalVnd: totals.subtotalVnd,
+        vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd, items };
+      const previousSnapshot = readRfqSnapshot(current.costingProfileSnapshotJson);
+      const previousMetadata = isRecord(previousSnapshot.metadata) ? previousSnapshot.metadata : {};
+      const nextSnapshot = { ...previousSnapshot,
+        metadata: { ...previousMetadata, projectName, customerType, customSpecPending, multiItemQuote, baseTargetPriceVnd: weightedBasePrice,
+          requestedSalesMultiplier: requestedMultiplier, salesRevisionReason: reason },
+        multiItemQuote,
+        quotation: { items, subtotalVnd: totals.subtotalVnd, vatRate: totals.vatRate, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd },
+      };
+      const bomRows = [
+        ...items.flatMap((item) => (item.bomItems ?? []).map((bom) => ({
+          componentCode: typeof bom.componentCode === "string" ? bom.componentCode : null,
+          componentName: `${item.id} · ${String(bom.componentName ?? item.productSpec)}`,
+          costCategory: String(bom.costCategory ?? "OTHER"),
+          thicknessMm: typeof bom.thicknessMm === "number" ? bom.thicknessMm : null,
+          widthMm: typeof bom.widthMm === "number" ? bom.widthMm : null,
+          lengthMm: typeof bom.lengthMm === "number" ? bom.lengthMm : null,
+          quantityPerSqm: typeof bom.quantityPerSqm === "number" ? bom.quantityPerSqm : 1,
+          yieldFactor: typeof bom.yieldFactor === "number" ? bom.yieldFactor : 1,
+          netVolumeM3: typeof bom.netVolumeM3 === "number" ? bom.netVolumeM3 : null,
+          grossVolumeM3: typeof bom.grossVolumeM3 === "number" ? bom.grossVolumeM3 : null,
+          unitCostVnd: typeof bom.unitCostVnd === "number" ? bom.unitCostVnd : 0,
+          totalCostVnd: typeof bom.totalCostVnd === "number" ? bom.totalCostVnd : 0,
+        }))),
+        ...items.flatMap((item) => item.accessoryItems ?? []).map((accessory) => ({ componentCode: accessory.skuCode,
+          componentName: accessory.itemName, costCategory: "HARDWARE_VTP", quantityPerSqm: accessory.quantity, yieldFactor: 1,
+          unitCostVnd: accessory.unitPriceVnd, totalCostVnd: accessory.totalCostVnd })),
+      ];
+      const costBreakdownData: Prisma.RfqCostBreakdownUncheckedCreateInput = {
+        rfqQuotationId: id, totalDirectMaterialCostVnd: weightedMaterialCost, directLaborCostVnd: weightedLaborCost,
+        factoryOverheadCostVnd: weightedOverheadCost, totalFactoryCostVnd: weightedFactoryCost,
+        costPriceRatio: weightedBaselineRatio, proposedPriceVnd: totals.subtotalVnd,
+        grossMarginPercent: (1 - weightedFactoryCost / Math.max(1, totals.subtotalVnd)) * 100,
+      };
+      const updated = await prisma.$transaction(async (tx) => {
+        const latest = await tx.rfqQuotation.findUnique({ where: { id }, select: { quoteVersion: true, approvalStatus: true } });
+        if (!latest || latest.quoteVersion !== current.quoteVersion || latest.approvalStatus !== current.approvalStatus) {
+          throw Object.assign(new Error("RFQ đã thay đổi trong lúc chuẩn bị cập nhật. Hãy tải lại hồ sơ rồi thử lại."), { statusCode: 409 });
+        }
+        await ensureImmutableVersionSnapshot(tx, { quotationId: id, version: current.quoteVersion, changedByUserId: request.auth!.userId,
+          changeNote: "Bản chụp trước khi Sales cập nhật RFQ", snapshotJson: stringifyWithBigInt({ quotation: current, bomItems: current.bomItems, costBreakdown: current.costBreakdown }) });
+        await closeCurrentStage(tx, id, now, { type: "SALES_REVISION", note: reason, userId: request.auth!.userId });
+        await tx.rfqBomItem.deleteMany({ where: { rfqQuotationId: id } });
+        for (const bom of bomRows) await tx.rfqBomItem.create({ data: { rfqQuotationId: id, ...bom } });
+        const savedCost = await tx.rfqCostBreakdown.upsert({ where: { rfqQuotationId: id }, update: costBreakdownData, create: costBreakdownData });
+        const revised = await tx.rfqQuotation.update({ where: { id }, data: {
+          customerName, productCategory: "MULTI_ITEM", specType: "MIXED", woodFaceType: "MULTI", subFramePackage: null,
+          areaSqm: quantitySqm, quantity: 1, quantityUnit: "LOT", costingProfileCode: null,
+          costingProfileSnapshotJson: stringifyWithBigInt(nextSnapshot), salesMultiplier: requestedMultiplier,
+          calculatedFactoryCost: weightedFactoryCost, proposedPriceVnd: totals.subtotalVnd, quoteVersion: nextVersion,
+          approvalStatus, rejectionReason: null, pricingApprovedByUserId: null, pricingApprovedAt: null,
+          executiveApprovedByUserId: null, executiveApprovedAt: null, assignedManagerId,
+          slaStatus: current.slaDeadline ? calculateSlaStatus(current.slaDeadline, now) : "GREEN",
+          currentStageDepartment: "TECHNICAL", stageStartedAt: now, stageDeadline: stageDeadlineFrom(now),
+          completedAt: null, totalDurationMinutes: null, isPriority: false,
+          slaDeadline: current.slaDeadline, estimateSlaDeadline: estimateSlaDeadlineFrom(now),
+        } });
+        await tx.rfqStatusLog.create({ data: { rfqId: id, fromDepartment: current.currentStageDepartment ?? "SALES", toDepartment: "TECHNICAL",
+          entryTime: now, actionType: "STAGE_START", actionNote: `Sales revision ${nextVersion}: ${reason}; items=${items.length}; approval=${approvalStatus}`,
+          actionByUserId: request.auth!.userId } });
+        const savedBom = await tx.rfqBomItem.findMany({ where: { rfqQuotationId: id }, orderBy: { id: "asc" } });
+        const versionSnapshot = stringifyWithBigInt({ ...nextSnapshot, quotation: revised, bomItems: savedBom, costBreakdown: savedCost });
+        await tx.rfqQuotation.update({ where: { id }, data: { costingProfileSnapshotJson: versionSnapshot } });
+        await tx.rfqVersionHistory.create({ data: { quotationId: id, version: nextVersion, changedByUserId: request.auth!.userId,
+          changeNote: `Sales cập nhật RFQ: ${reason}; chuyển Phòng Kỹ thuật thẩm định`, snapshotJson: versionSnapshot } });
+        return { ...revised, costingProfileSnapshotJson: versionSnapshot };
+      });
+      logger.info({ event: "RFQ_MULTI_ITEM_SALES_REVISION", rfqId: id, rfqCode: updated.rfqCode, version: nextVersion,
+        itemCount: items.length, baseTargetPriceVnd: weightedBasePrice, proposedPriceVnd: totals.subtotalVnd,
+        approvalStatus, actorUserId: request.auth!.userId });
+      response.json(salesDataMask({ success: true, quotation: updated, items, subtotalVnd: totals.subtotalVnd,
+        vatRate: totals.vatRate, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd,
+        proposedPriceVnd: totals.subtotalVnd, baseTargetPriceVnd: weightedBasePrice,
+        proposedTotalVnd: totals.grandTotalVnd, approvalStatus, customSpecPending,
+        estimateSlaDeadline: updated.estimateSlaDeadline }, role));
+      return;
+    }
     for (const field of ["customerName", "productCategory", "specType", "woodFaceType"] as const) {
       if (typeof body[field] !== "string" || !body[field].trim()) throw new TypeError(`${field} is required`);
     }
@@ -2558,6 +3211,7 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
     const masterVersionSnapshot = versionsFromMasterRows(priceRows, norms);
     const now = new Date();
     const nextVersion = incrementQuoteVersion(current.quoteVersion);
+    const revisedAssignedManagerId = await resolveApprovalAssigneeId(approvalStatus, current.createdByUserId);
     const updated = await prisma.$transaction(async (tx) => {
       const latest = await tx.rfqQuotation.findUnique({ where: { id }, select: { quoteVersion: true, approvalStatus: true } });
       if (!latest || latest.quoteVersion !== current.quoteVersion || latest.approvalStatus !== current.approvalStatus) {
@@ -2594,6 +3248,7 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
         calculatedFactoryCost: breakdown.factoryCostPerSqm, proposedPriceVnd, quoteVersion: nextVersion,
         approvalStatus, rejectionReason: null, pricingApprovedByUserId: null, pricingApprovedAt: null,
         executiveApprovedByUserId: null, executiveApprovedAt: null,
+        assignedManagerId: revisedAssignedManagerId,
         slaStatus: current.slaDeadline ? calculateSlaStatus(current.slaDeadline, now) : "GREEN",
         completedAt: null, totalDurationMinutes: null, isPriority: false, estimateSlaDeadline: estimateSlaDeadlineFrom(now),
       } });
