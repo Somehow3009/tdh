@@ -45,7 +45,7 @@ type CostingSource = {
 type Detail = {
   id: string; rfqCode: string; customerName: string; productCategory: string; specType: string; woodFaceType: string;
   areaSqm: number; proposedPriceVnd: number; calculatedFactoryCost: number; costBreakdown: Record<string, number> | null;
-  quoteVersion: string; approvalStatus: string; workflowStatus?: string; slaStatus: string; baseTargetPriceVnd?: number;
+  quoteVersion: string; approvalStatus: string; workflowStatus?: string; baseTargetPriceVnd?: number;
   baselineCostPriceRatio?: number; bomItems?: BomRow[]; items?: QuoteItem[]; subtotalVnd?: number;
   vatRate?: 0.08 | 0.1; vatVnd?: number; grandTotalVnd?: number; masterVersions?: MasterVersions;
   costingSource?: CostingSource;
@@ -188,7 +188,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
 
   return <>
     <RfqDetailShell label="Chi tiết báo giá" title={`${detail?.rfqCode ?? "RFQ"} · Bóc tách`} subtitle={detail?.customerName ?? "Phòng Báo giá"}
-      version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} sla={detail?.slaStatus}
+      version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus}
       masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
       footer={<div className="flex flex-wrap justify-between gap-2"><CurrencySelector />
         <button disabled={!detail?.costBreakdown} onClick={() => setPreview(true)} className="inline-flex items-center gap-2 rounded-lg bg-tdh-700 px-4 py-2 font-semibold text-white disabled:opacity-50"><ActionIcon name="eye"/>Xem Excel</button>
@@ -199,13 +199,13 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
       {detail && tab === "history" && <RfqVersionHistoryPanel quotationId={quotationId} />}
 
       {detail && tab === "overview" && <div className="space-y-4">
-        {source?.workbook && <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm">
+        {source?.workbook && <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
           <div><strong>Nguồn tính:</strong> {source.workbook} · {source.worksheet} · dòng {source.row}</div>
           <div className="text-slate-600">Profile {source.profileVersion ?? "—"} · ĐVT {source.unit ?? "—"} · FX nguồn {source.sourceExchangeRate?.toLocaleString("vi-VN") ?? "—"}</div>
         </section>}
         <section className="grid gap-3 lg:grid-cols-[1.35fr_1fr]" aria-label="Tóm tắt tài chính RFQ">
-          <article className="rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">Giá chào khách / đơn vị</p>
+          <article className="rounded-xl border border-tdh-200 bg-tdh-50 p-5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-tdh-800">Giá chào khách / đơn vị</p>
             <p className="mt-2 break-words text-3xl font-bold tabular-nums tracking-tight text-slate-950 sm:text-4xl">{money(roundVND(detail.proposedPriceVnd))}</p>
             <p className="mt-2 text-xs text-slate-500">Tổng RFQ: <strong className="text-sm text-slate-800">{money(roundVND(detail.grandTotalVnd ?? detail.subtotalVnd ?? detail.proposedPriceVnd * detail.areaSqm))}</strong> · {formatCompactNumber(detail.areaSqm, 2)} m²</p>
           </article>
@@ -264,7 +264,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
               </article>
             </div>
           </details>)}
-          <section className="grid gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm sm:grid-cols-3">
+          <section className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm sm:grid-cols-3">
             <p>Tổng NVLVT: <b>{money(roundVND(detail.items.reduce((sum, item) => sum + (item.directMaterialCostVnd ?? 0) * item.quantity, 0)))}</b></p>
             <p>Cộng tiền hàng: <b>{money(roundVND(detail.subtotalVnd ?? detail.items.reduce((sum, item) => sum + item.subtotalAmountVnd, 0)))}</b></p>
             <p>Tổng thanh toán: <b>{money(roundVND(detail.grandTotalVnd ?? detail.subtotalVnd ?? 0))}</b></p>
@@ -325,7 +325,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
               {sourceCells.filter((cell) => cell.value !== null && cell.value !== undefined && cell.value !== "" || cell.formula).map((cell) =>
                 <div key={cell.address} className="min-w-0 rounded-lg border bg-white p-2 text-xs">
                   <div className="font-medium text-slate-700">{labelForCell(cell.address, headers)} <span className="text-slate-400">{cell.address}</span></div>
-                  {cell.formula && <div className="mt-1 break-all font-mono text-[10px] text-blue-800">{cellText(cell)}</div>}
+                  {cell.formula && <div className="mt-1 break-all font-mono text-[10px] text-slate-700">{cellText(cell)}</div>}
                   <div className="mt-1 break-words font-semibold">{displayValue(cell.formula ? cell.result : cell.value)}</div>
                 </div>)}
             </div>
@@ -333,7 +333,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
               <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Công thức Excel gốc ({formulaCells.length})</summary>
               <div className="max-h-72 overflow-auto p-2">
                 {formulaCells.map((cell) => <div key={cell.address} className="grid gap-1 border-b py-2 text-xs md:grid-cols-[5rem_1fr_12rem]">
-                  <b>{cell.address}</b><code className="break-all text-blue-900">={cell.formula}</code><span>Kết quả lưu trong bảng tính nguồn: {displayValue(cell.result)}</span>
+                  <b>{cell.address}</b><code className="break-all text-slate-800">={cell.formula}</code><span>Kết quả lưu trong bảng tính nguồn: {displayValue(cell.result)}</span>
                 </div>)}
                 {!formulaCells.length && <p className="text-xs text-slate-500">Bản chụp không có công thức Excel cho dòng này.</p>}
               </div>
@@ -352,7 +352,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
               <div className="grid gap-2 border-t p-2 sm:grid-cols-2 lg:grid-cols-4">
                 {cells.map((cell) => <div key={cell.address} className="min-w-0 rounded bg-slate-50 p-2 text-xs">
                   <div className="font-medium">{labelForCell(cell.address, headers)} <span className="text-slate-400">{cell.address}</span></div>
-                  {cell.formula && <code className="mt-1 block break-all text-[10px] text-blue-800">{cellText(cell)}</code>}
+                  {cell.formula && <code className="mt-1 block break-all text-[10px] text-slate-700">{cellText(cell)}</code>}
                   <div className="mt-1 font-semibold">{displayValue(cell.formula ? cell.result : cell.value)}</div>
                 </div>)}
               </div>

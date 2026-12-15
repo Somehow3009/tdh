@@ -121,7 +121,7 @@ export function generateQuotationPdf(data: QuotationPdfData): Promise<Buffer> {
     y += 18;
     doc.fontSize(8).text(render("CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH"), 55, y, { width: 330, align: "center" });
     doc.text(render("ĐẠI DIỆN KHÁCH HÀNG"), 455, y, { width: 330, align: "center" });
-    doc.fontSize(7).text(render("Giám đốc Điều hành · Mr. PHAN MINH LÂM / Mr. VÕ XUÂN THUYÊN"), 55, y + 12, { width: 330, align: "center" });
+    doc.fontSize(7).text(render("Tổng Giám đốc · Mr. PHAN MINH LÂM / Mr. VÕ XUÂN THUYÊN"), 55, y + 12, { width: 330, align: "center" });
     doc.text(render("Ký và ghi rõ họ tên"), 455, y + 12, { width: 330, align: "center" });
     const range = doc.bufferedPageRange();
     for (let index = range.start; index < range.start + range.count; index++) {

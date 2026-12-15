@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import ActionIcon from "./ActionIcon";
 import { ACTION_DIALOG_EVENT, ACTION_FEEDBACK_EVENT, type ActionDialogRequest } from "../lib/actionFeedback";
+import { useEscapeKey } from "../lib/useEscapeKey";
 
 export default function ActionFeedbackCenter() {
   const [message, setMessage] = useState("");
@@ -45,6 +46,8 @@ export default function ActionFeedbackCenter() {
     setInputValue("");
   }
 
+  useEscapeKey(() => finishDialog(null), Boolean(dialog));
+
   function submitInput(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (dialog?.kind !== "input") return;
@@ -58,7 +61,7 @@ export default function ActionFeedbackCenter() {
     </div>}
 
     {dialog && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) finishDialog(null); }}>
-      <section role={dialog.kind === "confirm" ? "alertdialog" : "dialog"} aria-modal="true" aria-labelledby="action-dialog-title" aria-describedby="action-dialog-message" onKeyDown={(event) => { if (event.key === "Escape") finishDialog(null); }} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+      <section role={dialog.kind === "confirm" ? "alertdialog" : "dialog"} aria-modal="true" aria-labelledby="action-dialog-title" aria-describedby="action-dialog-message" className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex items-start gap-3">
           <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${dialog.danger ? "bg-rose-50 text-rose-700" : "bg-tdh-50 text-tdh-700"}`}>
             {dialog.danger ? <ActionIcon name="close" className="h-5 w-5" /> : dialog.kind === "confirm" ? <ActionIcon name="check" className="h-5 w-5" /> : <ActionIcon name="edit" className="h-5 w-5" />}
@@ -71,8 +74,8 @@ export default function ActionFeedbackCenter() {
         </div>
         {dialog.kind === "input" ? <form onSubmit={submitInput}>
           {dialog.multiline
-            ? <textarea autoFocus value={inputValue} onChange={(event) => setInputValue(event.target.value)} placeholder={dialog.placeholder} rows={4} className="mt-4 w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
-            : <input autoFocus value={inputValue} onChange={(event) => setInputValue(event.target.value)} placeholder={dialog.placeholder} className="mt-4 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />}
+            ? <textarea autoFocus value={inputValue} onChange={(event) => setInputValue(event.target.value)} placeholder={dialog.placeholder} rows={4} className="mt-4 w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-tdh-500 focus:ring-2 focus:ring-orange-100" />
+            : <input autoFocus value={inputValue} onChange={(event) => setInputValue(event.target.value)} placeholder={dialog.placeholder} className="mt-4 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-tdh-500 focus:ring-2 focus:ring-orange-100" />}
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" onClick={() => finishDialog(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">{dialog.cancelLabel ?? "Hủy"}</button>
             <button type="submit" disabled={dialog.required !== false && !inputValue.trim()} className="rounded-xl bg-tdh-700 px-4 py-2 text-sm font-semibold text-white hover:bg-tdh-800 disabled:cursor-not-allowed disabled:opacity-50">{dialog.confirmLabel ?? "Tiếp tục"}</button>

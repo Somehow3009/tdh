@@ -169,7 +169,6 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
     subtitle={`${details?.customerName ?? "Đang tải hồ sơ"} · ${categoryLabels[details?.productCategory ?? ""] ?? details?.productCategory ?? "Kỹ thuật"}`}
     version={details?.quoteVersion}
     status={details?.approvalStatus}
-    sla={details?.slaStatus}
     masterVersions={details?.masterVersions}
     availableTabs={details?.detailedBomAvailable ? undefined : ["overview", "history"]}
     activeTab={tab}
@@ -191,10 +190,10 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
             <Kpi label="Mặt gỗ" value={details.woodFaceType} />
             <Kpi label="Gói VTP" value={details.subFramePackage || "Không dùng"} />
           </div>
-          <section className="rounded-xl border border-blue-100 bg-blue-50/50 p-3">
+          <section className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><p className="text-xs text-slate-500">Quy cách · Dày × Rộng × Dài</p><p className="text-lg font-semibold text-slate-900">{profile} {productDimensions ? "mm" : ""}</p></div>
-              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-blue-800">{items.length} dòng BOM đã lưu</span>
+              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-700">{items.length} dòng BOM đã lưu</span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Metric label="m² / thanh" value={profileArea === null ? "—" : `${decimal.format(profileArea)} m²`} />

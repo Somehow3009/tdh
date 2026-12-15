@@ -4,7 +4,7 @@ import { friendlyErrorMessage } from "../lib/friendlyErrors";
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { clearLocalSession, destinationForRole, readApiPayload, readSessionUser, type AppSessionUser } from "../lib/authSession";
+import { clearLocalSession, destinationForRole, inspectSession, parseSessionUser, readApiPayload, type AppSessionUser } from "../lib/authSession";
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -17,10 +17,14 @@ export default function ChangePasswordPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const accessToken = sessionStorage.getItem("tdh_access_token") ?? "";
-    const savedUser = readSessionUser();
-    if (!accessToken || !savedUser) { router.replace("/login"); return; }
-    setToken(accessToken); setUser(savedUser);
+    const session = inspectSession();
+    if (session.status !== "valid") {
+      clearLocalSession();
+      router.replace(session.status === "expired" ? "/login?reason=expired" : "/login");
+      return;
+    }
+    setToken(session.token);
+    setUser(session.user);
   }, [router]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -31,11 +35,13 @@ export default function ChangePasswordPage() {
       const response = await fetch("/api/v1/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ currentPassword, newPassword }) });
       const body = await readApiPayload(response);
       if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Không đổi được mật khẩu.");
-      if (!body.user || typeof body.user !== "object") throw new Error("Máy chủ chưa xác nhận thay đổi mật khẩu.");
-      const updatedUser = body.user as AppSessionUser;
+      const updatedUser = parseSessionUser(body.user);
+      if (!updatedUser) throw new Error("Máy chủ chưa xác nhận thay đổi mật khẩu.");
+      const destination = destinationForRole(updatedUser);
+      if (destination === "/login") throw new Error("Tài khoản chưa được cấu hình đúng vai trò.");
       sessionStorage.setItem("tdh_user", JSON.stringify(updatedUser));
       window.dispatchEvent(new Event("tdh-auth-changed"));
-      router.replace(destinationForRole(updatedUser));
+      router.replace(destination);
     } catch (cause) { setError(friendlyErrorMessage(cause, "Không đổi được mật khẩu.")); }
     finally { setBusy(false); }
   }

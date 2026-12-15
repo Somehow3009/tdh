@@ -1,13 +1,57 @@
 # 06. UI/UX DESIGN SPECIFICATIONS
 
 ## 1. Portal Interfaces Overview
-1. **Sales e-Form Portal:** Clean, single-page form for quick input. Features SLA Traffic Light Badge, instant price calculation card, version history drawer, and one-click PDF export.
-2. **Sales Manager Dashboard:** Departmental view listing all Sales Staff quotes, discount approval queue, team SLA compliance stats.
+1. **Sales e-Form Portal:** Clean, single-page form for quick input. Features an instant price calculation card, version history drawer, and one-click PDF export.
+2. **Giám đốc Điều hành và Kinh doanh Dashboard (`SALES_MANAGER`):** Departmental view listing all Sales Staff quotes and the discount approval queue.
 3. **Technical Manager Portal (Anh Dũng):** Table editor for wood yield factors, glue norms, paint factors. Includes "Draft vs Active" status toggle and "Direct Publish" button.
 4. **Pricing Manager Portal (Chị Mai):** Master Material Catalog editor (200+ SKUs), USD exchange rate input, Margin Override controls, Staff Proposal Review queue.
-5. **Executive Dashboard (Sếp Hiếu):** High-level financial analytics cards (Total Pipeline Value, Average Gross Margin %, Exception Approvals).
+5. **Bảng điều khiển Tổng Giám đốc (`EXECUTIVE`):** Thẻ phân tích tài chính cấp cao (tổng giá trị pipeline, biên lợi nhuận gộp trung bình, hồ sơ ngoại lệ cần duyệt).
 
-## 2. SLA Traffic Light Badge Component
-- **Green Badge (🟢):** Remaining Time > 24 Hours. Styling: `bg-emerald-100 text-emerald-800 border-emerald-300`.
-- **Yellow Badge (🟡):** Remaining Time < 12 Hours. Styling: `bg-amber-100 text-amber-800 border-amber-300`.
-- **Red Badge (🔴):** Remaining Time = 0 Hours / Overdue. Styling: `bg-rose-100 text-rose-800 border-rose-300 animate-pulse`.
+## 2. Non-intrusive Workflow Reminders
+- Do not show SLA countdowns, traffic-light badges, or overdue warnings in the user interface.
+- Create reminders from meaningful workflow events that need attention, not elapsed time or deadlines.
+- Show a brief toast only for actionable, high-priority events; keep informational updates in the notification center.
+- Preserve existing deadline, stage ownership, and workflow behavior in the backend. The reminder presentation does not change approval or escalation rules.
+- Persist notification content and per-recipient read/handled state in SQL Server. The center supports unread and full-history views, pagination, and opening the related RFQ; reading or handling never deletes the record.
+
+## 3. Shared Enterprise Design System
+- Use TranDuc orange as the primary action color: `#F47920`, hover `#D96512`, active `#C2560B`. Its soft background and border are `#FFF7ED` and `#FDBA74`.
+- Use slate `#1E293B` as the dark secondary accent, with the shared neutral palette: page `#F8FAFC`, surface `#FFFFFF`, subtle surface `#F1F5F9`, border `#E2E8F0`, primary text `#0F172A`, secondary text `#475569`, and muted text `#64748B`.
+- Use positive, warning, and danger semantic colors consistently for approval and RFQ statuses. Do not use the primary brand color to imply a workflow status.
+- Render money, quantities, dimensions, multipliers, and percentages with tabular numerals.
+- Display the TranDuc homes logo on a light surface with its original aspect ratio, `object-contain`, accessible alt text, and a text fallback if the image cannot load.
+- Keep terminology consistent across UI and documentation: **Tổng Giám đốc**, **Giám đốc Điều hành và Kinh doanh**, **Quản lý Kỹ thuật**, and **Quản lý Báo giá**.
+
+## 4. Shared Application Shell and Page Layout
+- Authenticated business pages use the shared `AppShell`; it supplies the role label, breadcrumb, responsive navigation, user identity, and sign-out control.
+- Navigation items are filtered by the current role/department. This is presentation only; existing `RoleGate` authorization remains authoritative and unchanged.
+- Desktop navigation can collapse to icon labels; mobile navigation opens as a drawer. Both retain the TranDuc homes brand.
+- Center page content in a maximum width of 1440px with consistent responsive padding. Page-specific headings retain an `h1`, one-line description, and any relevant page actions or status.
+- Use the same shell for Executive, Sales, Pricing, Technical, and administrative workspaces. Keep page-level live refresh in its existing feature component.
+
+## 5. Sales and Executive Workspaces
+- Put quote creation and RFQ history in the Sales sidebar; label the staff history “RFQ của tôi”.
+- The `SALES_MANAGER` default is a compact overview with KPIs and a collapsible “Hồ sơ chờ duyệt” list. Put quote creation and RFQ history in separate sidebar destinations; keep team-performance details collapsed unless requested.
+- Keep the Sales quote form visible by default when its sidebar destination is selected. On desktop, use a 7/5 split: customer/product configuration on the left and a sticky quote summary, multiplier, VAT, and submit actions on the right.
+- Keep Sales input in a one-way reading order: customer/project, product and quote items, finishing, then quote summary and submission. Do not use CSS ordering to contradict the DOM/tab order.
+- Use concise Vietnamese sentence-case labels and a consistent type scale. Section headings should not use decorative step numbers; reserve numbering for actual ordered items. Keep short numeric/select controls compact, while customer, project, and product-search fields retain room for meaningful text.
+- Render selected Sales options in primary text color and placeholders in muted text. Replace instructional paragraphs with concise labels and keyboard-accessible tooltips where clarification is needed.
+- Preserve the existing profile-selection rules, API requests, calculations, permissions, and quote lifecycle; layout changes must not infer or replace customer specifications.
+- Executive dashboard uses sidebar navigation for overview, analytics/ranking, and RFQ list. The overview prioritizes key KPIs and pending approvals; show charts only in the analytics detail view. Prefer stable charts without overlapping or transient labels.
+
+## 6. Dialog and Modal Behavior
+- Use a consistent dialog surface with a visible title, separated content/actions where applicable, `role="dialog"` (or `alertdialog` for confirmations), `aria-modal="true"`, and an accessible name.
+- Escape closes only the topmost active dialog. A backdrop click closes a dialog only where that is safe and already supported; forms containing unsaved input must not be dismissed accidentally.
+- Keep explicit close/cancel actions. Do not alter confirmation semantics or API actions while standardizing presentation.
+
+## 7. Sales Product Selectors
+- Product structure, core/backing, finish, and standard dimensions must come from the selected active costing profile and its matched catalog row; do not infer a flooring layer count from thickness alone.
+- For the R1 indoor-flooring catalog, Ash and Oak 18 mm engineered flooring are **2-layer** products. The catalog description identifies the 3 mm face veneer and 12 mm Radiata Pine backing; the costing BOM may label that backing as `Ván nền H4`.
+- Treat formula-derived `Dài/m2` values as material yield, not physical product length. Populate `lengthMm` only from a literal physical dimension in the source/catalog row; if that field is blank or formula-derived, keep it `NULL` and show pricing by the profile unit (for example, m²). Preserve the source value and formula metadata for audit.
+- Match costing rows to catalog entries by their source row code, not by product name alone. If several profiles share a size, distinguish them by their actual core, thermal treatment, and source/catalog code. Different lengths are separate size choices, not same-size configuration variants.
+- Keep legacy workbook profiles available to calculate and revise existing RFQs, but offer only the current R1, GLT, and CLT profiles when creating a new Sales quotation.
+- Product labels must use the selected profile's actual thickness × width × length so a stale size embedded in a workbook product name cannot contradict the selected dimensions.
+- Sales selection order is product family → face wood → structure → optional backing/core → optional construction variant → Thermo (when more than one exists) → thickness → width → length → finish → quantity. Changing an upstream choice clears dependent selections; the form must not silently retain or replace a size.
+- Use the same ordered selectors for the primary product and every additional quote item. The additional-item dialog must not bind a costing profile until the exact dimensions and finishing option match; its save action stays disabled until the item is fully configured.
+- Leave dimensions unselected until Sales chooses them from the customer's confirmed specification. A product reference/name that says 1200 mm while the specification says 1800 mm is a customer-side conflict; the form must ask Sales to confirm rather than infer which length was intended.
+- Require a finish choice before price calculation. If that finish is not configured for the selected exact dimensions, show an explicit unavailable message and do not quote a different length as a fallback.

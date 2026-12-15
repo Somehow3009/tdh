@@ -38,6 +38,10 @@ model User {
   executiveApprovedRfqs RfqQuotation[]      @relation("ExecutiveRfqApprover")
   bomRecalculations     RfqBomItem[]        @relation("BomUpdatedBy")
   priceChanges          PriceHistory[]
+  notifications         RfqNotification[]
+  productProfileAuditActions     ProductCostingProfileAudit[] @relation("ProductProfileAuditActor")
+  productProfileTechnicalApprovals ProductCostingProfileAudit[] @relation("ProductProfileAuditTechnicalApprover")
+  productProfilePricingApprovals   ProductCostingProfileAudit[] @relation("ProductProfileAuditPricingApprover")
 }
 
 model PriceBank {
@@ -69,7 +73,7 @@ model PriceHistory {
   id              BigInt    @id @default(autoincrement())
   priceBankId     BigInt
   priceBank       PriceBank @relation(fields: [priceBankId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  materialCode    String      @db.NVarChar(100)
+  materialCode    String    @db.NVarChar(100)
   oldUnitPriceVnd Float?
   newUnitPriceVnd Float?
   oldUnitPriceUsd Float?
@@ -87,27 +91,27 @@ model PriceHistory {
 }
 
 model TechnicalNorm {
-  id              BigInt     @id @default(autoincrement())
-  structureType   String     @db.NVarChar(100)
+  id              BigInt   @id @default(autoincrement())
+  structureType   String   @db.NVarChar(100)
   woodYieldFactor Float
   glueNormKgSqm   Float
-  normVersion     String     @default("norm_v2026.1") @db.NVarChar(50)
-  status          String     @default("ACTIVE") @db.NVarChar(32)
-  isActive        Boolean    @default(true)
+  normVersion     String   @default("norm_v2026.1") @db.NVarChar(50)
+  status          String   @default("ACTIVE") @db.NVarChar(32)
+  isActive        Boolean  @default(true)
   createdById     BigInt?
-  createdBy       User?      @relation("NormCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy       User?    @relation("NormCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   approvedById    BigInt?
-  approvedBy      User?      @relation("NormApprovedBy", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  updatedAt       DateTime   @updatedAt
+  approvedBy      User?    @relation("NormApprovedBy", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  updatedAt       DateTime @updatedAt
 
   @@unique([structureType, normVersion])
 }
 
 model ProductCostingProfile {
-  id                     BigInt     @id @default(autoincrement())
-  profileCode            String     @db.NVarChar(100)
-  profileVersion         String     @default("workbook_v1") @db.NVarChar(50)
-  productCategory        String     @db.NVarChar(100)
+  id                     BigInt   @id @default(autoincrement())
+  profileCode            String   @db.NVarChar(100)
+  profileVersion         String   @default("workbook_v1") @db.NVarChar(50)
+  productCategory        String   @db.NVarChar(100)
   productName            String
   structureType          String?
   woodSpecies            String?
@@ -124,19 +128,46 @@ model ProductCostingProfile {
   baselineUnitPriceVnd   Float?
   baselineCostPriceRatio Float?
   baselineEbitPercent    Float?
-  bomJson                String     @db.NVarChar(Max)
-  calculationJson        String     @db.NVarChar(Max)
+  bomJson                String   @db.NVarChar(Max)
+  calculationJson        String   @db.NVarChar(Max)
   sourceWorkbook         String
   sourceWorksheet        String
   sourceRow              Int
-  status                 String     @default("ACTIVE") @db.NVarChar(32)
-  isActive               Boolean    @default(true)
-  updatedAt              DateTime   @updatedAt
+  status                 String   @default("ACTIVE") @db.NVarChar(32)
+  isActive               Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
 
-  quotations RfqQuotation[]
+  quotations  RfqQuotation[]
+  auditHistory ProductCostingProfileAudit[]
 
   @@unique([profileCode, profileVersion])
   @@index([productCategory, isActive, status])
+}
+
+model ProductCostingProfileAudit {
+  id                       BigInt                @id @default(autoincrement())
+  profileId                BigInt
+  profile                  ProductCostingProfile @relation(fields: [profileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profileCode              String                @db.NVarChar(100)
+  profileVersion           String                @db.NVarChar(50)
+  action                   String                @db.NVarChar(16)
+  sourceWorkbook           String                @db.NVarChar(255)
+  sourceWorksheet          String                @db.NVarChar(255)
+  sourceRow                Int
+  importBatchId            String                @db.NVarChar(36)
+  backupReference          String                @db.NVarChar(255)
+  oldValuesJson            String?               @db.NVarChar(Max)
+  newValuesJson            String                @db.NVarChar(Max)
+  changedByUserId          BigInt
+  changedBy                User                  @relation("ProductProfileAuditActor", fields: [changedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  technicalApproverUserId  BigInt
+  technicalApprover        User                  @relation("ProductProfileAuditTechnicalApprover", fields: [technicalApproverUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pricingApproverUserId    BigInt
+  pricingApprover          User                  @relation("ProductProfileAuditPricingApprover", fields: [pricingApproverUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  changedAt                DateTime              @default(now())
+
+  @@index([profileCode, profileVersion, changedAt])
+  @@index([importBatchId])
 }
 
 model RfqQuotation {
@@ -190,6 +221,7 @@ model RfqQuotation {
   costBreakdown              RfqCostBreakdown?
   costingProfile             ProductCostingProfile? @relation(fields: [costingProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   statusLogs                 RfqStatusLog[]
+  notifications              RfqNotification[]
 
   @@index([currentStageDepartment, stageDeadline])
   @@index([isPriority, stageDeadline])
@@ -200,7 +232,7 @@ model RfqStatusLog {
   rfqId           BigInt
   quotation       RfqQuotation @relation(fields: [rfqId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   fromDepartment  String?
-  toDepartment    String?       @db.NVarChar(32)
+  toDepartment    String?      @db.NVarChar(32)
   entryTime       DateTime
   exitTime        DateTime?
   durationMinutes Int?
@@ -210,6 +242,27 @@ model RfqStatusLog {
 
   @@index([rfqId, entryTime])
   @@index([toDepartment, exitTime])
+}
+
+model RfqNotification {
+  id              BigInt        @id @default(autoincrement())
+  recipientUserId BigInt
+  recipientUser   User          @relation(fields: [recipientUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rfqId           BigInt?
+  eventKey        String        @db.NVarChar(200)
+  title           String        @db.NVarChar(255)
+  message         String        @db.NVarChar(Max)
+  severity        String        @db.NVarChar(16)
+  priority        Boolean       @default(false)
+  action          String?       @db.NVarChar(16)
+  createdAt       DateTime      @default(now())
+  readAt          DateTime?
+  resolvedAt      DateTime?
+  quotation       RfqQuotation? @relation(fields: [rfqId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([recipientUserId, eventKey])
+  @@index([recipientUserId, createdAt, id])
+  @@index([recipientUserId, readAt, resolvedAt])
 }
 
 model RfqBomItem {

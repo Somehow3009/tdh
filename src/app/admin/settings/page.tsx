@@ -64,18 +64,18 @@ function AdminSettings() {
   const fields: Array<[keyof Settings, string, string, string]> = [
     ["usdVndRate", "Tỷ giá USD/VNĐ", "26.100", "1"],
     ["costPriceRatio", "Tỷ trọng NVLVT trong giá xưởng gốc", "0,54 = 54%", "0.001"],
-    ["executiveMinMultiplier", "Hệ số kinh doanh tối đa trước khi trình Ban Điều hành", "0,95", "0.01"],
-    ["executiveMinContractVnd", "Ngưỡng giá trị hợp đồng trình Ban Điều hành (VNĐ)", "500.000.000", "1000000"],
-    ["managerMaxFactoryCostIncreasePercent", "Mức tăng giá xưởng tối đa để trình Quản lý Kinh doanh (%)", "5", "0.1"],
+    ["executiveMinMultiplier", "Hệ số kinh doanh tối đa trước khi trình Tổng Giám đốc", "0,95", "0.01"],
+    ["executiveMinContractVnd", "Ngưỡng giá trị hợp đồng trình Tổng Giám đốc (VNĐ)", "500.000.000", "1000000"],
+    ["managerMaxFactoryCostIncreasePercent", "Mức tăng giá xưởng tối đa để trình Giám đốc Điều hành và Kinh doanh (%)", "5", "0.1"],
   ];
-  return <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-8"><div className="mx-auto max-w-4xl">
+  return <main className="w-full text-slate-900"><div className="w-full">
     <header className="mb-6"><p className="text-xs font-bold uppercase tracking-widest text-tdh-700">Quản trị hệ thống</p><h1 className="mt-2 text-3xl font-bold">Cấu hình báo giá</h1><p className="mt-2 text-sm text-slate-600">Thay đổi áp dụng cho lần tính giá hoặc duyệt tiếp theo. Các bản lưu RFQ đã tạo được giữ nguyên.</p></header>
     {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     <form onSubmit={(event) => void save(event)} className="rounded-2xl border bg-white p-5 shadow-sm"><div className="grid gap-4 sm:grid-cols-2">
       {fields.map(([key, label, hint, step]) => <label key={key} className="text-sm font-medium text-slate-700">{label}<span className="mt-1 block text-xs font-normal text-slate-500">{hint}</span><input required type="number" min="0" step={step} value={values[key]} onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))} className="mt-2 w-full rounded-lg border px-3 py-2.5" /></label>)}
     </div><section className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4"><h2 className="font-semibold text-slate-900">Người nhận yêu cầu duyệt</h2><p className="mt-1 text-xs text-slate-600">Chọn một tài khoản chịu trách nhiệm nhận thông báo và duyệt khi có nhiều người cùng vai trò. Nếu chỉ có một tài khoản đang hoạt động, hệ thống tự nhận diện tài khoản đó.</p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium text-slate-700">Người duyệt Quản lý Kinh doanh<select value={assignees.salesManagerUserId} onChange={(event) => setAssignees((current) => ({ ...current, salesManagerUserId: event.target.value }))} className="mt-2 w-full rounded-lg border bg-white px-3 py-2.5"><option value="">Tự nhận diện khi chỉ có một người</option>{assigneeChoices.salesManagers.map((user) => <option key={user.id} value={user.id}>{user.fullName} · {user.username}</option>)}</select></label>
-        <label className="text-sm font-medium text-slate-700">Người duyệt Ban Điều hành mặc định<select value={assignees.executiveUserId} onChange={(event) => setAssignees((current) => ({ ...current, executiveUserId: event.target.value }))} className="mt-2 w-full rounded-lg border bg-white px-3 py-2.5"><option value="">Tự nhận diện nếu chỉ có một người</option>{assigneeChoices.executives.map((user) => <option key={user.id} value={user.id}>{user.fullName} · {user.username}</option>)}</select></label>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium text-slate-700">Người duyệt Giám đốc Điều hành và Kinh doanh<select value={assignees.salesManagerUserId} onChange={(event) => setAssignees((current) => ({ ...current, salesManagerUserId: event.target.value }))} className="mt-2 w-full rounded-lg border bg-white px-3 py-2.5"><option value="">Tự nhận diện khi chỉ có một người</option>{assigneeChoices.salesManagers.map((user) => <option key={user.id} value={user.id}>{user.fullName} · {user.username}</option>)}</select></label>
+        <label className="text-sm font-medium text-slate-700">Người duyệt Tổng Giám đốc mặc định<select value={assignees.executiveUserId} onChange={(event) => setAssignees((current) => ({ ...current, executiveUserId: event.target.value }))} className="mt-2 w-full rounded-lg border bg-white px-3 py-2.5"><option value="">Tự nhận diện nếu chỉ có một người</option>{assigneeChoices.executives.map((user) => <option key={user.id} value={user.id}>{user.fullName} · {user.username}</option>)}</select></label>
       </div></section><div className="mt-6 flex justify-end"><button disabled={loading || saving} className="rounded-lg bg-tdh-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{loading ? "Đang tải…" : saving ? "Đang lưu…" : "Lưu cấu hình"}</button></div></form>
   </div></main>;
 }

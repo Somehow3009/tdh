@@ -2,6 +2,19 @@ import { useEffect, useRef } from "react";
 
 export const RFQ_UPDATED_EVENT = "tdh-rfq-updated";
 export const RFQ_OPEN_EVENT = "tdh-open-rfq-detail";
+export const EXECUTIVE_SECTION_EVENT = "tdh-executive-section";
+export const SALES_SECTION_EVENT = "tdh-sales-section";
+
+export type ExecutiveSection = "overview" | "analytics" | "rfqs";
+export type SalesSection = "overview" | "create" | "rfqs";
+
+export function selectExecutiveSection(section: ExecutiveSection) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EXECUTIVE_SECTION_EVENT, { detail: section }));
+}
+
+export function selectSalesSection(section: SalesSection) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SALES_SECTION_EVENT, { detail: section }));
+}
 
 export function notifyRfqUpdated() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(RFQ_UPDATED_EVENT));

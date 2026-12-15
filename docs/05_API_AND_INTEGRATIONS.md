@@ -14,6 +14,11 @@
 | `/api/v1/technical-norms` | GET/POST | `TECH_STAFF`, `TECH_MANAGER` | View or create Technical Norms |
 | `/api/v1/technical-norms/approve`| POST | `TECH_MANAGER` | Approve pending Norm proposals |
 | `/api/v1/export/pdf` | POST | `SALES_STAFF`, `SALES_MANAGER` | Generate ISO Form KD-QT01-F03 PDF |
+| `/api/v1/quotations/notifications` | GET | All authenticated users | Read the recipient's notification history (`cursor` paginates older items) |
+| `/api/v1/quotations/notifications/:id/read` | POST | Notification recipient | Mark a notification read |
+| `/api/v1/quotations/notifications/:id/handled` | POST | Notification recipient | Mark a notification read and handled |
+
+Notification responses include `unreadCount`, `totalCount`, and `nextCursor`. Each notification is scoped to its recipient; read and handled timestamps are stored in SQL Server and are not cleared by the API. Notifications are retained and are not automatically deleted.
 
 ## 2. Database ID Format
 

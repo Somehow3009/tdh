@@ -35,6 +35,23 @@ export type MultiItemSnapshot = {
   items: RfqItem[];
 };
 
+export function isSquareMeterUnit(unit: unknown): boolean {
+  if (typeof unit !== "string") return false;
+  const normalized = unit.trim().toLocaleLowerCase("vi-VN");
+  return normalized === "m²" || normalized === "m2";
+}
+
+export function singleItemUnitSummary(items: readonly RfqItem[]) {
+  if (items.length !== 1) return null;
+  const [item] = items;
+  return {
+    baseTargetPriceVnd: item.baseUnitPrice,
+    proposedPriceVnd: item.quotedUnitPrice,
+    currentQuantity: item.quantity,
+    currentQuantityUnit: item.quantityUnit,
+  };
+}
+
 export function readRfqItems(value: unknown): RfqItem[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is RfqItem => Boolean(item && typeof item === "object" && !Array.isArray(item)

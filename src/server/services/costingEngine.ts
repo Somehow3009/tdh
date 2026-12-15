@@ -50,8 +50,8 @@ export function explainRfqApproval(costPriceRatio: number, salesMultiplier: numb
   if (salesMultiplier < 1) reasons.push(`Chiết khấu ${discountPercent.toFixed(1)}% (Hệ số kinh doanh ${salesMultiplier.toFixed(2)})`);
   if (costPriceRatio > policy.maxBaselineCostPriceRatio) reasons.push(`Rủi ro tài chính: Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}% > ${baselineLimitPercent}%`);
   if (totalOrderValueVnd >= policy.executiveMinContractVnd) reasons.push(`Giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ đạt/vượt ngưỡng ${Math.round(policy.executiveMinContractVnd).toLocaleString("vi-VN")} VNĐ`);
-  if (status === "PENDING_EXEC") return `${reasons.join("; ")} → Cần Giám đốc Điều hành (Sếp Hiếu) duyệt ngoại lệ.`;
-  if (status === "PENDING_SALES_MGR") return `${reasons.join("; ")} → Cần Giám đốc Sales (Chị Dung) duyệt.`;
+  if (status === "PENDING_EXEC") return `${reasons.join("; ")} → Cần Tổng Giám đốc duyệt ngoại lệ.`;
+  if (status === "PENDING_SALES_MGR") return `${reasons.join("; ")} → Cần Giám đốc Điều hành và Kinh doanh duyệt.`;
   return `Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}%, hệ số kinh doanh ${salesMultiplier.toFixed(2)}, giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ → AUTO_APPROVED.`;
 }
 export function convertPricePerPlywoodSheetToSqm(pricePerSheetVnd: number): number {

@@ -6,7 +6,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Week 1–2** | Plan & Design | T-001 | Full-stack project setup & Database Migration | Original PostgreSQL plan; SQL Server schema/data migration is verified on the isolated DTHPortal test database |
 | **Week 1–2** | Plan & Design | T-002 | Core Costing Engine v1.0 Service | Unit tests pass 5 TDSW benchmark cases with 0% error |
-| **Week 3–4** | Do & Build | T-003 | Sales e-Form Portal & SLA Timer | Sales can input specs, calculate price, see SLA countdown |
+| **Week 3–4** | Do & Build | T-003 | Sales e-Form Portal & workflow reminders | Sales can input specs, calculate price, and receive non-intrusive RFQ reminders |
 | **Week 3–4** | Do & Build | T-004 | Admin Portals (Pricing & Technical) | Dual-flow draft/approve and direct publish functionality working |
 | **Week 5–6** | Check & Test | T-005 | Security Data Masking & RBAC Middleware | Sales Staff/Manager API payloads verified 100% masked |
 | **Week 5–6** | Check & Test | T-006 | ISO PDF/Excel Export (Form KD-QT01-F03) | Generated PDF matches official Tran Duc template |

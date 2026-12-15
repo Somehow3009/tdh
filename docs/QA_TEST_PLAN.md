@@ -13,7 +13,7 @@
 
 ## 2. Critical user journeys
 
-1. **Sales staff quote:** Sign in → open Sales e-Form → select a configured TDSW indoor-flooring profile → enter customer/project and quantity → calculate → verify quote/SLA and financial masking → save RFQ → verify list/API persistence and page reload.
+1. **Sales staff quote:** Sign in → open Sales e-Form → select a configured TDSW indoor-flooring profile → enter customer/project and quantity → calculate → verify quote, financial masking, and absence of countdown/overdue UI → save RFQ → verify list/API persistence and page reload.
 2. **Role access:** Sign in as Sales Manager, Technical Manager/Staff, Pricing Manager/Staff, Executive, and Admin → open each role’s configured portal → detect browser exceptions and API 5xx responses.
 3. **API authorization:** Verify anonymous rejection, Sales catalog masking, Sales denial to Admin users, Technical Staff denial to calculation, and validation of malformed Sales calculation input.
 4. **Authentication failure:** Verify login form renders and invalid credentials receive an inline error without a client-side crash.
@@ -45,7 +45,7 @@
 
 ## 5. UI, exploratory, and regression scope
 
-- Check login labels, invalid-login feedback, Sales form selector readiness, calculation result, SLA indicator, RFQ save, page reload, browser exceptions, and API 5xx responses.
+- Check login labels, invalid-login feedback, Sales form selector readiness, calculation result, neutral notification-center reminders (without disruptive toast), RFQ save, page reload, browser exceptions, and API 5xx responses.
 - Check one common mobile Sales viewport for horizontal overflow; desktop screens use Chromium at 1365×900.
 - Smoke-test role portal entry points. These checks establish access/navigation only; they do not fully validate every manager action or every portal’s data accuracy.
 - Regression: run the complete server unit suite, the configured `npm run test:e2e` suite, and `npm run build` after any application fix.

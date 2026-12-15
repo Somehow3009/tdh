@@ -110,11 +110,17 @@ const number = (value: ExcelJS.CellValue): number | null => {
   if (typeof result === "string" && result.trim() && Number.isFinite(Number(result))) return Number(result);
   return null;
 };
+const literalNumber = (cell: ExcelJS.Cell): number | null => {
+  const value = cell.value;
+  if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) return null;
+  return number(value);
+};
 const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex").slice(0, 16).toUpperCase();
 const cellJson = (cell: ExcelJS.Cell) => {
   const value = cell.value;
-  if (value && typeof value === "object" && "formula" in value) {
-    return { address: cell.address, formula: value.formula, result: value.result ?? null };
+  if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
+    return { address: cell.address, formula: "formula" in value ? value.formula : value.sharedFormula,
+      result: "result" in value ? value.result ?? null : null };
   }
   return { address: cell.address, value: scalar(value) };
 };
@@ -207,18 +213,35 @@ function profileSheets(filename: string, workbook: ExcelJS.Workbook): ExcelJS.Wo
   });
 }
 
+type CatalogProduct = {
+  sourceRecordCode: string;
+  code: string | null;
+  name: string;
+  description: string;
+  thicknessMm: number | null;
+  widthMm: number | null;
+  lengthMm: number | null;
+};
+
 function catalogRows(workbook: ExcelJS.Workbook) {
   const sheet = workbook.worksheets.find((candidate) => fold(candidate.name) === "bang gia");
-  const rows = new Map<string, { code: string; name: string; description: string; thicknessMm: number | null; widthMm: number | null; lengthMm: number | null }>();
-  if (!sheet) return rows;
+  const byCode = new Map<string, CatalogProduct>();
+  const bySourceRecordCode = new Map<string, CatalogProduct>();
+  const byName = new Map<string, CatalogProduct[]>();
+  if (!sheet) return { byCode, bySourceRecordCode, byName };
   for (let row = 11; row <= sheet.rowCount; row++) {
+    const sourceRecordCode = text(sheet.getCell(row, 1).value);
     const code = text(sheet.getCell(row, 2).value);
     const name = text(sheet.getCell(row, 3).value);
-    if (!code || !name || fold(name).includes("vat tu thi cong")) continue;
-    rows.set(fold(name), { code, name, description: text(sheet.getCell(row, 4).value),
-      thicknessMm: number(sheet.getCell(row, 5).value), widthMm: number(sheet.getCell(row, 6).value), lengthMm: number(sheet.getCell(row, 7).value) });
+    if ((!sourceRecordCode && !code) || !name || fold(name).includes("vat tu thi cong")) continue;
+    const product = { sourceRecordCode, code: code || null, name, description: text(sheet.getCell(row, 4).value),
+      thicknessMm: number(sheet.getCell(row, 5).value), widthMm: number(sheet.getCell(row, 6).value),
+      lengthMm: literalNumber(sheet.getCell(row, 7)) };
+    if (sourceRecordCode) bySourceRecordCode.set(sourceRecordCode, product);
+    if (code) byCode.set(code, product);
+    byName.set(fold(name), [...(byName.get(fold(name)) ?? []), product]);
   }
-  return rows;
+  return { byCode, bySourceRecordCode, byName };
 }
 
 function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: number, fx: number | null): ImportedCostingProfile | null {
@@ -254,6 +277,10 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
   const thicknessCol = filename.startsWith("CLT") ? 5 : filename === "GLT.xlsx" ? 4 : 3;
   const widthCol = filename.startsWith("CLT") ? 6 : filename === "GLT.xlsx" ? 5 : 4;
   const lengthCol = filename.startsWith("CLT") ? 7 : filename === "GLT.xlsx" ? 6 : 5;
+  const sourceLengthCell = row.getCell(lengthCol);
+  const sourceLengthMm = number(sourceLengthCell.value);
+  const sourceLengthIsFormula = Boolean(sourceLengthCell.value && typeof sourceLengthCell.value === "object"
+    && ("formula" in sourceLengthCell.value || "sharedFormula" in sourceLengthCell.value));
   const profileCode = `WB-${digest(`${filename}|${sheet.name}|${sourceCode}`)}`;
   const baselinePrice = priceCol ? number(row.getCell(priceCol).value) : null;
   const baselinePriceUsd = priceUsdCol ? number(row.getCell(priceUsdCol).value) : null;
@@ -264,6 +291,16 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
     && ratio === null && !sourceCode.includes(".")) return null;
   const ebit = ebitCol ? number(row.getCell(ebitCol).value) : null;
   const codeFolded = fold(`${filename} ${productName} ${text(row.getCell(4).value)}`);
+  const sourceNote = rawValues.find((value): value is string => typeof value === "string"
+    && /nhan cong|san xuat chung|sxc/i.test(fold(value))) ?? "";
+  const noteRate = (label: string) => {
+    const match = fold(sourceNote).match(new RegExp(`${label}\\s*:\\s*(\\d+(?:[.,]\\d+)?)\\s*%?`));
+    if (!match) return null;
+    const rate = Number(match[1].replace(",", "."));
+    return Number.isFinite(rate) ? (rate > 1 ? rate / 100 : rate) : null;
+  };
+  const sourceLaborRate = number(row.getCell(25).value) ?? noteRate("nhan cong");
+  const sourceOverheadRate = number(row.getCell(26).value) ?? noteRate("(?:san xuat chung|sxc)");
   const lengthHeader = labels[lengthCol - 1] ?? "";
   const structureType = filename === "GLT.xlsx" ? "GLT" : filename.startsWith("CLT") ? "CLT" : null;
   const woodSpecies = /spruce/.test(codeFolded) ? "SPRUCE" : /ash/.test(codeFolded) ? "ASH" : /oak|soi/.test(codeFolded) ? "OAK" : /thermo/.test(codeFolded) ? "THERMO_PINE" : null;
@@ -294,8 +331,8 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
     workbookRevision: filename.endsWith("_R1.xlsx") ? "R1" : "BASELINE",
     pricingOption: fold(sheet.name).includes("khong son") ? "UNFINISHED"
       : fold(sheet.name).includes("son ht") || fold(sheet.name).includes("son hoan thien") ? "FINISHED" : "SOURCE_DEFINED",
-    sourceLaborRate: number(row.getCell(25).value),
-    sourceOverheadRate: number(row.getCell(26).value),
+    sourceLaborRate,
+    sourceOverheadRate,
     sourceMaterialCostUsd: number(row.getCell(14).value),
     sourceQuotedPriceVnd: number(row.getCell(18).value),
   };
@@ -308,10 +345,11 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
     finishType,
     thicknessMm: number(row.getCell(thicknessCol).value),
     widthMm: number(row.getCell(widthCol).value),
-    // R1 costing sheets often label this column "Dài/m2" or "SL/m2"; it is
-    // yield/count per square metre, not a board length in millimetres.
-    lengthMm: filename.startsWith("CLT") ? number(row.getCell(lengthCol).value)
-      : /dai|length/.test(lengthHeader) && !/m2|sl\//.test(lengthHeader) ? number(row.getCell(lengthCol).value) : null,
+    // Per-area formulas are yield values; only literal TDSW dimensions become physical lengths.
+    lengthMm: filename.startsWith("CLT") || filename === "GLT.xlsx" ? sourceLengthMm
+      : /dai|length/.test(lengthHeader) && !/so luong|sl\//.test(lengthHeader)
+        && !sourceLengthIsFormula && sourceLengthMm !== null && Number.isInteger(sourceLengthMm)
+        && sourceLengthMm > 0 && sourceLengthMm < 10_000 ? sourceLengthMm : null,
     unit: text(row.getCell(unitCol).value) || null,
     sourceCurrency: baselinePriceUsd !== null || baselineCostUsd !== null ? "USD" : baselineCostVnd !== null || baselinePrice !== null ? "VND" : null,
     sourceExchangeRate: fx,
@@ -378,14 +416,25 @@ export async function parseCostingWorkbooks(files: Array<{ filename: string; buf
           if (![profile.thicknessMm, profile.widthMm, profile.lengthMm].some((dimension) => dimension !== null)
             && profile.baselineCostUsd === null && profile.baselineCostVnd === null
             && profile.baselineUnitPriceUsd === null && profile.baselineUnitPriceVnd === null) continue;
-          const catalogProduct = catalog.get(fold(profile.productName));
+          const profileSourceCode = (JSON.parse(profile.bomJson) as { sourceCode?: unknown }).sourceCode;
+          const namedProducts = catalog.byName.get(fold(profile.productName)) ?? [];
+          const matchingNamedProducts = namedProducts.filter((product) =>
+            (profile.thicknessMm === null || product.thicknessMm === profile.thicknessMm)
+            && (profile.widthMm === null || product.widthMm === profile.widthMm)
+            && (profile.lengthMm === null || product.lengthMm === profile.lengthMm));
+          const catalogProduct = (typeof profileSourceCode === "string" ? catalog.bySourceRecordCode.get(profileSourceCode) : undefined)
+            ?? (typeof profileSourceCode === "string" ? catalog.byCode.get(profileSourceCode) : undefined)
+            ?? (matchingNamedProducts.length === 1 ? matchingNamedProducts[0] : undefined)
+            ?? (namedProducts.length === 1 ? namedProducts[0] : undefined);
           if (catalogProduct) {
             profile.thicknessMm ??= catalogProduct.thicknessMm;
             profile.widthMm ??= catalogProduct.widthMm;
             profile.lengthMm ??= catalogProduct.lengthMm;
-            const bom = JSON.parse(profile.bomJson) as Record<string, unknown>;
-            profile.bomJson = JSON.stringify({ ...bom, catalogProductCode: catalogProduct.code,
-              catalogProductDescription: catalogProduct.description });
+            if (catalogProduct.code) {
+              const bom = JSON.parse(profile.bomJson) as Record<string, unknown>;
+              profile.bomJson = JSON.stringify({ ...bom, catalogProductCode: catalogProduct.code,
+                catalogProductDescription: catalogProduct.description });
+            }
           }
           if (filename === "GLT.xlsx") {
             const sourceCode = String((JSON.parse(profile.bomJson) as { sourceCode?: string }).sourceCode ?? "");
@@ -449,24 +498,29 @@ export function calculateWorkbookProfileQuote(input: WorkbookProfileQuoteInput) 
   const values = [input.salesMultiplier, input.masterExchangeRate, input.masterCostPriceRatio];
   if (!values.every(Number.isFinite) || input.salesMultiplier <= 0 || input.masterExchangeRate <= 0
     || input.masterCostPriceRatio <= 0 || input.masterCostPriceRatio > 1) throw new RangeError("Invalid workbook costing parameters");
-  // The workbook supplies the native currency baseline; Pricing's master FX is
-  // an explicit override. Cost/Price is always controlled by the current
-  // master ratio, so the Base Target Price remains anchored to that setting.
   const sourceFx = input.useMasterOverrides ? input.masterExchangeRate : input.sourceExchangeRate;
   const sourceCost = input.useMasterOverrides && input.baselineCostUsd !== null && input.baselineCostUsd !== undefined
     ? input.baselineCostUsd * input.masterExchangeRate
     : input.baselineCostVnd ?? (input.baselineCostUsd !== null && input.baselineCostUsd !== undefined && sourceFx
       ? input.baselineCostUsd * sourceFx : null);
   if (sourceCost === null || sourceCost === undefined || !Number.isFinite(sourceCost)) return { isCalculated: false as const, status: "UNCONFIGURED" as const };
-  const unitPriceVnd = calculateQuotationCosting({ directMaterialCostVnd: sourceCost,
-    costPriceRatio: input.masterCostPriceRatio, salesMultiplier: input.salesMultiplier }).proposedPriceVnd;
+  const sourceUnitPriceVnd = input.baselineUnitPriceVnd
+    ?? (input.baselineUnitPriceUsd !== null && input.baselineUnitPriceUsd !== undefined && sourceFx
+      ? input.baselineUnitPriceUsd * sourceFx : null);
+  if (!input.useMasterOverrides && (sourceUnitPriceVnd === null || !Number.isFinite(sourceUnitPriceVnd) || sourceUnitPriceVnd <= 0)) {
+    return { isCalculated: false as const, status: "UNCONFIGURED" as const };
+  }
+  const unitPriceVnd = input.useMasterOverrides
+    ? calculateQuotationCosting({ directMaterialCostVnd: sourceCost,
+      costPriceRatio: input.masterCostPriceRatio, salesMultiplier: input.salesMultiplier }).proposedPriceVnd
+    : Math.round(sourceUnitPriceVnd! * input.salesMultiplier);
   return {
     isCalculated: true as const,
     unitPriceVnd,
     costBasisVnd: sourceCost,
-    // Approval uses the same unrounded Master anchor used to calculate the
-    // base target. The workbook's own ratio remains source/audit information.
-    approvalCostPriceRatio: input.masterCostPriceRatio,
-    source: input.useMasterOverrides ? "MASTER_OVERRIDE" as const : "WORKBOOK_COST_AT_MASTER_RATIO" as const,
+    approvalCostPriceRatio: input.useMasterOverrides
+      ? input.masterCostPriceRatio
+      : input.baselineCostPriceRatio ?? sourceCost / sourceUnitPriceVnd!,
+    source: input.useMasterOverrides ? "MASTER_OVERRIDE" as const : "WORKBOOK_BASELINE" as const,
   };
 }

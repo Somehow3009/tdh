@@ -21,11 +21,12 @@
 - `PENDING_SALES_MGR`: Cost/Price Ratio <= 54.0%, Sales Multiplier >= 0.95 and < 1.00, and total order value < 500,000,000 VND.
 - `PENDING_EXEC`: Cost/Price Ratio > 54.0%, or Sales Multiplier < 0.95, or total order value >= 500,000,000 VND.
 
-### FR-005: SLA Traffic Light Countdown Timer
-- System MUST display real-time SLA countdown for each RFQ:
-  - 🟢 Green (> 24h)
-  - 🟡 Yellow (< 12h)
-  - 🔴 Red (0h / Overdue)
+### FR-005: Non-intrusive Workflow Reminders
+- The notification center MUST provide neutral reminders when an RFQ needs attention.
+- Reminders MUST NOT display a countdown, traffic-light status, overdue wording, or disruptive toast.
+- Internal stage deadlines and routing rules remain unchanged.
+- Notifications MUST be stored per recipient in SQL Server, deduplicated by source event, and retained after reading or handling; there is no automatic deletion.
+- Recipients MUST be able to mark notifications read or handled, and see those changes across devices.
 
 ### FR-006: Two-Tier Version Control
 - Quotation Versions (`v1.0` .. `v10.0`): Tracked per RFQ as Sales/Customer revises project specs.
@@ -38,7 +39,7 @@
 ### FR-008: Admin Portals & Executive Dashboard
 - Pricing Manager Portal: Manage USD Exchange Rate, raw material prices, VTP packages, Margin Override.
 - Technical Manager Portal: Manage wood yield factors, glue norms, paint area factors.
-- Executive Dashboard: Real-time Group-level KPIs (Total Quotes, Average Margin %, SLA Compliance Rate, Pending Approvals).
+- Executive Dashboard: Real-time Group-level KPIs (Total Quotes, Average Margin %, Pending Approvals).
 
 ## 2. Non-Functional Requirements (NFR)
 

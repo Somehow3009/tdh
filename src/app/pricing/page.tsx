@@ -11,6 +11,7 @@ import { CostCompositionChart } from "../components/AnalyticsCharts";
 import RoleGate from "../components/RoleGate";
 import { formatIctDateTime } from "../lib/dateTime";
 import { useLiveRefresh, useRfqDeepLink } from "../lib/liveRefresh";
+import { useEscapeKey } from "../lib/useEscapeKey";
 
 type Price = { id: string; materialCode: string; materialName: string; unit: string | null; unitPriceVnd: number | null; unitPriceUsd: number | null; priceCurrency: string; materialGroup: string; priceVersion: string; status: string; isActive: boolean };
 type Settings = { USD_VND_RATE: number; COST_PRICE_RATIO: number };
@@ -66,6 +67,8 @@ function PricingPortal() {
   const [busy, setBusy] = useState(false);
   const [priceExportPreview, setPriceExportPreview] = useState(false);
   const [priceExportBusy, setPriceExportBusy] = useState(false);
+  useEscapeKey(() => setPriceExportPreview(false), priceExportPreview);
+  useEscapeKey(() => setHistory(null), Boolean(history));
 
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const token = sessionStorage.getItem("tdh_access_token") ?? "";
@@ -187,7 +190,7 @@ function PricingPortal() {
 
   const isManager = role === "PRICING_MANAGER";
 
-  return <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-8"><div className="mx-auto max-w-7xl">
+  return <main className="w-full"><div className="w-full">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-tdh-700">Phòng Báo giá · {isManager ? "Trưởng phòng" : "Nhân viên"}</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">{isManager && activeView === "prices" ? "Ngân hàng giá vật tư" : isManager ? "Bàn điều hành báo giá" : "Tra cứu ngân hàng giá"}</h1><p className="mt-1 text-sm text-slate-500">{isManager && activeView === "prices" ? "Tra cứu, cập nhật và xuất bản danh mục giá vật tư." : isManager ? "Ưu tiên RFQ chờ xử lý; thông số và danh mục giá nằm trong phần quản trị." : "Tra cứu SKU, cập nhật bản nháp và gửi đề xuất giá cho quản lý."}</p></div><div className="flex items-center gap-3"><div className="rounded-xl bg-slate-50 px-4 py-2 text-right"><p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Mã vật tư</p><p className="text-lg font-bold tabular-nums text-slate-900">{money.format(total)}</p></div></div></header>
 
     {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-800">{error}</p>}

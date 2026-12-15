@@ -314,13 +314,13 @@ test("explains Executive precedence without assigning mixed-risk discounts to Sa
   const mixedRiskReason = explainRfqApproval(0.5406, 0.96, 243_000_000);
   assert.match(mixedRiskReason, /Chiết khấu 4\.0%/);
   assert.match(mixedRiskReason, /Cost\/Price gốc 54\.06% > 54%/);
-  assert.match(mixedRiskReason, /Sếp Hiếu/);
-  assert.doesNotMatch(mixedRiskReason, /Chị Dung|Giám đốc Sales/);
+  assert.match(mixedRiskReason, /Tổng Giám đốc/);
+  assert.doesNotMatch(mixedRiskReason, /Giám đốc Điều hành và Kinh doanh/);
 
-  assert.match(explainRfqApproval(0.54, 0.96, 243_000_000), /Chị Dung/);
-  assert.match(explainRfqApproval(0.54, 0.94, 243_000_000), /Sếp Hiếu/);
+  assert.match(explainRfqApproval(0.54, 0.96, 243_000_000), /Giám đốc Điều hành và Kinh doanh/);
+  assert.match(explainRfqApproval(0.54, 0.94, 243_000_000), /Tổng Giám đốc/);
   assert.match(explainRfqApproval(0.54, 1.18, 243_000_000), /AUTO_APPROVED/);
-  assert.match(explainRfqApproval(0.54, 1.18, 500_000_000), /Sếp Hiếu/);
+  assert.match(explainRfqApproval(0.54, 1.18, 500_000_000), /Tổng Giám đốc/);
 });
 
 test("returns UNCONFIGURED for product categories and wood species without approved catalog mappings", () => {

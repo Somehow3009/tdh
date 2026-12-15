@@ -4,11 +4,11 @@ const approvalStatusLabels: Record<string, string> = {
   CALCULATED: "Đã tính giá",
   REVISION: "Đang chỉnh sửa",
   AUTO_APPROVED: "Tự động duyệt",
-  PENDING_SALES_MGR: "Chờ Chị Dung duyệt",
+  PENDING_SALES_MGR: "Chờ Giám đốc Điều hành và Kinh doanh duyệt",
   PENDING_PRICING: "Chờ Phòng Báo giá",
   PENDING_PRICING_MGR: "Chờ Trưởng phòng Báo giá",
-  PENDING_EXEC: "Chờ Sếp Hiếu duyệt",
-  PENDING_PRICING_AND_EXEC: "Chờ Báo giá và Điều hành duyệt",
+  PENDING_EXEC: "Chờ Tổng Giám đốc duyệt",
+  PENDING_PRICING_AND_EXEC: "Chờ Báo giá và Tổng Giám đốc duyệt",
   CUSTOM_SPEC_PENDING: "Quy cách ngoài Catalog · Đang thẩm định",
   UNCONFIGURED: "Chưa đủ dữ liệu tính giá",
   APPROVED: "Đã duyệt",
@@ -21,15 +21,11 @@ export function approvalStatusLabel(status: string): string {
   return approvalStatusLabels[status] ?? status.replaceAll("_", " ");
 }
 
-export function slaStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    GREEN: "Trong hạn",
-    YELLOW: "Sắp trễ",
-    RED: "Quá hạn",
-    COMPLETE: "Hoàn tất",
-    PAUSED: "Tạm dừng",
-  };
-  return labels[status] ?? status;
+export function statusBadgeClass(status: string): string {
+  if (["AUTO_APPROVED", "APPROVED", "WON", "GREEN", "COMPLETE"].includes(status)) return "tdh-badge-positive";
+  if (["REJECTED", "LOST", "RED", "OVERDUE"].includes(status)) return "tdh-badge-danger";
+  if (status.startsWith("PENDING_") || ["DRAFT", "CUSTOM_SPEC_PENDING", "UNCONFIGURED", "YELLOW", "PAUSED"].includes(status)) return "tdh-badge-warning";
+  return "border-slate-200 bg-slate-100 text-slate-700";
 }
 
 export function departmentLabelVi(department: string | null | undefined): string {
@@ -38,7 +34,7 @@ export function departmentLabelVi(department: string | null | undefined): string
     SALES: "Kinh doanh",
     TECHNICAL: "Kỹ thuật",
     PRICING: "Báo giá",
-    EXECUTIVE: "Ban Điều hành",
+    EXECUTIVE: "Tổng Giám đốc",
     COMPLETE: "Hoàn tất",
   };
   return labels[department] ?? department;

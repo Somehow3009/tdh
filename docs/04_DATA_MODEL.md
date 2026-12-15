@@ -2,6 +2,8 @@
 
 > **Current SQL Server implementation:** `prisma/schema.prisma` is authoritative. Primary keys and database foreign keys use SQL Server `BIGINT`; APIs serialize those IDs as decimal strings to preserve the full 64-bit range in JavaScript clients. Domain values that were modeled as Prisma enums are stored as strings, validated by application constants, and protected by SQL Server `CHECK` constraints in the initial migration. The PostgreSQL DDL below is a legacy design reference, not a script to apply to SQL Server. Keep these constraints in future reviewed migrations because Prisma's schema language does not model `CHECK` constraints.
 
+`ProductCostingProfileAudit` stores before/after field values, import batch, backup reference, actor, and separate Technical/Pricing approvers for profile imports. The importer is dry-run by default and only writes after explicit apply flags and active-role checks. These application controls do not prevent direct SQL updates; database credentials and grants must be restricted separately by the DBA.
+
 ## 1. DBML Specification
 ```dbml
 Enum DepartmentCode {

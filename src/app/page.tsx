@@ -2,21 +2,38 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { clearLocalSession, destinationForRole, readSessionUser, tokenExpiresAt } from "./lib/authSession";
+import { clearLocalSession, destinationForRole, inspectSession } from "./lib/authSession";
 
 export default function HomePage() {
   const router = useRouter();
+
   useEffect(() => {
-    const token = sessionStorage.getItem("tdh_access_token") ?? "";
-    const user = readSessionUser();
-    const expiresAt = tokenExpiresAt(token);
-    if (!token || !user || (expiresAt !== null && expiresAt <= Date.now())) {
+    const session = inspectSession();
+    if (session.status !== "valid") {
+      clearLocalSession();
+      router.replace(session.status === "expired" ? "/login?reason=expired" : "/login");
+      return;
+    }
+
+    const destination = destinationForRole(session.user);
+    if (destination === "/login") {
       clearLocalSession();
       router.replace("/login");
       return;
     }
-    router.replace(destinationForRole(user));
+
+    router.replace(destination);
   }, [router]);
 
-  return <main className="grid min-h-screen place-items-center bg-slate-50"><div className="text-center"><div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-tdh-700 font-bold text-white">TD</div><p className="mt-4 text-sm font-medium text-slate-700">Đang mở không gian làm việc…</p></div></main>;
+  return (
+    <main aria-busy="true" className="grid min-h-screen place-items-center bg-slate-50 px-4">
+      <div role="status" aria-live="polite" className="flex items-center gap-3 text-sm font-medium text-slate-700">
+        <svg aria-hidden="true" className="h-5 w-5 shrink-0 animate-spin text-tdh-700" viewBox="0 0 24 24" fill="none">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"/>
+        </svg>
+        <span>Đang kiểm tra phiên đăng nhập…</span>
+      </div>
+    </main>
+  );
 }

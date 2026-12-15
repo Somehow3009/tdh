@@ -125,7 +125,7 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
   row += 2;
   sheet.mergeCells(`A${row}:F${row}`); sheet.getCell(`A${row}`).value = "CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH";
   sheet.mergeCells(`G${row}:L${row}`); sheet.getCell(`G${row}`).value = "ĐẠI DIỆN KHÁCH HÀNG";
-  row++; sheet.mergeCells(`A${row}:F${row}`); sheet.getCell(`A${row}`).value = "Giám đốc Điều hành";
+  row++; sheet.mergeCells(`A${row}:F${row}`); sheet.getCell(`A${row}`).value = "Tổng Giám đốc";
   sheet.mergeCells(`G${row}:L${row}`); sheet.getCell(`G${row}`).value = "Ký và ghi rõ họ tên";
   row += 4; sheet.mergeCells(`A${row}:L${row}`); sheet.getCell(`A${row}`).value = input.approvalStatus === "APPROVED" || input.approvalStatus === "AUTO_APPROVED" ? "" : "DỰ THẢO (DRAFT)";
   sheet.getCell(`A${row}`).font = { bold: true, size: 28, color: { argb: "33B91C1C" } }; sheet.getCell(`A${row}`).alignment = { horizontal: "center" };

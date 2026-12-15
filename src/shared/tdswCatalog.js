@@ -1,15 +1,30 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TDSW_RUNTIME_CATEGORY_LABELS = exports.TDSW_R1_CATEGORY_LABELS = exports.TDSW_RUNTIME_WORKBOOKS = exports.TDSW_R1_WORKBOOKS = void 0;
-/** Source of truth for the currently approved TDSW R1 quoting catalogue. */
+exports.TDSW_RUNTIME_CATEGORY_LABELS = exports.TDSW_R1_CATEGORY_LABELS = exports.TDSW_SALES_SELECTABLE_WORKBOOKS = exports.TDSW_RUNTIME_WORKBOOKS = exports.TDSW_LEGACY_WORKBOOKS = exports.TDSW_R1_WORKBOOKS = void 0;
+/** TDSW workbook catalogue shared with TypeScript/CommonJS consumers. */
+/** Current TDSW workbook sources used for new sales quotations. */
 exports.TDSW_R1_WORKBOOKS = [
     "1- Van vach trong_R1.xlsx",
     "2- Van san trong nha_R1.xlsx",
     "3- Van vach ngoai_R1.xlsx",
     "4- Decking_R1.xlsx",
 ];
-/** Workbooks whose configured profiles may be offered to Sales at runtime. */
+exports.TDSW_LEGACY_WORKBOOKS = [
+    "5- 0622 Van vach trong.xlsx",
+    "6- 0622 Van vach ngoai Thong Thermo.xlsx",
+    "7- 0618 Decking Thong Thermo.xlsx",
+    "8- 0622 Decking Ash Thermo.xlsx",
+    "9- 0622 Flooring.xlsx",
+];
+/** Profiles retained for calculations, imports, and compatibility with existing RFQs. */
 exports.TDSW_RUNTIME_WORKBOOKS = [
+    ...exports.TDSW_R1_WORKBOOKS,
+    ...exports.TDSW_LEGACY_WORKBOOKS,
+    "GLT.xlsx",
+    "CLT - Go Spruce.xlsx",
+];
+/** Workbooks whose configured profiles may be selected for new sales quotations. */
+exports.TDSW_SALES_SELECTABLE_WORKBOOKS = [
     ...exports.TDSW_R1_WORKBOOKS,
     "GLT.xlsx",
     "CLT - Go Spruce.xlsx",

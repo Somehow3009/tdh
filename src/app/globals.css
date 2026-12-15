@@ -4,21 +4,50 @@
 
 :root {
   color-scheme: light;
-  --tdh-brand-primary: #1e5b44;
-  --tdh-brand-accent: #c65e1b;
+  --tdh-primary: #f47920;
+  --tdh-primary-hover: #d96512;
+  --tdh-primary-active: #c2560b;
+  --tdh-primary-soft: #fff7ed;
+  --tdh-primary-border: #fdba74;
+  --tdh-dark-accent: #1e293b;
   --tdh-page: #f8fafc;
+  --tdh-surface: #ffffff;
+  --tdh-surface-subtle: #f1f5f9;
   --tdh-border: #e2e8f0;
+  --tdh-text: #0f172a;
+  --tdh-text-muted: #475569;
+  --tdh-text-subtle: #64748b;
+  --tdh-positive: #15803d;
+  --tdh-positive-bg: #f0fdf4;
+  --tdh-positive-border: #bbf7d0;
+  --tdh-warning: #b45309;
+  --tdh-warning-bg: #fffbeb;
+  --tdh-warning-border: #fde68a;
+  --tdh-danger: #b91c1c;
+  --tdh-danger-bg: #fef2f2;
+  --tdh-danger-border: #fecaca;
 }
 
 @layer base {
   html { background: var(--tdh-page); }
-  body { margin: 0; background: var(--tdh-page); color: #0f172a; font-family: Arial, Helvetica, sans-serif; }
-  :focus-visible { outline: 2px solid var(--tdh-brand-primary); outline-offset: 2px; }
+  body { margin: 0; background: var(--tdh-page); color: var(--tdh-text); font-family: Arial, Helvetica, sans-serif; font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--tdh-primary); outline-offset: 2px; }
   button, input, select, textarea { font: inherit; }
+  input[type="number"], time, output, .tabular-nums { font-variant-numeric: tabular-nums; }
+  .sales-form select { color: var(--tdh-text); }
+  .sales-form select:has(option:checked:disabled) { color: #94a3b8; }
+  .sales-form select option:not(:disabled) { color: var(--tdh-text); }
 }
 
 @layer components {
-  .tdh-card { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
-  .tdh-primary-button { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-tdh-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-tdh-800 disabled:cursor-not-allowed disabled:opacity-50; }
+  .tdh-card { @apply rounded-xl border border-slate-200 bg-white; }
+  .tdh-primary-button { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-tdh-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-tdh-800 active:bg-tdh-900 disabled:cursor-not-allowed disabled:opacity-50; }
   .tdh-secondary-button { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50; }
+  .tdh-badge-positive { color: var(--tdh-positive); background: var(--tdh-positive-bg); border-color: var(--tdh-positive-border); }
+  .tdh-badge-warning { color: var(--tdh-warning); background: var(--tdh-warning-bg); border-color: var(--tdh-warning-border); }
+  .tdh-badge-danger { color: var(--tdh-danger); background: var(--tdh-danger-bg); border-color: var(--tdh-danger-border); }
+  .app-modal-header { @apply flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4; }
+  .app-modal-footer { @apply flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4; }
 }
+
+.app-shell { background: var(--tdh-page); }

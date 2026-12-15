@@ -43,7 +43,6 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
   const { format: formatMoney } = useCurrency();
   const [detail, setDetail] = useState<Details | null>(null);
   const [role, setRole] = useState("");
-  const [remaining, setRemaining] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -58,17 +57,6 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
   }, [quotationId]);
   useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được RFQ"))); }, [refresh]);
   useLiveRefresh(() => refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được RFQ"))));
-
-  useEffect(() => {
-    const update = () => {
-      if (!detail?.slaDeadline) { setRemaining("Chưa thiết lập hạn SLA"); return; }
-      const ms = new Date(detail.slaDeadline).getTime() - Date.now();
-      const hours = Math.floor(Math.max(0, ms) / 3_600_000);
-      const minutes = Math.floor((Math.max(0, ms) % 3_600_000) / 60_000);
-      setRemaining(ms <= 0 ? "Đã quá hạn" : `${hours} giờ ${minutes} phút còn lại`);
-    };
-    update(); const timer = window.setInterval(update, 60_000); return () => window.clearInterval(timer);
-  }, [detail]);
 
   async function decide(decision: "APPROVE" | "REJECT") {
     const reason = decision === "REJECT" ? rejectionReason.trim() : undefined;
@@ -111,9 +99,9 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
       { label: "Gross Margin (Lợi nhuận gộp / Giá chào)", value: `${roundPercent(detail.grossMarginPercent ?? 0).toFixed(2)}%` },
     ] : []),
   ] : [];
-  return <RfqDetailShell label="Chi tiết" title={`${detail?.rfqCode ?? "Đang tải hồ sơ RFQ"} · Chi tiết`} subtitle={detail ? `${detail.customerName} · ${detail.productCategory} / ${detail.specType} / ${detail.woodFaceType}` : "Executive"}
-    version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} sla={detail?.slaStatus} masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
-    footer={<div className="flex flex-wrap items-center justify-between gap-3"><span className="text-sm text-slate-600">{remaining}</span><CurrencySelector />{canApprove && <div className="flex flex-1 flex-wrap items-center justify-end gap-2"><input aria-label="Lý do từ chối hoặc yêu cầu chỉnh sửa" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Ghi chú khi từ chối / yêu cầu sửa" className="min-w-56 rounded-lg border px-3 py-2.5 text-sm"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 font-semibold text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white"><ActionIcon name="check"/>Phê duyệt</button></div>}</div>}>
+  return <RfqDetailShell label="Chi tiết" title={`${detail?.rfqCode ?? "Đang tải hồ sơ RFQ"} · Chi tiết`} subtitle={detail ? `${detail.customerName} · ${detail.productCategory} / ${detail.specType} / ${detail.woodFaceType}` : "Tổng Giám đốc"}
+    version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
+    footer={<div className="flex flex-wrap items-center justify-between gap-3"><CurrencySelector />{canApprove && <div className="flex flex-1 flex-wrap items-center justify-end gap-2"><input aria-label="Lý do từ chối hoặc yêu cầu chỉnh sửa" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Ghi chú khi từ chối / yêu cầu sửa" className="min-w-56 rounded-lg border px-3 py-2.5 text-sm"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 font-semibold text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white"><ActionIcon name="check"/>Phê duyệt</button></div>}</div>}>
     {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}
     {!detail && !error && <p className="text-sm text-slate-500">Đang tải dữ liệu…</p>}
     {detail && tab === "overview" && <div className="space-y-5">
@@ -124,7 +112,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
         <h3 className="font-semibold text-amber-950">Lý do Cần Phê duyệt</h3>
         <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-amber-900">{approvalReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
       </section>}
-      {canApprove && <section aria-label="Chỉ số đề xuất phê duyệt" className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+      {canApprove && <section aria-label="Chỉ số đề xuất phê duyệt" className="rounded-xl border border-slate-200 bg-slate-50 p-4">
         <h3 className="font-semibold text-slate-900">Thông tin phê duyệt</h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {approvalMetrics.map(({ label, value }) => <div key={label} className="rounded-lg bg-white p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-semibold">{value}</p></div>)}

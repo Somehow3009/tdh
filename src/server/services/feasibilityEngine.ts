@@ -1,4 +1,11 @@
 import { deriveDimensionGuardrails, isWithinDimensionGuardrails, type ProductDimensions } from "./productDimensions";
+import {
+  normalizeProfileAttribute,
+  normalizedFinishType,
+  profileBoardStructure,
+  profileCoreMaterial,
+  profileWoodSpecies,
+} from "../../shared/productProfileMatching";
 
 export type FeasibilityProfile = {
   profileCode: string;
@@ -49,10 +56,7 @@ const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/
 
 function normalizedFinish(value: string | null | undefined): string | null {
   if (!value) return null;
-  const normalized = value.toUpperCase();
-  if (normalized === "NONE" || normalized === "UNFINISHED") return "UNFINISHED";
-  if (normalized === "FINISHED" || normalized === "FINISHED_WITH_ACCESSORIES") return "FINISHED";
-  return normalized;
+  return normalizedFinishType(value);
 }
 
 function isPriceable(profile: FeasibilityProfile): boolean {
@@ -107,26 +111,29 @@ export function assessProductFeasibility(input: {
   profiles: FeasibilityProfile[];
   woodSpecies?: string;
   structureType?: string;
+  coreMaterial?: string;
   finishType?: string;
 }): FeasibilityResult {
   const categoryProfiles = input.profiles.filter((profile) => profile.productCategory === input.productCategory);
+  const hasExplicitFinishVariants = categoryProfiles.some((profile) => profile.finishType === "NONE" || profile.finishType === "FINISHED");
   const compatibleProfiles = categoryProfiles.filter((profile) =>
-    (!input.woodSpecies || !profile.woodSpecies || profile.woodSpecies.toUpperCase() === input.woodSpecies.toUpperCase())
-    && (!input.structureType || !profile.structureType || profile.structureType.toUpperCase() === input.structureType.toUpperCase())
-    && (input.finishType === undefined || profile.finishType === null
-      || normalizedFinish(profile.finishType) === normalizedFinish(input.finishType)));
-  const dimensioned = categoryProfiles.filter((profile) => profileDimensions(profile) !== null);
+    (!input.woodSpecies || profileWoodSpecies(profile) === input.woodSpecies.toUpperCase())
+    && (!input.structureType || profileBoardStructure(profile) === input.structureType.toUpperCase())
+    && (!input.coreMaterial || normalizeProfileAttribute(profileCoreMaterial(profile)) === normalizeProfileAttribute(input.coreMaterial))
+    && (input.finishType === undefined || (hasExplicitFinishVariants
+      ? normalizedFinish(profile.finishType) === normalizedFinish(input.finishType)
+      : normalizedFinish(input.finishType) === "FINISHED" && profile.finishType === null)));
+  const dimensioned = compatibleProfiles.filter((profile) => profileDimensions(profile) !== null);
   const dimensionGuardrails = deriveDimensionGuardrails(dimensioned);
   const isWithinFactoryLimits = isWithinDimensionGuardrails(input.dimensions, dimensionGuardrails);
-  const exact = compatibleProfiles.filter((profile) => profileDimensions(profile) !== null).some((profile) => {
+  const exact = dimensioned.some((profile) => {
     const dims = profileDimensions(profile)!;
     return dims.thicknessMm === input.dimensions.thicknessMm
       && dims.widthMm === input.dimensions.widthMm
       && dims.lengthMm === input.dimensions.lengthMm
       && isPriceable(profile);
   });
-  const compatibleDimensioned = compatibleProfiles.filter((profile) => profileDimensions(profile) !== null);
-  const standardProfiles = (compatibleDimensioned.length ? compatibleDimensioned : dimensioned).filter(isPriceable);
+  const standardProfiles = dimensioned.filter(isPriceable);
   const nearestStandard = closestProfile(input.dimensions, standardProfiles);
   const engineered = categoryProfiles.find((profile) => {
     const normalized = coreText(profile);
