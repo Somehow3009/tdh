@@ -127,10 +127,12 @@ test("calculates total order value from rounded unit price", () => {
   assert.equal(calculateTotalOrderValue(1_315_000, 150), 197_250_000);
 });
 
-test("routes exception profiles directly to Executive only when BOM recalculation is not required", () => {
+test("routes approval requests directly to their approver when BOM recalculation is not required", () => {
   assert.equal(resolveInitialRfqStage("PENDING_EXEC", false), "EXECUTIVE");
   assert.equal(resolveInitialRfqStage("PENDING_EXEC", true), "TECHNICAL");
-  assert.equal(resolveInitialRfqStage("PENDING_SALES_MGR", false), "TECHNICAL");
+  assert.equal(resolveInitialRfqStage("PENDING_SALES_MGR", false), "SALES");
+  assert.equal(resolveInitialRfqStage("PENDING_SALES_MGR", true), "TECHNICAL");
+  assert.equal(resolveInitialRfqStage("AUTO_APPROVED", false), "TECHNICAL");
   assert.equal(resolveRfqApprovalStatus(0.54, 0.95, 499_999_999), "PENDING_SALES_MGR");
   assert.equal(resolveRfqApprovalStatus(0.54, 0.949, 100_000_000), "PENDING_EXEC");
   assert.equal(resolveRfqApprovalStatus(0.541, 1, 100_000_000), "PENDING_EXEC");

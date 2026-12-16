@@ -24,10 +24,12 @@
 - Compact large monetary values in tỷ on dashboards and analytics. Clicking a compact amount reveals the exact VND amount and its Vietnamese words.
 - Refresh actions use an icon and visibly indicate loading and completion; show loading feedback while dashboard and history data are fetched.
 - Display the TranDuc homes logo on a light surface with its original aspect ratio, `object-contain`, accessible alt text, and a text fallback if the image cannot load.
+- Use a profile-symbol avatar fallback until user-managed avatar images are available.
 - Keep terminology consistent across UI and documentation: **Tổng Giám đốc**, **Giám đốc Điều hành và Kinh doanh**, **Quản lý Kỹ thuật**, and **Quản lý Báo giá**.
 
 ## 4. Shared Application Shell and Page Layout
 - Authenticated business pages use the shared `AppShell`; it supplies the role label, breadcrumb, responsive navigation, user identity, and sign-out control.
+- Breadcrumbs reflect the active workspace section and role; dashboard refresh and last-updated controls stay compact, while quotation-list refresh remains in the list toolbar.
 - Navigation items are filtered by the current role/department. This is presentation only; existing `RoleGate` authorization remains authoritative and unchanged.
 - Desktop navigation can collapse to icon labels; mobile navigation opens as a drawer. Both retain the TranDuc homes brand.
 - Center page content in a maximum width of 1440px with consistent responsive padding. Page-specific headings retain an `h1`, one-line description, and any relevant page actions or status.

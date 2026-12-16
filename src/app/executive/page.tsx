@@ -24,6 +24,7 @@ function ExecutiveDashboard() {
   const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
   const [section, setSection] = useState<ExecutiveSection>("overview");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const requestInFlight = useRef(false);
   function changeSection(next: ExecutiveSection) {
@@ -39,9 +40,10 @@ function ExecutiveDashboard() {
     window.addEventListener(EXECUTIVE_SECTION_EVENT, handleSectionChange);
     return () => window.removeEventListener(EXECUTIVE_SECTION_EVENT, handleSectionChange);
   }, []);
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (manual = false) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
+    if (manual) setRefreshing(true);
     const token = sessionStorage.getItem("tdh_access_token") ?? "";
     try {
       const response = await fetch("/api/v1/analytics/dashboard-summary", { headers: { Authorization: `Bearer ${token}` } });
@@ -49,14 +51,24 @@ function ExecutiveDashboard() {
       if (!response.ok) throw new Error(body.error ?? "Không tải được analytics");
       setDashboard(body as Dashboard); setError(""); setLastUpdated(new Date());
     } catch (cause) { setError(friendlyErrorMessage(cause, "Không tải được tổng quan")); }
-    finally { setLoading(false); requestInFlight.current = false; }
+    finally { setLoading(false); setRefreshing(false); requestInFlight.current = false; }
   }, []);
   useEffect(() => { void loadDashboard(); }, [loadDashboard]);
   useLiveRefresh(loadDashboard);
   return <main className="w-full text-slate-900">
-    <header className="mb-2 flex justify-end">
-      {lastUpdated && <p className="text-[11px] text-slate-400" aria-live="polite">Cập nhật lúc {lastUpdated.toLocaleTimeString("vi-VN")}</p>}
-    </header>
+    {section !== "rfqs" && <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-xl font-semibold tracking-tight text-slate-900">{section === "analytics" ? "Phân tích" : "Tổng quan"}</h1>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-slate-400" aria-live="polite">
+          {refreshing ? "Đang cập nhật…" : lastUpdated ? `Cập nhật lúc ${lastUpdated.toLocaleTimeString("vi-VN")}` : ""}
+        </span>
+        <button type="button" aria-label="Làm mới dữ liệu điều hành" title="Làm mới dữ liệu điều hành" disabled={loading || refreshing}
+          onClick={() => void loadDashboard(true)}
+          className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          <ActionIcon name="refresh" className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}/>
+        </button>
+      </div>
+    </header>}
     {error && <p role="alert" className="mb-5 rounded-xl bg-rose-50 p-4 text-rose-700">{error}</p>}
     {loading && !dashboard && <div role="status" className="flex min-h-44 items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-600"><ActionIcon name="refresh" className="h-5 w-5 animate-spin"/>Đang tải dữ liệu điều hành…</div>}
     {section === "overview" && dashboard && <div className="space-y-5">

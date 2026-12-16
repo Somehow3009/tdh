@@ -50,7 +50,7 @@ import { missingNotificationCandidates, type NotificationCandidate } from "../se
 import { ApprovalStatus } from "../../shared/domainEnums";
 import { parseId } from "../utils/ids";
 import { stringifyWithBigInt } from "../utils/json";
-import { canCreateQuotation, canModifyOwnQuotation, canReviseQuotationStatus, isClosedQuotationStatus, salesManagerQuotationScope } from "../services/quotationPermissions";
+import { canCreateQuotation, canModifyOwnQuotation, canReviseQuotationStatus, isClosedQuotationStatus, salesManagerApprovalScope, salesManagerQuotationScope } from "../services/quotationPermissions";
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -375,9 +375,7 @@ router.get("/notifications", asyncReadRoute(async (request, response) => {
     select: { id: true, rfqCode: true, approvalStatus: true, stageStartedAt: true, createdAt: true },
   }) : [];
   const exceptionWhere: Prisma.RfqQuotationWhereInput | null = role === "SALES_MANAGER"
-    ? { approvalStatus: "PENDING_SALES_MGR", currentStageDepartment: "SALES", createdBy: { departmentCode: "SALES" },
-        OR: [{ assignedManagerId: userId }, { assignedManagerId: null, createdBy: { managerId: userId } },
-          ...(isDesignatedManager ? [{ assignedManagerId: null, createdBy: { managerId: null } }] : [])] }
+    ? salesManagerApprovalScope(userId, isDesignatedManager)
     : role === "EXECUTIVE"
       ? { createdBy: { departmentCode: "SALES" }, ...executiveApprovalRfqScope(userId, isDesignatedManager) }
       : null;
@@ -716,9 +714,10 @@ analyticsRouter.get("/dashboard-summary", async (request: AuthenticatedRequest, 
   const pipelineStatuses = ["AUTO_APPROVED", "APPROVED", "PENDING_SALES_MGR", "PENDING_PRICING_AND_EXEC", "PENDING_PRICING", "PENDING_EXEC", LEGACY_PENDING_PRICING_STATUS];
   const monthly = Array.from({ length: 12 }, (_, index) => { const date = new Date(Date.UTC(ictYear, ictMonth - 11 + index, 1)); return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`; });
   if (role === "SALES_MANAGER") {
+    const isDesignatedSalesManager = await designatedApproverId("SALES_MANAGER") === request.auth!.userId;
     const [salesRanking, discountApprovals, salesPipeline, salesRecognized, salesDeals, salesQuoteCount, salesCategoryRows, salesApprovalRows, salesMonthlyRows, salesWonMonthlyRows, salesWonCategoryRows] = await Promise.all([
       prisma.$queryRaw<Array<{ userId: bigint; salesName: string; rfqCount: number | bigint; revenue: number | bigint | null; wonRevenue: number | bigint | null }>>(Prisma.sql`SELECT TOP (10) u."id" AS userId, u."fullName" AS salesName, COUNT(q."id") AS rfqCount, COALESCE(SUM(CASE WHEN q."approvalStatus" IN (${Prisma.join(pipelineStatuses)}) THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS revenue, COALESCE(SUM(CASE WHEN q."approvalStatus" = 'WON' THEN q."proposedPriceVnd" * q."areaSqm" ELSE 0 END), 0) AS wonRevenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' GROUP BY u."id", u."fullName" ORDER BY revenue DESC`),
-      prisma.rfqQuotation.findMany({ where: { salesMultiplier: { lt: 1 }, approvalStatus: "PENDING_SALES_MGR", ...salesManagerQuotationScope() }, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, rfqCode: true, customerName: true, salesMultiplier: true, proposedPriceVnd: true, areaSqm: true, createdAt: true } }),
+      prisma.rfqQuotation.findMany({ where: salesManagerApprovalScope(request.auth!.userId, isDesignatedSalesManager), orderBy: { createdAt: "desc" }, take: 10, select: { id: true, rfqCode: true, customerName: true, salesMultiplier: true, proposedPriceVnd: true, areaSqm: true, createdAt: true } }),
       prisma.$queryRaw<Array<{ revenue: number | bigint | null }>>(Prisma.sql`SELECT COALESCE(SUM(q."proposedPriceVnd" * q."areaSqm"), 0) AS revenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' AND q."approvalStatus" IN (${Prisma.join(pipelineStatuses)})`),
       prisma.$queryRaw<Array<{ revenue: number | bigint | null }>>(Prisma.sql`SELECT COALESCE(SUM(q."proposedPriceVnd" * q."areaSqm"), 0) AS revenue FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' AND q."approvalStatus" = 'WON'`),
       prisma.$queryRaw<Array<{ status: string; count: number | bigint }>>(Prisma.sql`SELECT q."approvalStatus" AS status, COUNT(*) AS count FROM "RfqQuotation" q JOIN "User" u ON u."id" = q."createdByUserId" WHERE u."departmentCode" = 'SALES' AND q."approvalStatus" IN ('WON', 'LOST') GROUP BY q."approvalStatus"`),
@@ -2653,7 +2652,9 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
         ? "CUSTOM_SPEC_PENDING: provisional price from nearest configured workbook profile; Technical BOM review required"
         : initialStage === "EXECUTIVE"
           ? `Sales submitted an exception RFQ with workbook BOM; sent directly to Executive for approval (multiplier ×${multiplier.toFixed(2)}, Cost/Price ${(actualRatio * 100).toFixed(2)}%)`
-          : "Sales submitted a workbook-profile RFQ; Technical stage started", actionByUserId: request.auth!.userId } });
+          : initialStage === "SALES"
+            ? `Sales submitted a workbook-profile RFQ; sent directly to Sales Manager for approval (multiplier ×${multiplier.toFixed(2)})`
+            : "Sales submitted a workbook-profile RFQ; Technical stage started", actionByUserId: request.auth!.userId } });
     await tx.rfqVersionHistory.create({ data: { quotationId: created.id, version: created.quoteVersion,
       changedByUserId: request.auth!.userId, changeNote: "Workbook costing profile baseline snapshot",
       snapshotJson: stringifyWithBigInt(versionSnapshot) } });
@@ -2981,7 +2982,9 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         rfqId: created.id, fromDepartment: "SALES", toDepartment: initialStage, entryTime: createdAt,
         actionType: "STAGE_START", actionNote: initialStage === "EXECUTIVE"
           ? "Sales submitted RFQ; policy exception sent directly to Executive (BOM and baseline costing are already calculated)"
-          : "Sales submitted RFQ; Technical stage started",
+          : initialStage === "SALES"
+            ? "Sales submitted RFQ; sent directly to Sales Manager for approval (BOM and baseline costing are already calculated)"
+            : "Sales submitted RFQ; Technical stage started",
         actionByUserId: request.auth!.userId,
       } });
       await tx.rfqVersionHistory.create({ data: {

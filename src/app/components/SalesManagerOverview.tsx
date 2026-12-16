@@ -53,15 +53,16 @@ export default function SalesManagerOverview({ onOpenApproval }: { onOpenApprova
   useLiveRefresh(refreshSafely);
   const salesMetrics = data?.salesMetrics;
 
-  return <section className="space-y-5">
-    <header className="flex justify-end">
+  return <section className="space-y-4">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-xl font-semibold tracking-tight text-slate-900">Tổng quan</h1>
       <div className="flex items-center gap-2">
         <span className="text-[11px] text-slate-400" aria-live="polite">
           {refreshing ? "Đang cập nhật…" : lastUpdated ? `Cập nhật lúc ${lastUpdated.toLocaleTimeString("vi-VN")}` : ""}
         </span>
         <button type="button" aria-label="Làm mới số liệu" title="Làm mới số liệu" disabled={refreshing}
           onClick={() => void refresh(true)}
-          className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50">
           <ActionIcon name="refresh" className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}/>
         </button>
       </div>

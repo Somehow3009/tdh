@@ -35,6 +35,18 @@ const routeLabels: Record<string, string> = {
   "/executive": "Tổng quan điều hành",
 };
 
+function pageLabelForUser(user: AppSessionUser, pathname: string, activeSection: WorkspaceSection): string {
+  if (user.role === "SALES_MANAGER" && (pathname === "/sales" || pathname === "/sales-manager")) {
+    return activeSection === "rfqs" ? "Lịch sử báo giá" : "Tổng quan Kinh doanh";
+  }
+  if (user.role === "EXECUTIVE" && pathname === "/executive") {
+    if (activeSection === "analytics") return "Phân tích";
+    if (activeSection === "rfqs") return "Danh sách báo giá";
+    return "Tổng quan điều hành";
+  }
+  return routeLabels[pathname] ?? "Workplace";
+}
+
 function navigationForUser(user: AppSessionUser): NavItem[] {
   if (user.role === "SYSTEM_ADMIN") {
     return [{ href: "/admin/users", label: "Người dùng", icon: "users" }];
@@ -101,10 +113,11 @@ function NavigationLinks({ items, pathname, onNavigate, collapsed = false, activ
 }
 
 function ProfileAvatar() {
-  const [imageFailed, setImageFailed] = useState(false);
-  return imageFailed
-    ? <span className="grid h-10 w-10 place-items-center rounded-full border border-orange-200 bg-orange-50 text-xs font-bold text-orange-800">TDH</span>
-    : <img src={TDH_BRAND_IMAGE_URL} alt="TranDuc homes" onError={() => setImageFailed(true)} className="h-10 w-10 rounded-full border border-slate-200 bg-white p-1.5 object-contain"/>;
+  return <span aria-hidden="true" className="grid h-10 w-10 place-items-center rounded-full border border-orange-200 bg-orange-50">
+    <span className="grid h-7 w-7 place-items-center rounded-full border border-orange-100 bg-white text-orange-700">
+      <ActionIcon name="profile" className="h-4 w-4"/>
+    </span>
+  </span>;
 }
 
 export default function AppShell({ user, onLogout, children }: {
@@ -119,7 +132,7 @@ export default function AppShell({ user, onLogout, children }: {
     : "overview");
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const items = navigationForUser(user);
-  const currentLabel = routeLabels[pathname] ?? "Workplace";
+  const currentLabel = pageLabelForUser(user, pathname, activeSection);
   const roleLabel = roleLabels[user.role] ?? user.role;
 
   useEffect(() => {
@@ -163,17 +176,15 @@ export default function AppShell({ user, onLogout, children }: {
 
   return <div className="app-shell min-h-screen bg-slate-50 text-slate-900">
     <aside className={`fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${collapsed ? "w-[88px]" : "w-64"}`}>
-      <div className={`flex min-h-[76px] items-center border-b border-slate-100 ${collapsed ? "justify-center px-3" : "px-4"}`}>
-        <Brand compact={collapsed}/>
+      <div className="flex min-h-[76px] items-center gap-1 border-b border-slate-100 px-2 py-2">
+        <button type="button" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+          title={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-400">
+          <ActionIcon name={collapsed ? "menuUnfold" : "menuFold"} className="h-5 w-5"/>
+        </button>
+        <div className="min-w-0 flex-1"><Brand compact={collapsed}/></div>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-4">
-        <div className={`mb-3 flex ${collapsed ? "justify-center" : "justify-end"}`}>
-          <button type="button" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
-            title={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-400">
-            <ActionIcon name={collapsed ? "chevronRight" : "chevronLeft"} className="h-3.5 w-3.5"/>
-          </button>
-        </div>
         {!collapsed && <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Không gian làm việc</p>}
         <NavigationLinks items={items} pathname={pathname} onNavigate={() => undefined} collapsed={collapsed} activeSection={activeSection} onSelectSection={selectSection}/>
       </div>
@@ -181,7 +192,7 @@ export default function AppShell({ user, onLogout, children }: {
 
     <div className={`min-w-0 transition-[margin] duration-200 ${collapsed ? "lg:ml-[88px]" : "lg:ml-64"}`}>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button type="button" onClick={() => setMobileOpen(true)} aria-label="Mở điều hướng" aria-expanded={mobileOpen} title="Mở điều hướng"
               className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-700 lg:hidden"><ActionIcon name="menu"/></button>

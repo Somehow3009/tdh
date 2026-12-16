@@ -12,6 +12,7 @@ import { notifyRfqUpdated, useLiveRefresh } from "../lib/liveRefresh";
 import { CurrencySelector, useCurrency } from "../lib/currency";
 import { confirmAction, notifyActionComplete } from "../lib/actionFeedback";
 import ActionIcon from "./ActionIcon";
+import { canSalesManagerDecide } from "../../server/services/approvalPolicy";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/numberFormat";
 
@@ -25,6 +26,7 @@ type Details = {
   costPriceRatioPercent?: number; grossMarginPercent?: number;
   approvalReason?: string;
   slaStatus: string; slaDeadline: string | null; approvalStatus: string; workflowStatus?: string; isCustomSpecPending?: boolean;
+  currentStageDepartment: string | null; completedAt: string | null;
   pricingApprovedAt?: string | null; executiveApprovedAt?: string | null;
   bomItems: Array<{ componentName: string; costCategory: string; thicknessMm: number | null; yieldFactor: number; netVolumeM3: number | null; grossVolumeM3: number | null; totalCostVnd: number }>;
   costBreakdown: Record<string, number> | null;
@@ -84,9 +86,12 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     finally { setBusy(false); }
   }
 
-  const canApprove = (role === "SALES_MANAGER" && detail?.approvalStatus === "PENDING_SALES_MGR")
+  const canApprove = (role === "SALES_MANAGER" && detail !== null && !detail.completedAt
+    && canSalesManagerDecide(detail.approvalStatus, detail.currentStageDepartment))
     || (role === "EXECUTIVE" && ["PENDING_PRICING_AND_EXEC", "PENDING_EXEC"].includes(detail?.approvalStatus ?? ""))
     || (role === "PRICING_MANAGER" && detail?.approvalStatus === "PENDING_PRICING_AND_EXEC");
+  const waitingForSalesStage = role === "SALES_MANAGER" && detail?.approvalStatus === "PENDING_SALES_MGR"
+    && detail.currentStageDepartment !== "SALES" && !detail.completedAt;
   const approvalReasons = detail?.approvalReason ? [detail.approvalReason] : [];
   const approvalMetrics = detail ? [
     { label: detail.items?.length ? "Giá niêm yết gốc toàn đơn" : "Giá niêm yết gốc / m²", value: formatMoney(detail.baseTargetPriceVnd ?? 0, detail.costBreakdown?.exchangeRateUsd) },
@@ -105,6 +110,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}
     {!detail && !error && <p className="text-sm text-slate-500">Đang tải dữ liệu…</p>}
     {detail && tab === "overview" && <div className="space-y-5">
+      {waitingForSalesStage && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Báo giá chưa đến công đoạn Sales để Sales Manager duyệt. Thông báo sẽ xuất hiện khi các công đoạn trước hoàn tất và báo giá được chuyển sang Sales.</p>}
       {detail.isCustomSpecPending && <section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">⚠️ Quy cách ngoài dải tiêu chuẩn — giá tham khảo; chờ P. Kỹ thuật xác nhận BOM trước khi phát hành báo giá.</section>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Khách hàng", detail.customerName], ["Diện tích / số lượng", detailQuantityLabel(detail)], ["Giá trị báo giá", `${formatMoney(detail.proposedTotalVnd ?? detail.proposedPriceVnd * detail.areaSqm, detail.costBreakdown?.exchangeRateUsd)}`], ["Trạng thái", detail.approvalStatus.replaceAll("_", " ")]].map(([label, value]) => <article key={label} className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-semibold text-slate-900">{value}</p></article>)}</div>
       <CostPriceRatioBadge assessment={detail.ratioAssessment} />

@@ -16,8 +16,11 @@ export const PLYWOOD_AREA_FACTOR = 1.1;
 
 export type RfqApprovalStatus = "AUTO_APPROVED" | "PENDING_SALES_MGR" | "PENDING_EXEC";
 
-export function resolveInitialRfqStage(approvalStatus: RfqApprovalStatus, bomRecalculationRequired: boolean): "TECHNICAL" | "EXECUTIVE" {
-  return approvalStatus === "PENDING_EXEC" && !bomRecalculationRequired ? "EXECUTIVE" : "TECHNICAL";
+export function resolveInitialRfqStage(approvalStatus: RfqApprovalStatus, bomRecalculationRequired: boolean): "TECHNICAL" | "SALES" | "EXECUTIVE" {
+  if (bomRecalculationRequired) return "TECHNICAL";
+  if (approvalStatus === "PENDING_EXEC") return "EXECUTIVE";
+  if (approvalStatus === "PENDING_SALES_MGR") return "SALES";
+  return "TECHNICAL";
 }
 
 /** One approval policy shared by quote preview, persistence and revisions. */

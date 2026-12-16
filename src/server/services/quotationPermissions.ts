@@ -19,3 +19,17 @@ export function canReviseQuotationStatus(approvalStatus: string): boolean {
 export function salesManagerQuotationScope(): Prisma.RfqQuotationWhereInput {
   return { createdBy: { departmentCode: "SALES" } };
 }
+
+export function salesManagerApprovalScope(userId: bigint, isDesignatedApprover: boolean): Prisma.RfqQuotationWhereInput {
+  return {
+    approvalStatus: "PENDING_SALES_MGR",
+    currentStageDepartment: "SALES",
+    completedAt: null,
+    createdBy: { departmentCode: "SALES" },
+    OR: [
+      { assignedManagerId: userId },
+      { assignedManagerId: null, createdBy: { managerId: userId } },
+      ...(isDesignatedApprover ? [{ assignedManagerId: null, createdBy: { managerId: null } }] : []),
+    ],
+  };
+}

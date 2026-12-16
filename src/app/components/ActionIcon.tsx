@@ -1,6 +1,6 @@
 import type { ReactNode, SVGProps } from "react";
 
-export type ActionIconName = "download" | "print" | "save" | "plus" | "edit" | "trash" | "check" | "close" | "bolt" | "eye" | "pdf" | "clock" | "lock" | "unlock" | "refresh" | "arrowRight" | "trendDown" | "scale" | "trendUp" | "dashboard" | "chart" | "list" | "users" | "settings" | "file" | "technical" | "money" | "menu" | "logout" | "chevronLeft" | "chevronRight" | "more" | "filter";
+export type ActionIconName = "download" | "print" | "save" | "plus" | "edit" | "trash" | "check" | "close" | "bolt" | "eye" | "pdf" | "clock" | "lock" | "unlock" | "refresh" | "arrowRight" | "trendDown" | "scale" | "trendUp" | "dashboard" | "chart" | "list" | "users" | "profile" | "settings" | "file" | "technical" | "money" | "menu" | "menuFold" | "menuUnfold" | "logout" | "chevronLeft" | "chevronRight" | "more" | "filter";
 
 const iconPaths: Record<ActionIconName, ReactNode> = {
   download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></>,
@@ -26,11 +26,14 @@ const iconPaths: Record<ActionIconName, ReactNode> = {
   chart: <><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></>,
   list: <><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></>,
   users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></>,
+  profile: <><circle cx="12" cy="8" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/></>,
   settings: <><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z" transform="translate(-1 -1) scale(1.08)"/></>,
   file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></>,
   technical: <><path d="m14.7 6.3 3 3M5 19l4.3-4.3M3 21l3-1 12.7-12.7a2.1 2.1 0 0 0-3-3L3 17z"/><path d="m14 4 3 3"/></>,
   money: <><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9h.01M18 15h.01"/></>,
   menu: <><path d="M4 6h16M4 12h16M4 18h16"/></>,
+  menuFold: <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 000 13.8z"/>,
+  menuUnfold: <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM142.4 642.1L298.7 519a8.84 8.84 0 000-13.9L142.4 381.9a8.9 8.9 0 00-14.4 6.9v246.3a8.9 8.9 0 0014.4 7z"/>,
   logout: <><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></>,
   chevronLeft: <path d="m15 18-6-6 6-6"/>,
   chevronRight: <path d="m9 18 6-6-6-6"/>,
@@ -39,5 +42,6 @@ const iconPaths: Record<ActionIconName, ReactNode> = {
 };
 
 export default function ActionIcon({ name, className = "h-4 w-4", ...props }: SVGProps<SVGSVGElement> & { name: ActionIconName }) {
-  return <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>{iconPaths[name]}</svg>;
+  const filledIcon = name === "menuFold" || name === "menuUnfold";
+  return <svg aria-hidden="true" focusable="false" viewBox={filledIcon ? "64 64 896 896" : "0 0 24 24"} fill={filledIcon ? "currentColor" : "none"} stroke={filledIcon ? "none" : "currentColor"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>{iconPaths[name]}</svg>;
 }
