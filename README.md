@@ -28,10 +28,10 @@ The repository does not yet contain a production Dockerfile or deployment manife
 
 ## Private source data
 
-Source workbooks, catalogs, BOQs, PDFs, and CSV exports are intentionally excluded from Git. They may contain internal pricing or customer/project information. The application does not need the original files at runtime after their data has been imported into the database, but workbook import and source-workbook tests do need them.
+Source workbooks, catalogs, BOQs, PDFs, and CSV exports are intentionally kept outside the repository because they may contain internal pricing or customer/project information. The local copies for this workspace are stored in the sibling folder `../tdh-fast-estimation-local-data/`; the application does not need them at runtime after import, but workbook import and source-workbook tests do need them.
 
-- Place the four R1 costing workbooks in a private local folder and set `COSTING_WORKBOOKS_DIR` to that folder before running `npm run db:import-costing-workbooks` or workbook tests.
-- Set `PRICE_BANK_XLSX_PATH` to the local `Ma vat tu + Don gia.xlsx` file before running `npm run db:import-price-bank`.
-- Several workbook tests currently expect the original source files in the project root. Obtain the approved source files separately before running those tests; do not add the files to Git to make CI pass.
+- Put costing source workbooks in `../tdh-fast-estimation-local-data/source-workbooks/`. `COSTING_WORKBOOKS_DIR` can override this default.
+- The Price Bank workbook is expected at `../tdh-fast-estimation-local-data/source-workbooks/Ma vat tu + Don gia.xlsx`; `PRICE_BANK_XLSX_PATH` or the import command's first argument can override it.
+- If the private data folder is missing, obtain the approved source files separately before running workbook tests or import commands; do not add them to Git to make CI pass.
 
 Local `.cursor/`, `.kilo/`, and `.mcp.json` files are also excluded. They configure developer-specific editor or MCP integrations and are not required to build or run the deployed application. `.vscode/settings.json` is retained because it contains shared editor settings.

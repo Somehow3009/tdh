@@ -1,6 +1,6 @@
 /**
  * Read-only costing profile audit. Run with `npm run test:audit`.
- * Writes/replaces COSTING_PROFILE_AUDIT.md; do not run during a read-only audit.
+ * Writes/replaces docs/audits/COSTING_PROFILE_AUDIT.md; do not run during a read-only audit.
  */
 import "dotenv/config";
 import { writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import { calculateWorkbookProfileQuote } from "../src/server/services/costingWorkbook";
 
 const prisma = new PrismaClient();
-const reportPath = path.resolve(process.cwd(), "COSTING_PROFILE_AUDIT.md");
+const reportPath = path.resolve(process.cwd(), "docs", "audits", "COSTING_PROFILE_AUDIT.md");
 const family: Record<string, string> = {
   INDOOR_WALL_CEILING: "Vách/trần trong nhà",
   OUTDOOR_WALL: "Vách ngoài Thermo",

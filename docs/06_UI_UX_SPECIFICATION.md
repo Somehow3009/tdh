@@ -19,6 +19,10 @@
 - Use slate `#1E293B` as the dark secondary accent, with the shared neutral palette: page `#F8FAFC`, surface `#FFFFFF`, subtle surface `#F1F5F9`, border `#E2E8F0`, primary text `#0F172A`, secondary text `#475569`, and muted text `#64748B`.
 - Use positive, warning, and danger semantic colors consistently for approval and RFQ statuses. Do not use the primary brand color to imply a workflow status.
 - Render money, quantities, dimensions, multipliers, and percentages with tabular numerals.
+- Use Vietnamese business terminology consistently in visible UI; label quotations as **báo giá** rather than RFQ. Keep API routes, database fields, and internal identifiers unchanged.
+- Use meaningful icons for compact action buttons and provide a tooltip and accessible label for every icon-only action.
+- Compact large monetary values in tỷ on dashboards and analytics. Clicking a compact amount reveals the exact VND amount and its Vietnamese words.
+- Refresh actions use an icon and visibly indicate loading and completion; show loading feedback while dashboard and history data are fetched.
 - Display the TranDuc homes logo on a light surface with its original aspect ratio, `object-contain`, accessible alt text, and a text fallback if the image cannot load.
 - Keep terminology consistent across UI and documentation: **Tổng Giám đốc**, **Giám đốc Điều hành và Kinh doanh**, **Quản lý Kỹ thuật**, and **Quản lý Báo giá**.
 
@@ -27,17 +31,22 @@
 - Navigation items are filtered by the current role/department. This is presentation only; existing `RoleGate` authorization remains authoritative and unchanged.
 - Desktop navigation can collapse to icon labels; mobile navigation opens as a drawer. Both retain the TranDuc homes brand.
 - Center page content in a maximum width of 1440px with consistent responsive padding. Page-specific headings retain an `h1`, one-line description, and any relevant page actions or status.
+- Data tables use the page's vertical scroll rather than a height-limited inner table; retain horizontal overflow only when a narrow viewport requires it. Paginated lists default to 10 rows and expose 10/20/50-row choices consistently.
+- Keep dates, statuses, quantities, and monetary values on one line with tabular numerals. Descriptive names may truncate with a title tooltip; they must not force numeric columns to wrap.
+- Quotation history uses a compact summary table that fits desktop content width, shows quantities per item in multi-item quotations, and keeps horizontal scrolling for narrow responsive viewports only. Use concise status badges without a duplicate stage line; the full status remains available by tooltip.
 - Use the same shell for Executive, Sales, Pricing, Technical, and administrative workspaces. Keep page-level live refresh in its existing feature component.
 
 ## 5. Sales and Executive Workspaces
-- Put quote creation and RFQ history in the Sales sidebar; label the staff history “RFQ của tôi”.
-- The `SALES_MANAGER` default is a compact overview with KPIs and a collapsible “Hồ sơ chờ duyệt” list. Put quote creation and RFQ history in separate sidebar destinations; keep team-performance details collapsed unless requested.
+- Put quote creation and quotation history in the Sales Staff sidebar; label staff history “Báo giá của tôi”. The `SALES_MANAGER` sidebar contains overview and quotation history only; this role cannot create new quotations.
+- In quotation history, only the Sales Staff user who created a quotation can revise it or record its `WON`/`LOST` outcome. Sales Manager can view all Sales-department quotations and use assigned approval/workflow actions, but must not see edit or deal-outcome controls for staff quotations.
+- A `WON` or `LOST` quotation is read-only: show view/history and authorized PDF actions only; do not show revision or other mutation actions. The Sales quote-detail dialog should use the available desktop width and keep its item table horizontally scrollable on narrow screens.
+- The `SALES_MANAGER` default is an overview of all Sales-department quotations, independent of reporting-line or assignment fields, with KPIs and charts before detailed approval and team data. Show aggregated Sales-department gross-margin and EBIT trends, but keep per-quotation factory costs and margins masked.
 - Keep the Sales quote form visible by default when its sidebar destination is selected. On desktop, use a 7/5 split: customer/product configuration on the left and a sticky quote summary, multiplier, VAT, and submit actions on the right.
 - Keep Sales input in a one-way reading order: customer/project, product and quote items, finishing, then quote summary and submission. Do not use CSS ordering to contradict the DOM/tab order.
 - Use concise Vietnamese sentence-case labels and a consistent type scale. Section headings should not use decorative step numbers; reserve numbering for actual ordered items. Keep short numeric/select controls compact, while customer, project, and product-search fields retain room for meaningful text.
 - Render selected Sales options in primary text color and placeholders in muted text. Replace instructional paragraphs with concise labels and keyboard-accessible tooltips where clarification is needed.
 - Preserve the existing profile-selection rules, API requests, calculations, permissions, and quote lifecycle; layout changes must not infer or replace customer specifications.
-- Executive dashboard uses sidebar navigation for overview, analytics/ranking, and RFQ list. The overview prioritizes key KPIs and pending approvals; show charts only in the analytics detail view. Prefer stable charts without overlapping or transient labels.
+- Executive dashboard uses sidebar navigation for overview, analytics/ranking, and quotation list. Show key KPIs and charts before approval queues or tables; place analysis and refresh icon actions inside the quotation-list panel. Prefer stable charts without overlapping or transient labels.
 
 ## 6. Dialog and Modal Behavior
 - Use a consistent dialog surface with a visible title, separated content/actions where applicable, `role="dialog"` (or `alertdialog` for confirmations), `aria-modal="true"`, and an accessible name.

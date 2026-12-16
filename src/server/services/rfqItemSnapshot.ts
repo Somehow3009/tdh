@@ -59,6 +59,10 @@ export function readRfqItems(value: unknown): RfqItem[] {
     && typeof (item as RfqItem).quantity === "number" && typeof (item as RfqItem).quotedUnitPrice === "number"));
 }
 
+export function multiItemApprovalValueVnd(snapshot: Pick<MultiItemSnapshot, "subtotalVnd">): number {
+  return snapshot.subtotalVnd;
+}
+
 export function readMultiItemSnapshot(snapshotJson: string | null | undefined): MultiItemSnapshot | null {
   if (!snapshotJson) return null;
   try {

@@ -29,16 +29,18 @@ export default function ChangePasswordPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError("");
+    if (!user?.mustChangePassword && !currentPassword) { setError("Vui lòng nhập mật khẩu hiện tại."); return; }
     if (newPassword !== confirmation) { setError("Mật khẩu xác nhận không khớp."); return; }
     setBusy(true);
     try {
-      const response = await fetch("/api/v1/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ currentPassword, newPassword }) });
+      const response = await fetch("/api/v1/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...(user?.mustChangePassword ? {} : { currentPassword }), newPassword }) });
       const body = await readApiPayload(response);
       if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Không đổi được mật khẩu.");
       const updatedUser = parseSessionUser(body.user);
-      if (!updatedUser) throw new Error("Máy chủ chưa xác nhận thay đổi mật khẩu.");
+      if (!updatedUser || typeof body.token !== "string") throw new Error("Máy chủ chưa xác nhận thay đổi mật khẩu.");
       const destination = destinationForRole(updatedUser);
       if (destination === "/login") throw new Error("Tài khoản chưa được cấu hình đúng vai trò.");
+      sessionStorage.setItem("tdh_access_token", body.token);
       sessionStorage.setItem("tdh_user", JSON.stringify(updatedUser));
       window.dispatchEvent(new Event("tdh-auth-changed"));
       router.replace(destination);
@@ -50,8 +52,8 @@ export default function ChangePasswordPage() {
 
   return <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10"><form onSubmit={(event) => void submit(event)} className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 shadow-xl">
     <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-widest text-tdh-700">Bảo mật tài khoản</p><h1 className="mt-2 text-2xl font-bold">Đặt mật khẩu mới</h1></div><button type="button" onClick={logout} className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-700">Đăng xuất</button></div>
-    <p className="mt-2 text-sm text-slate-600">{user?.mustChangePassword ? "Đây là lần đăng nhập đầu tiên. Hãy đổi mật khẩu tạm để tiếp tục." : "Nhập mật khẩu hiện tại và mật khẩu mới của bạn."}</p>
-    <label className="mt-6 block text-sm font-medium">Mật khẩu hiện tại<input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="mt-2 w-full rounded-xl border px-3 py-3" /></label>
+    <p className="mt-2 text-sm text-slate-600">{user?.mustChangePassword ? "Hãy tạo mật khẩu riêng để tiếp tục. Bạn không cần nhập lại mật khẩu tạm." : "Nhập mật khẩu hiện tại và mật khẩu mới của bạn."}</p>
+    {!user?.mustChangePassword && <label className="mt-6 block text-sm font-medium">Mật khẩu hiện tại<input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="mt-2 w-full rounded-xl border px-3 py-3" /></label>}
     <label className="mt-4 block text-sm font-medium">Mật khẩu mới<input required minLength={12} maxLength={128} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-2 w-full rounded-xl border px-3 py-3" /></label>
     <label className="mt-4 block text-sm font-medium">Nhập lại mật khẩu mới<input required minLength={12} maxLength={128} type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-2 w-full rounded-xl border px-3 py-3" /></label>
     <p className="mt-2 text-xs text-slate-500">Tối thiểu 12 ký tự. Nếu quên, liên hệ Admin để được cấp mật khẩu tạm mới.</p>

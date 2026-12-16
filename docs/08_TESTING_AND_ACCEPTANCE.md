@@ -39,3 +39,9 @@ TC-001, TC-002, TC-004, and TC-005 are retained as legacy benchmark cases; valid
 - Re-reading the notification feed does not create duplicate rows for the same recipient and source event.
 - Marking a notification read or handled persists across sessions/devices; handled notifications remain available in full history.
 - The feed can paginate older notifications and does not automatically delete notification records.
+
+## 6. Quotation History and Read-Only Acceptance
+- History tables default to 10 rows, offer 10/20/50 rows per page, and use no height-limited vertical table scrolling.
+- Quotation history fits desktop content width without horizontal scrolling; at narrow viewport widths, only the table container scrolls horizontally. Money, dates, quantities, statuses, and action buttons remain aligned.
+- `WON` and `LOST` quotations expose view/history and authorized PDF actions but no mutation action. Revision and other mutation APIs return HTTP 409 for either final status.
+- Sales quote details use a wide desktop dialog, display all line items, and keep monetary values on one line.

@@ -121,7 +121,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
     const changes = Object.entries(edits).filter(([, edit]) => Object.keys(edit).length > 0).map(([id, edit]) => ({ id, ...edit }));
     if (!changes.length) { setError("Nhập thông số cần cập nhật."); return; }
     if (!changeReason.trim()) { setError("Nhập lý do điều chỉnh BOM trước khi lưu."); return; }
-    if (!await confirmAction("Lưu điều chỉnh BOM và tạo phiên bản RFQ mới?", {
+    if (!await confirmAction("Lưu điều chỉnh BOM và tạo phiên bản báo giá mới?", {
       title: "Lưu BOM", confirmLabel: "Lưu phiên bản mới",
     })) return;
     const previous = details;
@@ -149,7 +149,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
       setChangeReason("");
       await load();
       notifyRfqUpdated();
-      notifyActionComplete("Đã lưu BOM và tạo phiên bản RFQ mới.");
+      notifyActionComplete("Đã lưu BOM và tạo phiên bản báo giá mới.");
     } catch (cause) {
       if (previous) setDetails(previous);
       setError(friendlyErrorMessage(cause, "Không tính lại được BOM"));
@@ -165,7 +165,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
 
   return <RfqDetailShell
     label="Chi tiết BOM kỹ thuật"
-    title={`${details?.rfqCode ?? "RFQ"} · BOM`}
+    title={`${details?.rfqCode ?? "Báo giá"} · BOM`}
     subtitle={`${details?.customerName ?? "Đang tải hồ sơ"} · ${categoryLabels[details?.productCategory ?? ""] ?? details?.productCategory ?? "Kỹ thuật"}`}
     version={details?.quoteVersion}
     status={details?.approvalStatus}
@@ -210,16 +210,16 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             {woodItems.map((item) => <span key={item.id} title={`${item.componentName}: ${formatCompactNumber(item.yieldFactor, 2)} m³ phôi thô / m³ gỗ tinh`} className="rounded-full border bg-white px-2.5 py-1">Hệ số phôi {item.componentName}: {formatCompactNumber(item.yieldFactor, 2)}</span>)}
-            {details.bomItems.length === 0 && <span className="rounded-lg border border-dashed px-3 py-2">RFQ này chưa có bản lưu BOM.</span>}
+            {details.bomItems.length === 0 && <span className="rounded-lg border border-dashed px-3 py-2">Báo giá này chưa có bản lưu BOM.</span>}
           </div>
         </div>
         : <div className="space-y-3">
           <div role="tablist" aria-label="Nhóm BOM" className="flex flex-nowrap gap-2 overflow-x-auto whitespace-nowrap">
             {([["wood", "Gỗ"], ["chemistry", "Keo & sơn"], ["accessories", "Phụ kiện"]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={bomTab === id} onClick={() => setBomTab(id)} className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium ${bomTab === id ? "bg-tdh-700 text-white" : "border text-slate-700"}`}>{label}</button>)}
           </div>
-          <div className="max-h-[58vh] overflow-auto rounded-xl border">
+          <div className="overflow-x-auto rounded-xl border">
             <table className="w-full min-w-[850px] text-left text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-100 text-[11px] text-slate-600"><tr>{[["Thành phần", "📦"], ["Quy cách mm", "📐"], ["Định mức / m²", "⚖️"], ["m³ tinh / đơn", "🪵"], ["Hệ số phôi", "↕"], ["m³ thô / đơn", "🪓"], ["Keo / sơn", "🧪"], ["Xử lý", "♨️"]].map(([label, icon]) => <th key={label} className="whitespace-nowrap px-2 py-2"><ResponsiveColumnHeading label={label} icon={icon}/></th>)}</tr></thead>
+              <thead className="bg-slate-100 text-[11px] text-slate-600"><tr>{[["Thành phần", "📦"], ["Quy cách mm", "📐"], ["Định mức / m²", "⚖️"], ["m³ tinh / đơn", "🪵"], ["Hệ số phôi", "↕"], ["m³ thô / đơn", "🪓"], ["Keo / sơn", "🧪"], ["Xử lý", "♨️"]].map(([label, icon]) => <th key={label} className="whitespace-nowrap px-2 py-2"><ResponsiveColumnHeading label={label} icon={icon}/></th>)}</tr></thead>
               <tbody>{visibleItems.map((item) => {
                 const edit = edits[item.id] ?? {};
                 const isWood = woodCategories.includes(item.costCategory);
@@ -242,7 +242,7 @@ export default function TechnicalBomModal({ quotationId, onClose }: { quotationI
             </table>
           </div>
           {!visibleItems.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-slate-500">Không có thành phần đã lưu trong nhóm này.</p>}
-          <p className="text-[11px] text-slate-500" title="Gỗ thô = gỗ tinh × hệ số phôi. Keo tổng = định mức × diện tích RFQ. Sơn tổng = diện tích phủ trên m² × diện tích RFQ.">Công thức: gỗ thô = gỗ tinh × hệ số phôi · keo / sơn = định mức × diện tích RFQ</p>
+          <p className="text-[11px] text-slate-500" title="Gỗ thô = gỗ tinh × hệ số phôi. Keo tổng = định mức × diện tích báo giá. Sơn tổng = diện tích phủ trên m² × diện tích báo giá.">Công thức: gỗ thô = gỗ tinh × hệ số phôi · keo / sơn = định mức × diện tích báo giá</p>
         </div>}
   </RfqDetailShell>;
 }

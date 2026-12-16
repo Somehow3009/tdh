@@ -127,7 +127,7 @@ export function calculateMultiItemTotals(items: readonly MultiItemQuoteInput[], 
   const approvalStatus = resolveRfqApprovalStatus(
     Math.max(...items.map((item) => item.baselineCostPriceRatio)),
     Math.min(...items.map((item) => item.multiplier)),
-    grandTotalExact,
+    subtotalExact,
     policy,
   );
   return { subtotalVnd, vatRate, vatVnd, grandTotalVnd, approvalStatus };

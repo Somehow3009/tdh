@@ -70,7 +70,7 @@ export function generateCostingSpreadsheet(input: ReportInput, options: { curren
   ]);
   const summaryRows = [
     row(["Metric", "Value", "Unit"], true),
-    row(["RFQ", input.rfqCode, ""]), row(["Customer", input.customerName, ""]),
+    row(["Báo giá", input.rfqCode, ""]), row(["Customer", input.customerName, ""]),
     row(["Product", `${input.productCategory} / ${input.specType} / ${input.woodFaceType}`, ""]),
     row(["Area", input.areaSqm, "m²"]),
     ...financialLabels.map(([key, label]) => row([label, monetaryKeys.has(key) ? toCurrency(breakdown[key]) : breakdown[key], key === "costPriceRatio" || key === "exchangeRateUsd" || key === "grossMarginPercent" ? "value" : `${currency}/m²`])),

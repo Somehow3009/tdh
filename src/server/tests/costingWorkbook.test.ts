@@ -1,11 +1,15 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { TDSW_LEGACY_WORKBOOKS, TDSW_RUNTIME_WORKBOOKS } from "../../shared/tdswCatalog";
 import { profileBoardStructure, profileDisplayName } from "../../shared/productProfileMatching";
 import { calculateWorkbookProfileQuote, parseCostingWorkbooks, workbookProfileCoreMaterial, workbookProfilesForFinishing } from "../services/costingWorkbook";
+import { sourceWorkbooksDirectory } from "../services/sourceWorkbookPaths";
 
 const workbookNames = [...TDSW_RUNTIME_WORKBOOKS];
+const readSourceWorkbook = (filename: string) => readFile(path.join(sourceWorkbooksDirectory(), filename));
 
 const r1WorkbookNames = [
   "1- Van vach trong_R1.xlsx",
@@ -15,7 +19,7 @@ const r1WorkbookNames = [
 ];
 
 test("parses R1 costing options, catalog dimensions and source codes without treating m² yields as board lengths", async () => {
-  const files = await Promise.all(r1WorkbookNames.map(async (filename) => ({ filename, buffer: await readFile(filename) })));
+  const files = await Promise.all(r1WorkbookNames.map(async (filename) => ({ filename, buffer: await readSourceWorkbook(filename) })));
   const imported = await parseCostingWorkbooks(files);
   assert.deepEqual(imported.warnings, []);
   assert.ok(imported.prices.length > 200);
@@ -36,7 +40,7 @@ test("parses R1 costing options, catalog dimensions and source codes without tre
 
 test("keeps the Oak flooring catalog code, length and unfinished price paired for 18 mm profiles", async () => {
   const filename = "2- Van san trong nha_R1.xlsx";
-  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readFile(filename) }]);
+  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readSourceWorkbook(filename) }]);
   const expected = new Map([
     ["1.2.1", [18, 115, 1200, 1_316_000]],
     ["1.2.2", [18, 115, 1500, 1_389_000]],
@@ -63,7 +67,7 @@ test("keeps the Oak flooring catalog code, length and unfinished price paired fo
 
 test("parses Ash 18x115x1200 as a 2-layer H4-backed profile", async () => {
   const filename = "2- Van san trong nha_R1.xlsx";
-  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readFile(filename) }]);
+  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readSourceWorkbook(filename) }]);
   const profile = profiles.find((candidate) => {
     const bom = JSON.parse(candidate.bomJson) as { sourceCode?: string };
     return bom.sourceCode === "1.1.1" && candidate.finishType === "NONE";
@@ -84,7 +88,7 @@ test("keeps formula-based Dài/m2 yields out of lengthMm while retaining literal
     "7- 0618 Decking Thong Thermo.xlsx",
     "8- 0622 Decking Ash Thermo.xlsx",
   ];
-  const files = await Promise.all(filenames.map(async (filename) => ({ filename, buffer: await readFile(filename) })));
+  const files = await Promise.all(filenames.map(async (filename) => ({ filename, buffer: await readSourceWorkbook(filename) })));
   const { profiles } = await parseCostingWorkbooks(files);
   const formulaYields = profiles.filter((profile) => {
     const calculation = JSON.parse(profile.calculationJson) as { sourceValues?: unknown[]; headerLabels?: unknown[] };
@@ -107,7 +111,7 @@ test("keeps formula-based Dài/m2 yields out of lengthMm while retaining literal
 
 test("uses the selected source core profile baseline so a backing change changes the quoted price", async () => {
   const filename = "2- Van san trong nha_R1.xlsx";
-  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readFile(filename) }]);
+  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readSourceWorkbook(filename) }]);
   const lookup = (name: string) => profiles.find((profile) => profile.productName === name
     && profile.sourceWorksheet === "Bảng tính_Sơn HT" && profile.thicknessMm === 15
     && profile.widthMm === 115 && profile.lengthMm === 1500);
@@ -139,7 +143,7 @@ test("uses the selected source core profile baseline so a backing change changes
 
 test("matches each finishing choice to its own R1 workbook price sheet", async () => {
   const filename = "2- Van san trong nha_R1.xlsx";
-  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readFile(filename) }]);
+  const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readSourceWorkbook(filename) }]);
   const paired = profiles.filter((profile) => profile.productName === "Sàn đế gỗ Thông Thermo + ván lạng Ash"
     && profile.thicknessMm === 15 && profile.widthMm === 115 && profile.lengthMm === 1500);
   const raw = workbookProfilesForFinishing(paired, "UNFINISHED");
@@ -154,7 +158,7 @@ test("matches each finishing choice to its own R1 workbook price sheet", async (
 });
 
 test("parses currency-aware material prices and product profiles from every runtime workbook", async () => {
-  const files = await Promise.all(workbookNames.map(async (filename) => ({ filename, buffer: await readFile(filename) })));
+  const files = await Promise.all(workbookNames.map(async (filename) => ({ filename, buffer: await readSourceWorkbook(filename) })));
   const imported = await parseCostingWorkbooks(files);
   assert.equal(imported.warnings.length, 0, imported.warnings.join("\n"));
   assert.ok(imported.prices.length > 100, `expected broad master price import, got ${imported.prices.length}`);
@@ -202,7 +206,7 @@ test("parses currency-aware material prices and product profiles from every runt
 
 test("calculates direct quotes from configured GLT and CLT workbook profiles", async () => {
   for (const filename of ["GLT.xlsx", "CLT - Go Spruce.xlsx"]) {
-    const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readFile(filename) }]);
+    const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readSourceWorkbook(filename) }]);
     const profile = profiles.find((candidate) => candidate.status === "ACTIVE" && candidate.isActive);
     assert.ok(profile, `${filename} contains at least one configured runtime profile`);
     if (!profile) continue;

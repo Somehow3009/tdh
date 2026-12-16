@@ -11,6 +11,7 @@ import { PrismaClient } from "@prisma/client";
 import { DataStatus } from "../src/shared/domainEnums";
 import { TDSW_LEGACY_WORKBOOKS, TDSW_RUNTIME_WORKBOOKS } from "../src/shared/tdswCatalog";
 import { parseCostingWorkbooks } from "../src/server/services/costingWorkbook";
+import { sourceWorkbooksDirectory } from "../src/server/services/sourceWorkbookPaths";
 
 const prisma = new PrismaClient();
 const workbookNames = [...TDSW_RUNTIME_WORKBOOKS];
@@ -63,7 +64,7 @@ async function main() {
   const apply = process.argv.includes("--apply");
   const lengthFixesOnly = process.argv.includes("--length-fixes-only");
   const backupReference = option("backup-reference");
-  const root = path.resolve(process.env.COSTING_WORKBOOKS_DIR ?? ".");
+  const root = sourceWorkbooksDirectory();
   const files = await Promise.all(workbookNames.map(async (filename) => ({ filename, buffer: await fs.readFile(path.join(root, filename)) })));
   const imported = await parseCostingWorkbooks(files);
   if (!imported.profiles.length) throw new Error("No costing profiles were parsed from the source workbooks.");

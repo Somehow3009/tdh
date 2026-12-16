@@ -2,7 +2,7 @@
 
 | Req ID | Requirement Description | Source Document | Implementation Module | Test Case ID | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| FR-001 | Hierarchical RBAC (7 Roles) & Masking | Transcript & Meetings | `auth.middleware.ts` | TC-SEC-01 | Verified |
+| FR-001 | Hierarchical RBAC (7 Roles), Masking & read-only `WON`/`LOST` quotations | Transcript & Meetings | `auth.middleware.ts`, quotation permissions | TC-SEC-01 | Verified |
 | FR-002 | Dual-Flow Approval (Direct vs Staff) | User Clarification | `approval.service.ts` | TC-APP-01 | Verified |
 | FR-003 | Parametric Costing Engine | BOM & Price Files | `costing.engine.ts` | TC-001..005 | Verified |
 | FR-004 | Multi-Level Approval Workflow | ISO BG-QT01 | `workflow.service.ts` | TC-APP-02 | Verified |

@@ -52,11 +52,11 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     const token = sessionStorage.getItem("tdh_access_token") ?? "";
     const response = await fetch(`/api/v1/quotations/${quotationId}/costing-details`, { headers: { Authorization: `Bearer ${token}` } });
     const body = await response.json();
-    if (!response.ok) throw new Error(body.error ?? "Không tải được RFQ");
+    if (!response.ok) throw new Error(body.error ?? "Không tải được báo giá");
     setDetail(body as Details); setError("");
   }, [quotationId]);
-  useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được RFQ"))); }, [refresh]);
-  useLiveRefresh(() => refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được RFQ"))));
+  useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))); }, [refresh]);
+  useLiveRefresh(() => refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))));
 
   async function decide(decision: "APPROVE" | "REJECT") {
     const reason = decision === "REJECT" ? rejectionReason.trim() : undefined;
@@ -79,7 +79,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     try {
       const response = await fetch(`/api/v1/quotations/${quotationId}/approve`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}` }, body: JSON.stringify({ decision, ...(reason ? { reason } : {}) }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.error ?? "Không cập nhật được phê duyệt");
-      notifyRfqUpdated(); notifyActionComplete(decision === "APPROVE" ? "Đã ghi nhận phê duyệt RFQ thành công." : "Đã gửi yêu cầu chỉnh sửa RFQ."); onClose();
+      notifyRfqUpdated(); notifyActionComplete(decision === "APPROVE" ? "Đã ghi nhận phê duyệt báo giá thành công." : "Đã gửi yêu cầu chỉnh sửa báo giá."); onClose();
     } catch (cause) { if (previous) setDetail(previous); setError(friendlyErrorMessage(cause, "Không cập nhật được phê duyệt")); }
     finally { setBusy(false); }
   }
@@ -99,7 +99,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
       { label: "Gross Margin (Lợi nhuận gộp / Giá chào)", value: `${roundPercent(detail.grossMarginPercent ?? 0).toFixed(2)}%` },
     ] : []),
   ] : [];
-  return <RfqDetailShell label="Chi tiết" title={`${detail?.rfqCode ?? "Đang tải hồ sơ RFQ"} · Chi tiết`} subtitle={detail ? `${detail.customerName} · ${detail.productCategory} / ${detail.specType} / ${detail.woodFaceType}` : "Tổng Giám đốc"}
+  return <RfqDetailShell label="Chi tiết" title={`${detail?.rfqCode ?? "Đang tải báo giá"} · Chi tiết`} subtitle={detail ? `${detail.customerName} · ${detail.productCategory} / ${detail.specType} / ${detail.woodFaceType}` : "Tổng Giám đốc"}
     version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
     footer={<div className="flex flex-wrap items-center justify-between gap-3"><CurrencySelector />{canApprove && <div className="flex flex-1 flex-wrap items-center justify-end gap-2"><input aria-label="Lý do từ chối hoặc yêu cầu chỉnh sửa" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Ghi chú khi từ chối / yêu cầu sửa" className="min-w-56 rounded-lg border px-3 py-2.5 text-sm"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 font-semibold text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white"><ActionIcon name="check"/>Phê duyệt</button></div>}</div>}>
     {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}

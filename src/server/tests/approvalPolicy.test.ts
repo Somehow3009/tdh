@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_APPROVAL_POLICY, approvalPolicyFromSettings, loadApprovalPolicy } from "../services/approvalPolicy";
+import { canSalesManagerDecide, DEFAULT_APPROVAL_POLICY, approvalPolicyFromSettings, loadApprovalPolicy } from "../services/approvalPolicy";
 import { resolveRfqApprovalStatus } from "../services/costingEngine";
 
 test("approval policy reads configured database settings and retains compatibility defaults", () => {
@@ -41,4 +41,10 @@ test("live approval policy follows the Master Cost/Price anchor without a separa
 test("approval policy rejects invalid configured values instead of silently accepting them", () => {
   assert.throws(() => approvalPolicyFromSettings([{ settingKey: "APPROVAL_MAX_BASELINE_COST_PRICE_RATIO", numberValue: 1.1 }]), RangeError);
   assert.throws(() => approvalPolicyFromSettings([{ settingKey: "APPROVAL_EXECUTIVE_MIN_MULTIPLIER", numberValue: 1 }]), RangeError);
+});
+
+test("Sales Manager decisions are available only in the Sales stage", () => {
+  assert.equal(canSalesManagerDecide("PENDING_SALES_MGR", "SALES"), true);
+  assert.equal(canSalesManagerDecide("PENDING_SALES_MGR", "TECHNICAL"), false);
+  assert.equal(canSalesManagerDecide("PENDING_EXEC", "SALES"), false);
 });

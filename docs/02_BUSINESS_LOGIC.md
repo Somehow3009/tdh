@@ -22,15 +22,16 @@ $$\text{Proposed Price per m}^2 = \left( \frac{\text{Factory Cost per m}^2}{0.54
 
 - **Financial Ratios:** Cost/Price Ratio = **54.0%**, Gross Margin = **35.0%**, EBIT = **18.0%**.
 - **Rounding Rule:** Price per m² is rounded to the nearest **5,000 VND**.
-- **Total Order Value:** $\text{Total Value} = \text{Proposed Price per m}^2 \times \text{Area (m}^2\text{)}$.
+- **Total Order Value:** $\text{Total Value} = \text{Proposed Price per m}^2 \times \text{Area (m}^2\text{)}$. For multi-item quotations, this is the sum of item subtotals.
+- **Approval threshold:** Compare total order value before VAT with the configured Executive threshold. VAT is calculated and shown separately; it does not change the approval level.
 
 ## 2. Multi-Level Approval Business Rules
 
 | Trigger Condition | Required Approver | Action / Status |
 | :--- | :--- | :--- |
-| Cost/Price <= 54%, multiplier >= 1.00, and order value < 500M VND | None | AUTO_APPROVED |
-| Cost/Price <= 54%, multiplier >= 0.95 and < 1.00, and order value < 500M VND | Sales Manager | PENDING_SALES_MGR |
-| Cost/Price > 54%, multiplier < 0.95, or order value >= 500M VND | Executive | PENDING_EXEC |
+| Cost/Price <= 54%, multiplier >= 1.00, and order value before VAT < 500M VND | None | AUTO_APPROVED |
+| Cost/Price <= 54%, multiplier >= 0.95 and < 1.00, and order value before VAT < 500M VND | Sales Manager | PENDING_SALES_MGR |
+| Cost/Price > 54%, multiplier < 0.95, or order value before VAT >= 500M VND | Executive | PENDING_EXEC |
 | Staff submits Price / Norm update | Respective Manager | PENDING_APPROVAL |
 | Manager updates Price / Norm directly | Self (Direct Publish) | ACTIVE |
 
@@ -57,12 +58,16 @@ $$\text{Proposed Price per m}^2 = \left( \frac{\text{Factory Cost per m}^2}{0.54
 
 ## 4. Approval Policy and Stage Status (Current Application Policy)
 
-The current application uses one approval decision based on Cost/Price, Sales Multiplier, and total order value:
+The current application uses one approval decision based on Cost/Price, Sales Multiplier, and total order value before VAT:
 
 | Condition | Persisted approval status |
 |---|---|
-| Cost/Price <= 54%, multiplier >= 1.00, and order value < 500,000,000 VND | `AUTO_APPROVED` |
-| Cost/Price <= 54%, multiplier >= 0.95 and < 1.00, and order value < 500,000,000 VND | `PENDING_SALES_MGR` |
-| Cost/Price > 54%, multiplier < 0.95, or order value >= 500,000,000 VND | `PENDING_EXEC` |
+| Cost/Price <= 54%, multiplier >= 1.00, and order value before VAT < 500,000,000 VND | `AUTO_APPROVED` |
+| Cost/Price <= 54%, multiplier >= 0.95 and < 1.00, and order value before VAT < 500,000,000 VND | `PENDING_SALES_MGR` |
+| Cost/Price > 54%, multiplier < 0.95, or order value before VAT >= 500,000,000 VND | `PENDING_EXEC` |
 
 Technical stage completion writes `PENDING_PRICING` and hands the RFQ to Pricing. Pricing completion applies the same policy: auto route completes as `APPROVED`, Sales Manager route is handed to Sales, and Executive route is handed to Executive. The older dual-approval status `PENDING_PRICING_AND_EXEC` remains supported for existing RFQs, but new policy decisions do not assign it.
+
+Quotation ownership is preserved for downstream changes: only the Sales Staff user who created a quotation may revise it or record its `WON`/`LOST` outcome. Sales Managers can view the whole Sales department and use their assigned review/approval workflow, but cannot revise another user's quotation or change its deal outcome.
+
+Recording a `WON` or `LOST` outcome closes the active workflow stage and marks the quotation complete. It is then final and read-only: no revision, re-pricing, approval, stage, SLA, or lock-state mutations are allowed; role-authorized detail, version-history, and PDF viewing remain available.

@@ -104,7 +104,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
     const headers = { Authorization: `Bearer ${token}` };
     const response = await fetch(`/api/v1/quotations/${quotationId}/costing-details`, { headers });
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error ?? "Không tải được chi tiết RFQ");
+    if (!response.ok) throw new Error(payload.error ?? "Không tải được chi tiết báo giá");
     const current = payload as Detail;
     setDetail(current);
     if (versionRef.current !== current.quoteVersion) {
@@ -144,7 +144,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
   async function submit(url: string, data: unknown) {
     if (busy) return;
     const isFinancialOverride = url.includes("financial-override");
-    if (!await confirmAction(isFinancialOverride ? "Lưu điều chỉnh tài chính và tạo phiên bản RFQ mới?" : "Thêm dòng vật tư và tạo phiên bản RFQ mới?", {
+    if (!await confirmAction(isFinancialOverride ? "Lưu điều chỉnh tài chính và tạo phiên bản báo giá mới?" : "Thêm dòng vật tư và tạo phiên bản báo giá mới?", {
       title: isFinancialOverride ? "Lưu điều chỉnh" : "Thêm vật tư",
       confirmLabel: "Lưu phiên bản mới",
     })) return;
@@ -187,7 +187,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
       : "bg-amber-50 text-amber-800";
 
   return <>
-    <RfqDetailShell label="Chi tiết báo giá" title={`${detail?.rfqCode ?? "RFQ"} · Bóc tách`} subtitle={detail?.customerName ?? "Phòng Báo giá"}
+    <RfqDetailShell label="Chi tiết báo giá" title={`${detail?.rfqCode ?? "Báo giá"} · Bóc tách`} subtitle={detail?.customerName ?? "Phòng Báo giá"}
       version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus}
       masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
       footer={<div className="flex flex-wrap justify-between gap-2"><CurrencySelector />
@@ -203,11 +203,11 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
           <div><strong>Nguồn tính:</strong> {source.workbook} · {source.worksheet} · dòng {source.row}</div>
           <div className="text-slate-600">Profile {source.profileVersion ?? "—"} · ĐVT {source.unit ?? "—"} · FX nguồn {source.sourceExchangeRate?.toLocaleString("vi-VN") ?? "—"}</div>
         </section>}
-        <section className="grid gap-3 lg:grid-cols-[1.35fr_1fr]" aria-label="Tóm tắt tài chính RFQ">
+        <section className="grid gap-3 lg:grid-cols-[1.35fr_1fr]" aria-label="Tóm tắt tài chính báo giá">
           <article className="rounded-xl border border-tdh-200 bg-tdh-50 p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-tdh-800">Giá chào khách / đơn vị</p>
             <p className="mt-2 break-words text-3xl font-bold tabular-nums tracking-tight text-slate-950 sm:text-4xl">{money(roundVND(detail.proposedPriceVnd))}</p>
-            <p className="mt-2 text-xs text-slate-500">Tổng RFQ: <strong className="text-sm text-slate-800">{money(roundVND(detail.grandTotalVnd ?? detail.subtotalVnd ?? detail.proposedPriceVnd * detail.areaSqm))}</strong> · {formatCompactNumber(detail.areaSqm, 2)} m²</p>
+            <p className="mt-2 text-xs text-slate-500">Tổng báo giá: <strong className="text-sm text-slate-800">{money(roundVND(detail.grandTotalVnd ?? detail.subtotalVnd ?? detail.proposedPriceVnd * detail.areaSqm))}</strong> · {formatCompactNumber(detail.areaSqm, 2)} m²</p>
           </article>
           <div className="grid gap-3 sm:grid-cols-2">
             <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Giá xưởng gốc / đơn vị</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{money(roundVND(detail.baseTargetPriceVnd ?? 0))}</p><p className="mt-1 text-[11px] text-slate-500">Mỏ neo NVLVT / giá xưởng gốc</p></article>
@@ -217,7 +217,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
         </section>
         <ManufacturingProcessPipeline steps={detail.processSteps} />
         {detail.costBreakdown && <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h3 className="font-semibold text-slate-900">Cơ cấu giá vốn xưởng</h3><p className="mt-1 text-xs text-slate-500">Các khoản được lưu tại thời điểm tạo hoặc cập nhật RFQ.</p></div><p className="text-lg font-bold tabular-nums text-slate-950">{money(roundVND(detail.costBreakdown.totalFactoryCostVnd ?? 0))}</p></div>
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h3 className="font-semibold text-slate-900">Cơ cấu giá vốn xưởng</h3><p className="mt-1 text-xs text-slate-500">Các khoản được lưu tại thời điểm tạo hoặc cập nhật báo giá.</p></div><p className="text-lg font-bold tabular-nums text-slate-950">{money(roundVND(detail.costBreakdown.totalFactoryCostVnd ?? 0))}</p></div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["NVL trực tiếp", detail.costBreakdown.totalDirectMaterialCostVnd],
@@ -278,7 +278,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
         </section>}
 
         {role === "PRICING_MANAGER" && detail.costBreakdown && <section className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
-          <div><h3 className="font-semibold">Điều chỉnh tham số tài chính cho RFQ</h3>
+          <div><h3 className="font-semibold">Điều chỉnh tham số tài chính cho báo giá</h3>
             <p className="text-xs text-slate-600">Mỏ neo = NVLVT / giá xưởng gốc. Nhân công và SXC tính theo giá xưởng gốc.</p></div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {([ ["direct", "NVLVT / đơn vị (VNĐ)"], ["ratio", "Mỏ neo NVLVT / giá xưởng (%)"], ["fx", "Tỷ giá nguồn (VNĐ/USD)"], ["labor", "Nhân công / giá xưởng (%)"], ["overhead", "SXC / giá xưởng (%)"] ] as const).map(([key, label]) =>
@@ -306,12 +306,12 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
         <section className="rounded-xl border p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div><h3 className="font-semibold">Thông tin từ bảng tính mẫu</h3>
-              <p className="text-xs text-slate-600">{source?.workbook ?? "Không có bảng tính giá nguồn gắn với RFQ"} · {source?.worksheet ?? "—"} · dòng {source?.row ?? "—"}</p></div>
+              <p className="text-xs text-slate-600">{source?.workbook ?? "Không có bảng tính giá nguồn gắn với báo giá"} · {source?.worksheet ?? "—"} · dòng {source?.row ?? "—"}</p></div>
             {source && <p className="text-xs text-slate-600">Đơn giá nguồn: {source.baselineUnitPriceUsd !== null && source.baselineUnitPriceUsd !== undefined ? `${formatCompactNumber(source.baselineUnitPriceUsd, 4)} USD` : "—"}
               {source.baselineUnitPriceVnd !== null && source.baselineUnitPriceVnd !== undefined ? ` / ${formatVnd(source.baselineUnitPriceVnd)}` : ""} · Cost nguồn: {source.baselineCostUsd !== null && source.baselineCostUsd !== undefined ? `${formatCompactNumber(source.baselineCostUsd, 4)} USD` : "—"}
               {source.baselineCostVnd !== null && source.baselineCostVnd !== undefined ? ` / ${formatVnd(source.baselineCostVnd)}` : ""}</p>}
           </div>
-          {!snapshot && <p className="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">RFQ này chưa lưu dữ liệu bóc tách chi tiết từ bảng tính giá nguồn.</p>}
+          {!snapshot && <p className="mt-3 rounded bg-amber-50 p-3 text-sm text-amber-900">Báo giá này chưa lưu dữ liệu bóc tách chi tiết từ bảng tính giá nguồn.</p>}
           {snapshot && <>
             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Metric label="Mã dòng nguồn" value={snapshot.bom?.sourceCode ?? "—"} />
@@ -319,7 +319,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
               <Metric label="Tỷ lệ NVLVT / giá xưởng trong tài liệu nguồn" value={source?.workbookCostPriceRatio == null ? "—" : `${roundPercent(source.workbookCostPriceRatio * 100).toFixed(2)}%`} />
               <Metric label="Lợi nhuận trước thuế trong tài liệu nguồn" value={source?.workbookEbitPercent == null ? "—" : `${roundPercent(source.workbookEbitPercent).toFixed(2)}%`} />
             </div>
-            <p className="mt-2 text-xs text-slate-500">Tỷ lệ trong tài liệu nguồn chỉ dùng để đối chiếu. Phân luồng duyệt dùng mốc chuẩn đã lưu trong RFQ, trước khi làm tròn đơn giá.</p>
+            <p className="mt-2 text-xs text-slate-500">Tỷ lệ trong tài liệu nguồn chỉ dùng để đối chiếu. Phân luồng duyệt dùng mốc chuẩn đã lưu trong báo giá, trước khi làm tròn đơn giá.</p>
             <h4 className="mb-1 mt-4 text-sm font-semibold">Các giá trị trên dòng sản phẩm gốc</h4>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {sourceCells.filter((cell) => cell.value !== null && cell.value !== undefined && cell.value !== "" || cell.formula).map((cell) =>
@@ -331,7 +331,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
             </div>
             <details className="mt-3 rounded-lg border bg-slate-50">
               <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Công thức Excel gốc ({formulaCells.length})</summary>
-              <div className="max-h-72 overflow-auto p-2">
+              <div className="p-2">
                 {formulaCells.map((cell) => <div key={cell.address} className="grid gap-1 border-b py-2 text-xs md:grid-cols-[5rem_1fr_12rem]">
                   <b>{cell.address}</b><code className="break-all text-slate-800">={cell.formula}</code><span>Kết quả lưu trong bảng tính nguồn: {displayValue(cell.result)}</span>
                 </div>)}
@@ -360,9 +360,9 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
           })}
         </section>}
 
-        {detail.bomItems?.length ? <section className="overflow-auto rounded-xl border">
-          <h3 className="bg-slate-100 p-3 font-semibold">BOM đã lưu theo RFQ</h3>
-          <table className="w-full min-w-[850px] text-xs"><thead className="sticky top-0 bg-slate-50"><tr>
+        {detail.bomItems?.length ? <section className="overflow-x-auto rounded-xl border">
+          <h3 className="bg-slate-100 p-3 font-semibold">BOM đã lưu theo báo giá</h3>
+          <table className="w-full min-w-[850px] text-xs"><thead className="bg-slate-50"><tr>
             {[["Thành phần", "📦"], ["Nhóm", "🏷️"], ["Quy cách (mm)", "📐"], ["m³ tinh / thô", "🪵"], ["Hệ số phôi", "↕"], ["Keo / Sơn", "🧪"], ["Đơn giá", "💰"], ["Thành tiền", "∑"]].map(([heading, icon]) => <th className="p-2 text-left" key={heading}><ResponsiveColumnHeading label={heading} icon={icon}/></th>)}
           </tr></thead><tbody>{detail.bomItems.map((row) => <tr className="border-t" key={row.id}>
             <td className="p-2">{row.componentName} · {row.componentCode ?? "—"}</td><td className="p-2">{row.costCategory}</td>

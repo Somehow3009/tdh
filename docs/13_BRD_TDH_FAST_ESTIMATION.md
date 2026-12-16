@@ -334,9 +334,9 @@ UI cần progressive disclosure: danh sách/KPI gọn, chi tiết trong drawer/m
 
 ### 14.1 Bằng chứng kiểm thử hiện có
 
-- **FLOWCHART_ALIGNMENT_AUDIT.md** ghi nhận 71 unit tests pass ngày 18/11/2026.
+- **docs/audits/FLOWCHART_ALIGNMENT_AUDIT.md** ghi nhận 71 unit tests pass ngày 18/11/2026.
 - E2E chưa được chạy trong audit đó do suite có thể ghi vào SQLite local. Unit pass không chứng minh E2E hoặc production readiness.
-- **TDH_MVP_Test_Matrix.xlsx** có 137 test cases trên 14 sheet theo deliverable gần nhất; test case được viết không đồng nghĩa đã chạy/pass.
+- **docs/qa/TDH_MVP_Test_Matrix.xlsx** có 137 test cases trên 14 sheet theo deliverable gần nhất; test case được viết không đồng nghĩa đã chạy/pass.
 - Lượt lập BRD này chỉ tổng hợp tài liệu, không chạy lại build/unit/E2E.
 
 ## 15. Rủi ro và quyết định còn mở
@@ -412,9 +412,9 @@ UI cần progressive disclosure: danh sách/KPI gọn, chi tiết trong drawer/m
 - **docs/11_REQUIREMENTS_TRACEABILITY.md** — truy vết yêu cầu.
 - **docs/12_PRICE_BANK_ADMIN.md** — quản trị Price Bank.
 - **docs/12_USER_PROVISIONING_AND_DEPLOYMENT.md** — cấp tài khoản và triển khai.
-- **FLOWCHART_ALIGNMENT_AUDIT.md** — audit đối chiếu flowchart gần nhất.
-- **APPROVAL_POLICY_AUDIT.md** — audit logic phê duyệt.
-- **TDH_MVP_Test_Matrix.xlsx** — ma trận test; phân biệt test được viết với test đã chạy.
+- **docs/audits/FLOWCHART_ALIGNMENT_AUDIT.md** — audit đối chiếu flowchart gần nhất.
+- **docs/audits/APPROVAL_POLICY_AUDIT.md** — audit logic phê duyệt.
+- **docs/qa/TDH_MVP_Test_Matrix.xlsx** — ma trận test; phân biệt test được viết với test đã chạy.
 - Prisma schema, routes/services, portal pages và costing tests trong **prisma/**, **src/** — bằng chứng triển khai hiện tại.
 
 ## 19. Bối cảnh kiến trúc hiện tại
@@ -428,7 +428,7 @@ Phần này mô tả codebase hiện có để đội dự án hiểu bối cả
 | ORM/database | Prisma 6, SQLite cho local development hiện tại | Persistence của user, master data, RFQ, BOM, version và status log |
 | Authentication | bcrypt password hashing, JWT | Login, role claims và xác thực API; production session/revocation cần hoàn thiện theo security decision |
 | Import/export | ExcelJS và PDFKit | Price Bank/profile spreadsheets, Excel costing/quotation và PDF |
-| Legacy files | app.py, init_db.py, test_costing.py | Tệp Python đời đầu; không phải luồng web hiện hành nếu chưa có quyết định chuyển đổi |
+| Legacy files | `../tdh-fast-estimation-local-data/legacy/python-prototype/` | Bản lưu cục bộ các tệp Python đời đầu; không phải luồng web hiện hành |
 
 ### 19.1 Ranh giới dữ liệu và triển khai
 
@@ -450,15 +450,15 @@ Ma trận này kết nối yêu cầu BRD với nguồn nghiệp vụ và trạn
 | BR-005 — Feasibility/custom spec | Quyết định nghiệp vụ custom-spec, docs/09 | profile matching, guardrail, CUSTOM_SPEC_PENDING flow | Có giá tham khảo theo profile gần nhất và cờ thẩm định theo audit | Chốt nearest-profile distance/limits và test biên theo từng family |
 | BR-007 — BOM Technical | BOM Van san trong nha và workbook family | RfqBomItem, Technical Norm, BOM modal/API | Technical review/mask có; độ sâu khác nhau theo family | Xác nhận nguồn BOM cho từng family; không dùng mock; VTP mapping còn thiếu |
 | BR-008, BR-009 — Pricing và override | Workbook giá của Chị Mai, docs/12_PRICE_BANK_ADMIN | PriceBank, PriceHistory, TechnicalNorm, financial override, version history | Master/override/version có theo audit | Verify per-RFQ override isolation, publish workflow và variance snapshot |
-| BR-010, BR-011 — Approval | docs/01, docs/02, APPROVAL_POLICY_AUDIT.md | approval helper, quotation routes, ApprovalStatus enum | Policy precedence được audit; legacy status còn tồn tại | API integration cho mọi ngưỡng, route/state consistency và sign-off định nghĩa 54% |
-| BR-012 — thời hạn công đoạn | docs/02, docs/04, FLOWCHART_ALIGNMENT_AUDIT.md | RfqStatusLog, stage completion/fast-track/override | Stage logs/polling có theo audit | Xác nhận ngưỡng nội bộ; E2E handoff theo role; UI dùng nhắc việc trung tính |
+| BR-010, BR-011 — Approval | docs/01, docs/02, docs/audits/APPROVAL_POLICY_AUDIT.md | approval helper, quotation routes, ApprovalStatus enum | Policy precedence được audit; legacy status còn tồn tại | API integration cho mọi ngưỡng, route/state consistency và sign-off định nghĩa 54% |
+| BR-012 — thời hạn công đoạn | docs/02, docs/04, docs/audits/FLOWCHART_ALIGNMENT_AUDIT.md | RfqStatusLog, stage completion/fast-track/override | Stage logs/polling có theo audit | Xác nhận ngưỡng nội bộ; E2E handoff theo role; UI dùng nhắc việc trung tính |
 | BR-013 — Notification | docs/05, flowchart, quyết định deep-link | notification route/center, polling, RFQ links | Deep-link/in-app notification có theo code audit | Test role recipients, persistent read-state và cross-device behavior |
 | BR-014 — Phân tích/WON-LOST | docs/01, docs/02, flowchart | analytics routes, dashboard Tổng Giám đốc, trạng thái báo giá | Truy vấn KPI và trạng thái có theo audit | Kiểm thử dựa trên DB cho doanh thu/pipeline và phạm vi dữ liệu |
 | BR-016 — PDF/XLSX | Form BG KD-QT01-F03, docs/05, docs/08 | PDF/spreadsheet services, quotation export routes | Service/format tests có; UI/API draft gate chưa thống nhất | Visual comparison với bản Form BG được ký và export policy sign-off |
 
 ### 20.1 Quy tắc dùng ma trận nghiệm thu
 
-- Với mỗi test case trong **TDH_MVP_Test_Matrix.xlsx**, ghi kết quả thực chạy, build/commit, môi trường, dữ liệu test, người chạy, bằng chứng và defect ID.
+- Với mỗi test case trong **docs/qa/TDH_MVP_Test_Matrix.xlsx**, ghi kết quả thực chạy, build/commit, môi trường, dữ liệu test, người chạy, bằng chứng và defect ID.
 - Không đánh dấu PASS chỉ vì có component/API hoặc unit helper; cần chạy đúng kịch bản theo role và điều kiện dữ liệu.
 - Chạy E2E trên DB riêng/test fixture. Không chạy suite ghi RFQ, BOM, PriceHistory hoặc audit vào SQLite local dùng thật.
 - Test costing phải lưu phiên bản workbook, sheet/option, FX baseline, dimensions, finishing, expected/actual và sai số cho phép.

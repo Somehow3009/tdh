@@ -82,7 +82,7 @@ test("applies ratio, multiplier and nearest 5,000 VND rounding", () => {
   assert.equal(calculateProposedPrice(709_000, 0.54, 0.95), 1_245_000);
 });
 
-test("supports multi-item totals, VAT options, and Executive-first approval precedence", () => {
+test("supports multi-item totals, VAT options, and approval thresholds before VAT", () => {
   const items = [
     { id: "a", productFamily: "INDOOR_FLOORING", productSpec: "12x100x1200", finishingOption: "FINISHED" as const,
       quantity: 150, quantityUnit: "m²", multiplier: 0.97, baseUnitPrice: 1_620_000, quotedUnitPrice: 1_571_400,
@@ -97,8 +97,11 @@ test("supports multi-item totals, VAT options, and Executive-first approval prec
   });
   assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 0.94 }], 0.1).approvalStatus, "PENDING_EXEC");
   assert.equal(calculateMultiItemTotals([{ ...items[0], subtotalAmountVnd: 500_000_000 }], 0.1).approvalStatus, "PENDING_EXEC");
-  assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 462_962_962 }], 0.08).approvalStatus, "AUTO_APPROVED");
-  assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 462_962_963 }], 0.08).approvalStatus, "PENDING_EXEC");
+  for (const vatRate of [0.08, 0.1]) {
+    assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 499_995_000 }], vatRate).approvalStatus, "AUTO_APPROVED");
+    assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 500_000_000 }], vatRate).approvalStatus, "PENDING_EXEC");
+  }
+  assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 455_000_000 }], 0.1).approvalStatus, "AUTO_APPROVED");
   assert.equal(calculateMultiItemTotals([{ ...items[0], baselineCostPriceRatio: 0.541 }], 0.1).approvalStatus, "PENDING_EXEC");
   assert.throws(() => calculateMultiItemTotals(items, 0.09), RangeError);
 });

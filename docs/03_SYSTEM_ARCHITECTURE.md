@@ -23,10 +23,12 @@
      (Role is SALES_STAFF /         (Role is MANAGER /
       SALES_MANAGER)                 EXECUTIVE)
              │                               │
-    [ Strip Factory Cost &          [ Preserve Full Data Payload ]
-     Gross Margin Fields ]                   │
+    [ Strip per-quotation            [ Preserve role-authorized data ]
+     cost & margin fields ]                   │
              │                               │
              └───────────────┬───────────────┘
                              ▼
                     [ JSON Response ]
 ```
+
+Quotation-level payloads for both Sales roles remain masked. The Sales Manager dashboard is a specific exception that may return aggregated gross-margin and EBIT trends for the Sales department only; it must not return per-quotation margins or factory costs.

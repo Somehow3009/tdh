@@ -4,11 +4,12 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { DataStatus } from "../src/shared/domainEnums";
 import { parsePriceBankWorkbook } from "../src/server/services/priceBankExcel";
+import { priceBankSourceWorkbookPath } from "../src/server/services/sourceWorkbookPaths";
 
 const prisma = new PrismaClient();
 
 async function main() {
-  const workbookPath = path.resolve(process.argv[2] ?? process.env.PRICE_BANK_XLSX_PATH ?? "Ma vat tu + Don gia.xlsx");
+  const workbookPath = path.resolve(process.argv[2] ?? priceBankSourceWorkbookPath());
   const rows = await parsePriceBankWorkbook(await fs.readFile(workbookPath));
   const manager = await prisma.user.findFirst({ where: { role: "PRICING_MANAGER", isActive: true }, select: { id: true } });
   if (!manager) throw new Error("An active PRICING_MANAGER account is required to attribute imported prices.");

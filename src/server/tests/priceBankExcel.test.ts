@@ -1,12 +1,14 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import ExcelJS from "exceljs";
 import { buildPriceBankWorkbook, parsePriceBankWorkbook } from "../services/priceBankExcel";
+import { priceBankSourceWorkbookPath } from "../services/sourceWorkbookPaths";
 
 test("imports all unique material codes and keeps incomplete prices out of PUBLISHED", async () => {
-  const sourcePath = path.resolve(process.cwd(), "Ma vat tu + Don gia.xlsx");
+  const sourcePath = priceBankSourceWorkbookPath();
   const rows = await parsePriceBankWorkbook(await fs.readFile(sourcePath));
   const ready = rows.filter((row) => row.unit !== null && row.unitPriceVnd !== null);
   const drafts = rows.filter((row) => row.unit === null || row.unitPriceVnd === null);

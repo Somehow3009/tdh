@@ -14,6 +14,10 @@ export type ApprovalPolicy = {
   managerMaxFactoryCostIncreasePercent: number;
 };
 
+export function canSalesManagerDecide(approvalStatus: string, currentStageDepartment: string | null | undefined): boolean {
+  return approvalStatus === "PENDING_SALES_MGR" && currentStageDepartment === "SALES";
+}
+
 /** Compatibility defaults for databases that have not yet been seeded with policy settings. */
 export const DEFAULT_APPROVAL_POLICY: Readonly<ApprovalPolicy> = Object.freeze({
   maxBaselineCostPriceRatio: 0.54,

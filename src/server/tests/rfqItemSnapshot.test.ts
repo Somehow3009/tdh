@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isSquareMeterUnit, singleItemUnitSummary, type RfqItem } from "../services/rfqItemSnapshot";
+import { isSquareMeterUnit, multiItemApprovalValueVnd, readMultiItemSnapshot, singleItemUnitSummary, type RfqItem } from "../services/rfqItemSnapshot";
 
 test("recognizes square-meter units in both catalog spellings", () => {
   for (const unit of ["m²", "M²", "m2", " M2 "]) assert.equal(isSquareMeterUnit(unit), true);
@@ -29,4 +29,31 @@ test("uses a single saved line's unit prices and quantity for revision summaries
     currentQuantityUnit: "m2",
   });
   assert.equal(singleItemUnitSummary([item, { ...item, id: "item-2" }]), null);
+});
+
+test("multi-item approval value is the stored subtotal, not the VAT-inclusive total", () => {
+  const snapshot = readMultiItemSnapshot(JSON.stringify({
+    multiItemQuote: {
+      vatRate: 0.1,
+      subtotalVnd: 500_000_000,
+      vatVnd: 50_000_000,
+      grandTotalVnd: 550_000_000,
+      items: [{
+        id: "item-1",
+        productFamily: "INDOOR_FLOORING",
+        productSpec: "12x100x1200",
+        finishingOption: "FINISHED",
+        quantity: 1,
+        quantityUnit: "m²",
+        baseUnitPrice: 500_000_000,
+        quotedUnitPrice: 500_000_000,
+        subtotalAmountVnd: 500_000_000,
+        baselineCostPriceRatio: 0.54,
+        multiplier: 1,
+      }],
+    },
+  }));
+
+  assert.ok(snapshot);
+  assert.equal(multiItemApprovalValueVnd(snapshot), 500_000_000);
 });

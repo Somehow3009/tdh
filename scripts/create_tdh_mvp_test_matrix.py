@@ -19,7 +19,7 @@ from openpyxl.workbook.properties import CalcProperties
 
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT = ROOT / "TDH_MVP_Test_Matrix.xlsx"
+OUTPUT = ROOT / "docs" / "qa" / "TDH_MVP_Test_Matrix.xlsx"
 
 NAVY = "17365D"
 BLUE = "DCEAF7"

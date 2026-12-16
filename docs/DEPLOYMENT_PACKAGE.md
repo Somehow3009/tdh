@@ -20,10 +20,10 @@ These files remain valuable for development, testing, review, or future operatio
 | Private source data | Workbooks, catalogs, BOQs, PDFs, CSVs | Sensitive source material; after approved import, runtime should use database records rather than original files. |
 | Local state | `.env`, SQLite files and backups, `.tmp/`, `.tmp_prisma_*/` | Machine-specific secrets, databases, and test copies. |
 | Editor/agent configuration | `.cursor/`, `.kilo/`, `.vscode/`, `.mcp.json` | Developer-specific tooling. |
-| Legacy prototype | `app.py`, `init_db.py`, `test_costing.py` | Documented as early Python prototype files, not the current Next.js/Express application. |
-| Project/QA documentation | `docs/`, root audit reports, test matrices | Keep in source control for maintainers and acceptance reviewers; omit from the runtime image. |
+| Legacy prototype | `../tdh-fast-estimation-local-data/legacy/python-prototype/` | Local archive of early Python files; not the current Next.js/Express application. |
+| Project/QA documentation | `docs/`, audit reports, test matrices | Keep in source control for maintainers and acceptance reviewers; omit from the runtime image. |
 
-The root Git ignore rules exclude private datasets and local state while retaining `TDH_MVP_Test_Matrix.xlsx` as a tracked acceptance artifact. Do not remove that exception without deciding where the approved test matrix will be maintained.
+Git ignores private datasets and local state. The tracked acceptance matrix is maintained at `docs/qa/TDH_MVP_Test_Matrix.xlsx`.
 
 ## Inputs needed to build and run
 

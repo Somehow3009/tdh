@@ -6,9 +6,10 @@
 | :--- | :--- | :--- | :--- |
 | `/api/v1/auth/login` | POST | Public | Authenticate user & return JWT token |
 | `/api/v1/rfq/calculate` | POST | `SALES_STAFF`, `SALES_MANAGER` | Calculate instant quote preview |
-| `/api/v1/rfq/create` | POST | `SALES_STAFF`, `SALES_MANAGER` | Submit RFQ for calculation/approval |
+| `/api/v1/rfq/create` | POST | `SALES_STAFF` | Submit a new quotation for calculation/approval |
 | `/api/v1/rfq/list` | GET | All authenticated | List RFQs (Scoped by user/department role) |
 | `/api/v1/rfq/approve` | POST | `SALES_MANAGER`, `PRICING_MANAGER`, `EXECUTIVE` | Approve or reject pending RFQs |
+| `/api/v1/analytics/dashboard-summary` | GET | `EXECUTIVE`, `SALES_MANAGER`, `PRICING_MANAGER`, `TECH_MANAGER`, `SYSTEM_ADMIN` | Return role-scoped dashboard metrics; Sales Manager data is limited to Sales department, with aggregated margin/EBIT trends only |
 | `/api/v1/price-bank` | GET/POST | `PRICING_STAFF`, `PRICING_MANAGER` | View or create Price Bank entries |
 | `/api/v1/price-bank/approve`| POST | `PRICING_MANAGER` | Approve pending Price Bank proposals |
 | `/api/v1/technical-norms` | GET/POST | `TECH_STAFF`, `TECH_MANAGER` | View or create Technical Norms |
@@ -19,6 +20,12 @@
 | `/api/v1/quotations/notifications/:id/handled` | POST | Notification recipient | Mark a notification read and handled |
 
 Notification responses include `unreadCount`, `totalCount`, and `nextCursor`. Each notification is scoped to its recipient; read and handled timestamps are stored in SQL Server and are not cleared by the API. Notifications are retained and are not automatically deleted.
+
+The Sales Manager quotation list and dashboard aggregates include all quotations created in the Sales department, regardless of `assignedManagerId` or each Sales user's `managerId`. Quotation-level financial details remain masked for Sales Manager.
+
+Quotation revisions and `WON`/`LOST` deal updates are creator-only mutations: the API accepts them from the Sales Staff user who created the quotation and rejects Sales Manager attempts to change another user's quotation. Sales Manager retains department-wide read access and the separately assigned approval workflow.
+
+Recording a `WON` or `LOST` outcome closes the active workflow stage and marks the quotation complete. The `POST /api/v1/quotations/:id/revise` endpoint and other quotation mutation endpoints return HTTP 409 for either final status. Read endpoints and authorized PDF export remain available.
 
 ## 2. Database ID Format
 

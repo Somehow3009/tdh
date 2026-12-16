@@ -4,13 +4,14 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import NotificationCenter from "./NotificationCenter";
+import ActionIcon, { type ActionIconName } from "./ActionIcon";
 import { TDH_BRAND_IMAGE_URL } from "../../shared/brand";
 import type { AppSessionUser } from "../lib/authSession";
 import { useEscapeKey } from "../lib/useEscapeKey";
 import { EXECUTIVE_SECTION_EVENT, SALES_SECTION_EVENT, type ExecutiveSection, type SalesSection } from "../lib/liveRefresh";
 
 type WorkspaceSection = ExecutiveSection | SalesSection;
-type NavItem = { href: string; label: string; mark: string; section?: WorkspaceSection };
+type NavItem = { href: string; label: string; icon: ActionIconName; section?: WorkspaceSection };
 
 const roleLabels: Record<string, string> = {
   SYSTEM_ADMIN: "Quản trị hệ thống",
@@ -25,52 +26,47 @@ const roleLabels: Record<string, string> = {
 
 const routeLabels: Record<string, string> = {
   "/admin/users": "Tài khoản người dùng",
-  "/admin/settings": "Cấu hình hệ thống",
   "/sales": "Báo giá",
   "/sales-manager": "Báo giá",
   "/technical": "Không gian Kỹ thuật",
   "/technical-manager": "Dashboard Kỹ thuật",
-  "/pricing": "Ngân hàng giá & RFQ",
-  "/pricing-manager": "Dashboard Báo giá",
+  "/pricing": "Ngân hàng giá và báo giá",
+  "/pricing-manager": "Tổng quan phòng Báo giá",
   "/executive": "Tổng quan điều hành",
 };
 
 function navigationForUser(user: AppSessionUser): NavItem[] {
   if (user.role === "SYSTEM_ADMIN") {
-    return [
-      { href: "/admin/users", label: "Người dùng", mark: "ND" },
-      { href: "/admin/settings", label: "Cấu hình hệ thống", mark: "CH" },
-    ];
+    return [{ href: "/admin/users", label: "Người dùng", icon: "users" }];
   }
   if (user.departmentCode === "SALES") {
     return user.role === "SALES_MANAGER"
       ? [
-        { href: "/sales", section: "overview", label: "Tổng quan", mark: "TQ" },
-        { href: "/sales", section: "create", label: "Tạo RFQ", mark: "＋" },
-        { href: "/sales", section: "rfqs", label: "Lịch sử RFQ", mark: "RF" },
+        { href: "/sales", section: "overview", label: "Tổng quan", icon: "dashboard" },
+        { href: "/sales", section: "rfqs", label: "Lịch sử báo giá", icon: "list" },
       ]
       : [
-        { href: "/sales", section: "create", label: "Tạo báo giá", mark: "BG" },
-        { href: "/sales", section: "rfqs", label: "RFQ của tôi", mark: "RF" },
+        { href: "/sales", section: "create", label: "Tạo báo giá", icon: "file" },
+        { href: "/sales", section: "rfqs", label: "Báo giá của tôi", icon: "list" },
       ];
   }
   if (user.departmentCode === "TECHNICAL") {
     return [
-      { href: "/technical", label: "Kỹ thuật", mark: "KT" },
-      ...(user.role === "TECH_MANAGER" ? [{ href: "/technical-manager", label: "Dashboard phòng", mark: "DB" }] : []),
+      { href: "/technical", label: "Kỹ thuật", icon: "technical" },
+      ...(user.role === "TECH_MANAGER" ? [{ href: "/technical-manager", label: "Tổng quan phòng", icon: "dashboard" as const }] : []),
     ];
   }
   if (user.departmentCode === "PRICING") {
     return [
-      { href: "/pricing", label: "Ngân hàng giá & RFQ", mark: "BG" },
-      ...(user.role === "PRICING_MANAGER" ? [{ href: "/pricing-manager", label: "Dashboard phòng", mark: "DB" }] : []),
+      { href: "/pricing", label: "Ngân hàng giá và báo giá", icon: "money" },
+      ...(user.role === "PRICING_MANAGER" ? [{ href: "/pricing-manager", label: "Tổng quan phòng", icon: "dashboard" as const }] : []),
     ];
   }
   if (user.role === "EXECUTIVE") {
     return [
-      { href: "/executive", section: "overview", label: "Tổng quan", mark: "TQ" },
-      { href: "/executive", section: "analytics", label: "Phân tích", mark: "PT" },
-      { href: "/executive", section: "rfqs", label: "Danh sách RFQ", mark: "RF" },
+      { href: "/executive", section: "overview", label: "Tổng quan", icon: "dashboard" },
+      { href: "/executive", section: "analytics", label: "Phân tích", icon: "chart" },
+      { href: "/executive", section: "rfqs", label: "Danh sách báo giá", icon: "list" },
     ];
   }
   return [];
@@ -95,8 +91,8 @@ function NavigationLinks({ items, pathname, onNavigate, collapsed = false, activ
   return <nav aria-label="Điều hướng chính" className="space-y-1">
     {items.map((item) => {
       const active = item.section ? activeSection === item.section : pathname === item.href;
-      const className = `flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-orange-50 text-orange-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"} ${collapsed ? "justify-center px-2" : ""}`;
-      const content = <><span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${active ? "bg-orange-100 text-orange-800" : "bg-slate-100 text-slate-500"}`}>{item.mark}</span>{!collapsed && <span className="truncate">{item.label}</span>}</>;
+      const className = `flex h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-orange-50 text-orange-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"} ${collapsed ? "justify-center px-2" : ""}`;
+      const content = <><span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${active ? "bg-orange-100 text-orange-800" : "bg-slate-100 text-slate-500"}`}><ActionIcon name={item.icon} className="h-4 w-4"/></span>{!collapsed && <span className="truncate">{item.label}</span>}</>;
       return item.section
         ? <button key={item.section} type="button" aria-pressed={active} onClick={() => { onSelectSection(item.section!); onNavigate(); }} title={collapsed ? item.label : undefined} className={className}>{content}</button>
         : <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} onClick={onNavigate} title={collapsed ? item.label : undefined} className={className}>{content}</Link>;
@@ -170,13 +166,16 @@ export default function AppShell({ user, onLogout, children }: {
       <div className={`flex min-h-[76px] items-center border-b border-slate-100 ${collapsed ? "justify-center px-3" : "px-4"}`}>
         <Brand compact={collapsed}/>
       </div>
-      <div className="flex-1 overflow-y-auto px-3 py-5">
-        {!collapsed && <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Workplace</p>}
+      <div className="flex-1 overflow-y-auto px-3 py-4">
+        <div className={`mb-3 flex ${collapsed ? "justify-center" : "justify-end"}`}>
+          <button type="button" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+            title={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-400">
+            <ActionIcon name={collapsed ? "chevronRight" : "chevronLeft"} className="h-3.5 w-3.5"/>
+          </button>
+        </div>
+        {!collapsed && <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Không gian làm việc</p>}
         <NavigationLinks items={items} pathname={pathname} onNavigate={() => undefined} collapsed={collapsed} activeSection={activeSection} onSelectSection={selectSection}/>
-      </div>
-      <div className={`border-t border-slate-100 p-3 ${collapsed ? "text-center" : ""}`}>
-        <button type="button" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
-          className="min-h-10 w-full rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">{collapsed ? "»" : "Thu gọn"}</button>
       </div>
     </aside>
 
@@ -184,11 +183,11 @@ export default function AppShell({ user, onLogout, children }: {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={() => setMobileOpen(true)} aria-label="Mở điều hướng" aria-expanded={mobileOpen}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-700 lg:hidden"><span aria-hidden="true">☰</span></button>
+            <button type="button" onClick={() => setMobileOpen(true)} aria-label="Mở điều hướng" aria-expanded={mobileOpen} title="Mở điều hướng"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-700 lg:hidden"><ActionIcon name="menu"/></button>
             <div className="lg:hidden"><Brand compact/></div>
             <div className="hidden min-w-0 items-center gap-2 text-sm sm:flex">
-              <span className="text-slate-400">Workplace</span><span className="text-slate-300">/</span>
+              <span className="text-slate-400">Không gian làm việc</span><span className="text-slate-300">/</span>
               <span className="truncate font-semibold text-slate-900">{currentLabel}</span>
             </div>
           </div>
@@ -201,7 +200,10 @@ export default function AppShell({ user, onLogout, children }: {
                 <p className="truncate text-sm font-semibold text-slate-900">{user.fullName || user.username}</p>
                 <p className="mt-0.5 break-words text-xs text-slate-500">{roleLabel}</p>
               </div>
-              <button type="button" role="menuitem" onClick={onLogout} className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50">Đăng xuất</button>
+              <Link href="/change-password" role="menuitem" onClick={() => setProfileOpen(false)} className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-sm text-slate-700 hover:bg-slate-50">
+                <ActionIcon name="lock" className="h-4 w-4"/>Đổi mật khẩu
+              </Link>
+              <button type="button" role="menuitem" aria-label="Đăng xuất" title="Đăng xuất" onClick={onLogout} className="mt-1 grid h-10 w-full place-items-center rounded-lg text-slate-700 hover:bg-slate-50"><ActionIcon name="logout"/></button>
             </div>}
           </div>
         </div>
@@ -212,7 +214,7 @@ export default function AppShell({ user, onLogout, children }: {
     {mobileOpen && <div className="fixed inset-0 z-50 lg:hidden" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileOpen(false); }}>
       <button type="button" aria-label="Đóng điều hướng" onClick={() => setMobileOpen(false)} className="absolute inset-0 bg-slate-950/30"/>
       <aside aria-label="Điều hướng di động" className="relative flex h-full w-[min(20rem,85vw)] flex-col border-r border-slate-200 bg-white p-4 shadow-xl">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><Brand/><button type="button" onClick={() => setMobileOpen(false)} aria-label="Đóng điều hướng" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600">×</button></div>
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4"><Brand/><button type="button" onClick={() => setMobileOpen(false)} aria-label="Đóng điều hướng" title="Đóng điều hướng" className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600"><ActionIcon name="close"/></button></div>
         <div className="flex-1 overflow-y-auto py-5"><p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Điều hướng</p><NavigationLinks items={items} pathname={pathname} onNavigate={() => setMobileOpen(false)} activeSection={activeSection} onSelectSection={selectSection}/></div>
       </aside>
     </div>}

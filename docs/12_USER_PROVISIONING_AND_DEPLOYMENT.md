@@ -119,6 +119,7 @@ Nếu database mới chưa có tài khoản, thống nhất trước quy trình 
 - System Admin có thể tạo từng tài khoản trong trang Admin hoặc nhập file `.xlsx` tối đa 500 dòng.
 - Các cột mẫu: `username`, `fullName`, `role`, `departmentCode`, `positionLevel` và `managerUsername` (không bắt buộc).
 - Hệ thống kiểm tra toàn bộ file trước khi tạo. Dòng sai hoặc username trùng sẽ khiến cả lô không được tạo.
-- Hệ thống tạo mật khẩu tạm ngẫu nhiên và chỉ hiển thị một lần. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu.
-- Khi cần đặt lại mật khẩu, Admin cấp mật khẩu tạm mới; hệ thống không thể khôi phục mật khẩu cũ.
+- Hệ thống tạo mật khẩu tạm ngẫu nhiên và chỉ hiển thị một lần. Ở lần đăng nhập đầu, người dùng đặt mật khẩu riêng (tối thiểu 12 ký tự) và không phải nhập lại mật khẩu tạm.
+- Người dùng có thể tự đổi mật khẩu từ menu hồ sơ; thao tác tự đổi yêu cầu mật khẩu hiện tại. Sau khi đổi, phiên mới được cấp cho thiết bị đang dùng và các phiên cũ bị vô hiệu hóa.
+- Khi quên mật khẩu, Admin chỉ có thể cấp mật khẩu tạm mới, không xem hoặc khôi phục mật khẩu người dùng đã đặt. Việc cấp lại vô hiệu hóa phiên cũ; người dùng đăng nhập bằng mật khẩu tạm rồi đặt mật khẩu riêng.
 - Gửi thông tin đăng nhập qua kênh riêng đáng tin cậy; không commit hoặc gửi file CSV chứa mật khẩu.

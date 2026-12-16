@@ -56,7 +56,7 @@ export default function RfqDetailShell({
           </div>
           <button onClick={onClose} aria-label="Đóng" className="shrink-0 rounded-lg border px-3 py-2 text-sm">Đóng</button>
         </header>
-        <nav role="tablist" aria-label="Chi tiết RFQ" className="flex flex-nowrap gap-1 overflow-x-auto border-b px-4 whitespace-nowrap sm:px-5">
+        <nav role="tablist" aria-label="Chi tiết báo giá" className="flex flex-nowrap gap-1 overflow-x-auto border-b px-4 whitespace-nowrap sm:px-5">
           {tabs.filter((tab) => availableTabs.includes(tab.id)).map((tab) => <button key={tab.id} role="tab" aria-selected={activeTab === tab.id} onClick={() => onTabChange(tab.id)} className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium ${activeTab === tab.id ? "border-tdh-700 text-tdh-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{tab.label}</button>)}
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">{children}</div>

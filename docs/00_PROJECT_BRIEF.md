@@ -14,8 +14,8 @@
 
 ## 3. Departmental Hierarchy & Governance Model (7 Roles)
 To support real-world organizational hierarchy, delegation, and multi-level approvals:
-1. **Sales Staff (`SALES_STAFF`):** Creates RFQs, views masked customer prices, manages personal RFQs, requests discount approval if Sales Multiplier < 1.0.
-2. **Giám đốc Điều hành và Kinh doanh (`SALES_MANAGER`):** Views all Sales Staff RFQs, reassigns RFQs, approves discounts within threshold, creates RFQs directly.
+1. **Sales Staff (`SALES_STAFF`):** Creates quotations, views masked customer prices, manages personal quotations, requests discount approval if Sales Multiplier < 1.0.
+2. **Giám đốc Điều hành và Kinh doanh (`SALES_MANAGER`):** Views all Sales department quotations, reassigns quotations, and approves discounts within threshold. This role cannot create new quotations. The dashboard may show aggregated Sales department profitability trends, but not per-quotation margin or factory cost.
 3. **Technical Staff (`TECH_STAFF`):** Drafts technical norms, yield factors, glue/paint norms (`norm_v2026.x` draft).
 4. **Technical Manager - Anh Dũng (`TECH_MANAGER`):** Approves staff drafts OR directly creates & publishes official active `Technical_Norms`.
 5. **Pricing Staff (`PRICING_STAFF`):** Enters raw material prices, chemical/glue prices, USD exchange rates into draft `Price_Bank`.

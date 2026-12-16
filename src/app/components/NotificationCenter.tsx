@@ -206,7 +206,7 @@ export default function NotificationCenter() {
     </button>}
 
     {toast && <button onClick={() => openNotice(toast)} className="fixed z-[71] w-80 rounded-xl border border-tdh-200 bg-white p-3 text-left text-slate-900 shadow-lg" style={{ left: toastLeft, top: toastTop }}>
-      <p className="text-sm font-semibold">{toast.title}</p><p className="mt-1 text-xs">{toast.message}</p><span className="mt-2 block text-[10px] font-semibold text-tdh-700">Mở RFQ →</span>
+      <p className="text-sm font-semibold">{toast.title}</p><p className="mt-1 text-xs">{toast.message}</p><span className="mt-2 block text-[10px] font-semibold text-tdh-700">Mở báo giá →</span>
     </button>}
 
     {open && position && <section aria-label="Thông báo gần đây" className="fixed z-[70] max-h-[65vh] w-[min(24rem,calc(100vw-1rem))] overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl" style={{ left: panelLeft, top: panelTop }}>

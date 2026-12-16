@@ -4,8 +4,9 @@
 
 ### FR-001: Hierarchical RBAC & Multi-Tenant Security (7 Roles)
 - System MUST enforce 7 distinct roles: `SALES_STAFF`, `SALES_MANAGER`, `TECH_STAFF`, `TECH_MANAGER`, `PRICING_STAFF`, `PRICING_MANAGER`, `EXECUTIVE`.
-- System MUST isolate data: `SALES_STAFF` can only view their own created RFQs. `SALES_MANAGER` can view all RFQs within the Sales department.
-- Server-side Data Masking MUST strip `calculated_factory_cost`, `wood_yield_factor`, and `gross_margin_percent` from any API payload delivered to `SALES_STAFF` or `SALES_MANAGER`.
+- System MUST isolate data: `SALES_STAFF` can only view their own created RFQs. `SALES_MANAGER` can view all RFQs within the Sales department, independent of individual reporting-line or assignment fields.
+- Only `SALES_STAFF` may create a new quotation. Only the creating Sales Staff user may revise that quotation or record its `WON`/`LOST` outcome. `WON` and `LOST` quotations are final and read-only; no quotation or workflow mutations are allowed afterward. `SALES_MANAGER` may view Sales-department quotations and retains review, assignment, and approval permissions, but cannot edit another user's quotation or record its deal outcome.
+- Server-side Data Masking MUST strip `calculated_factory_cost`, `wood_yield_factor`, and `gross_margin_percent` from quotation-level API payloads delivered to `SALES_STAFF` or `SALES_MANAGER`. The Sales Manager dashboard may return only aggregated Sales-department gross-margin and EBIT trends.
 
 ### FR-002: Dual-Flow Data Management (Direct vs. Delegated Approval)
 - Managers (`TECH_MANAGER`, `PRICING_MANAGER`) MUST have permission to directly create, edit, and activate `Price_Bank` and `Technical_Norms` without approval (`status = ACTIVE`).

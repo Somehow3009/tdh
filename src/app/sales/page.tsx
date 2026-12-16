@@ -532,6 +532,7 @@ function SalesPortal() {
   const [inputMode, setInputMode] = useState<"STANDARD" | "CUSTOM">("STANDARD");
   const [approvalDetailId, setApprovalDetailId] = useState<string | null>(null);
   const [salesDetailId, setSalesDetailId] = useState<string | null>(null);
+  const [historyPdfPreview, setHistoryPdfPreview] = useState<{ id: string; code: string } | null>(null);
   const [specType, setSpecType] = useState("");
   const [productCategory, setProductCategory] = useState("");
   const [productFamily, setProductFamily] = useState("");
@@ -702,11 +703,15 @@ function SalesPortal() {
   useEffect(() => {
     const handleSectionChange = (event: Event) => {
       const next = (event as CustomEvent<SalesSection>).detail;
+      if (next === "create" && role === "SALES_MANAGER" && editingRfqId === null) {
+        setSection("overview");
+        return;
+      }
       if (next === "overview" || next === "create" || next === "rfqs") setSection(next);
     };
     window.addEventListener(SALES_SECTION_EVENT, handleSectionChange);
     return () => window.removeEventListener(SALES_SECTION_EVENT, handleSectionChange);
-  }, []);
+  }, [editingRfqId, role]);
 
   useEffect(() => {
     if (!apiToken) {
@@ -1082,6 +1087,10 @@ function SalesPortal() {
 
   async function saveQuotation() {
     if (busy) return;
+    if (role === "SALES_MANAGER" && editingRfqId === null) {
+      setError("Giám đốc Điều hành và Kinh doanh không có quyền tạo báo giá mới.");
+      return;
+    }
     if (!result?.isCalculated || calculatedSignature !== currentSignature()) {
       setError("Hãy tính lại báo giá sau thay đổi gần nhất trước khi lưu.");
       return;
@@ -1131,7 +1140,7 @@ function SalesPortal() {
         throw new Error("Hệ số kinh doanh lưu trong dòng sản phẩm không khớp dữ liệu đã gửi.");
       }
       if (!savedPrimaryItem && typeof saved?.salesMultiplier === "number" && saved.salesMultiplier !== requestedMultiplier) {
-        throw new Error("Hệ số kinh doanh trả về không khớp với giá trị đã gửi. Vui lòng kiểm tra lịch sử RFQ trước khi gửi lại.");
+        throw new Error("Hệ số kinh doanh trả về không khớp với giá trị đã gửi. Vui lòng kiểm tra lịch sử báo giá trước khi gửi lại.");
       }
       const savedRfqResult = (revisionId && Array.isArray(payload.items)
         ? { ...payload.quotation, items: payload.items, subtotalVnd: payload.subtotalVnd, vatRate: payload.vatRate,
@@ -1152,15 +1161,19 @@ function SalesPortal() {
       window.dispatchEvent(new Event("tdh-rfq-updated"));
       const savedCode = savedRfqResult.rfqCode ? ` ${savedRfqResult.rfqCode}` : "";
       notifyActionComplete(editingRfqId !== null
-        ? `Đã cập nhật RFQ${savedCode} và gửi duyệt lại.`
+        ? `Đã cập nhật báo giá${savedCode} và gửi duyệt lại.`
         : result.status === "CUSTOM_SPEC_PENDING"
-          ? `Đã chuyển RFQ${savedCode} đến Phòng Kỹ thuật thẩm định.`
-          : `Đã lưu RFQ${savedCode} và chuyển xử lý.`);
+          ? `Đã chuyển báo giá${savedCode} đến Phòng Kỹ thuật thẩm định.`
+          : `Đã lưu báo giá${savedCode} và chuyển xử lý.`);
     } catch (cause) { setError(friendlyErrorMessage(cause, "Không lưu được báo giá")); }
     finally { setBusy(false); }
   }
 
   async function saveManualReviewRequest() {
+    if (role === "SALES_MANAGER") {
+      setError("Giám đốc Điều hành và Kinh doanh không có quyền tạo báo giá mới.");
+      return;
+    }
     if (busy || savedRfq?.id || result?.status !== "UNCONFIGURED" || !customerName.trim()) return;
     if (!await confirmAction("Hệ thống sẽ lưu thông tin sản phẩm và chuyển yêu cầu tới Phòng Kỹ thuật, không tạo giá tự động.", {
       title: "Gửi yêu cầu xử lý thủ công?", confirmLabel: "Gửi yêu cầu",
@@ -1201,7 +1214,7 @@ function SalesPortal() {
     try {
       const response = await fetch(`/api/v1/quotations/${id}/revision-details`, { headers: { Authorization: `Bearer ${apiToken}` } });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error ?? "Không tải được RFQ để sửa");
+      if (!response.ok) throw new Error(payload.error ?? "Không tải được báo giá để sửa");
       setEditingRfqId(id);
       setRevisionInfo({ rfqCode: payload.rfqCode, customerName: payload.customerName, projectName: payload.projectName ?? null,
         currentVersion: payload.quoteVersion, nextVersion: payload.nextVersion,
@@ -1265,7 +1278,7 @@ function SalesPortal() {
       setResult(null); setSavedRfq(null); setCalculatedSignature(""); setCalculatedInputSignature(""); setRevisionReason("");
       setRevisionReasonDialogOpen(false);
       document.querySelector("form")?.scrollIntoView({ behavior: "smooth", block: "center" });
-    } catch (cause) { setError(friendlyErrorMessage(cause, "Không tải được RFQ để sửa")); }
+    } catch (cause) { setError(friendlyErrorMessage(cause, "Không tải được báo giá để sửa")); }
     finally { setBusy(false); }
   }
 
@@ -1291,6 +1304,7 @@ function SalesPortal() {
   }
 
   async function createNewRfq() {
+    if (role === "SALES_MANAGER") return;
     if (editingRfqId !== null) return;
     const hasDraftContent = Boolean(result || savedRfq || customerName.trim() || projectName.trim() || projectLocation.trim()
       || additionalItems.length || Boolean(productCategory || specType || thicknessMm || widthMm || lengthMm
@@ -1298,16 +1312,16 @@ function SalesPortal() {
         || selectorConstructionVariant || selectorThermalProcess)
       || Boolean(areaSqm) || salesMultiplier !== "1.00" || vatRate !== 0.08 || finishType !== ""
       || Boolean(firstFinishingOption) || subFramePackage !== "NONE");
-    if (hasDraftContent && !await confirmAction("Biểu mẫu hiện tại sẽ được xóa để bắt đầu RFQ mới.", {
-      title: "Tạo RFQ mới?", confirmLabel: "Tạo mới", danger: true,
+    if (hasDraftContent && !await confirmAction("Biểu mẫu hiện tại sẽ được xóa để bắt đầu báo giá mới.", {
+      title: "Tạo báo giá mới?", confirmLabel: "Tạo mới", danger: true,
     })) return;
     startNewRfq();
   }
 
   async function cancelRevision() {
     if (editingRfqId === null) return;
-    const rfqLabel = revisionInfo?.rfqCode ? ` ${revisionInfo.rfqCode}` : " này";
-    if (!await confirmAction(`Các thay đổi chưa lưu của RFQ${rfqLabel} sẽ bị bỏ.`, {
+    const quotationLabel = revisionInfo?.rfqCode ? ` ${revisionInfo.rfqCode}` : " này";
+    if (!await confirmAction(`Các thay đổi chưa lưu của báo giá${quotationLabel} sẽ bị bỏ.`, {
       title: "Hủy chỉnh sửa?", confirmLabel: "Hủy chỉnh sửa", danger: true,
     })) return;
     startNewRfq();
@@ -1336,12 +1350,13 @@ function SalesPortal() {
   return (
     <main className="w-full text-slate-900">
       <div className="w-full">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        {role !== "SALES_MANAGER" && section !== "rfqs" && <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-tdh-700">{role === "SALES_MANAGER" ? "Giám đốc Điều hành và Kinh doanh" : "Kinh doanh"}</p>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{section === "overview" ? "Tổng quan" : section === "rfqs" ? role === "SALES_MANAGER" ? "Lịch sử RFQ" : "RFQ của tôi" : "Tạo RFQ"}</h1>
+            <p className="text-xs font-semibold uppercase tracking-wide text-tdh-700">Kinh doanh</p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{section === "overview" ? "Tổng quan" : "Tạo báo giá"}</h1>
           </div>
-        </header>
+        </header>}
+        {role === "SALES_STAFF" && section === "rfqs" && <h1 className="sr-only">Báo giá của tôi</h1>}
 
         {role === "SALES_MANAGER" && section === "overview" && <SalesManagerOverview onOpenApproval={setApprovalDetailId} />}
 
@@ -1349,10 +1364,10 @@ function SalesPortal() {
           <form onSubmit={calculateQuote} className="sales-form tdh-card p-4 md:p-6 lg:col-span-7">
             <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
               <h2 className="text-xl font-semibold">Thông tin báo giá</h2>
-              <div className="flex flex-wrap items-center gap-2"><CurrencySelector /><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${editingRfqId !== null ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{revisionStatusLabel(editingRfqId !== null ? "REVISION" : !savedRfq && !result ? "NEW" : savedRfq?.approvalStatus ?? "CALCULATED")}</span>{editingRfqId === null && <button type="button" onClick={createNewRfq} className="inline-flex items-center gap-2 rounded-xl border border-tdh-200 bg-tdh-50 px-4 py-2.5 text-sm font-semibold text-tdh-800"><ActionIcon name="plus"/>Tạo RFQ mới</button>}</div>
+              <div className="flex flex-wrap items-center gap-2"><CurrencySelector /><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${editingRfqId !== null ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{revisionStatusLabel(editingRfqId !== null ? "REVISION" : !savedRfq && !result ? "NEW" : savedRfq?.approvalStatus ?? "CALCULATED")}</span>{editingRfqId === null && role !== "SALES_MANAGER" && <button type="button" aria-label="Tạo báo giá mới" title="Tạo báo giá mới" onClick={createNewRfq} className="grid h-10 w-10 place-items-center rounded-xl border border-tdh-200 bg-tdh-50 text-tdh-800"><ActionIcon name="plus"/></button>}</div>
             </div>
             {revisionInfo && <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-              <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-bold">Đang chỉnh sửa RFQ {revisionInfo.rfqCode} · phiên bản {revisionInfo.currentVersion} → {revisionInfo.nextVersion}</p><button type="button" onClick={cancelRevision} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-sm font-semibold text-amber-900"><ActionIcon name="close" className="h-3.5 w-3.5"/>Hủy sửa</button></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-bold">Đang chỉnh sửa báo giá {revisionInfo.rfqCode} · phiên bản {revisionInfo.currentVersion} → {revisionInfo.nextVersion}</p><button type="button" aria-label="Hủy sửa báo giá" title="Hủy sửa" onClick={cancelRevision} className="grid h-9 w-9 place-items-center rounded-lg border border-amber-400 bg-white text-amber-900"><ActionIcon name="close" className="h-3.5 w-3.5"/></button></div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <p><span className="font-semibold">Khách hàng:</span> {revisionInfo.customerName}</p>
                 <p><span className="font-semibold">Dự án:</span> {revisionInfo.projectName || "Chưa nhập"}</p>
@@ -1572,7 +1587,7 @@ function SalesPortal() {
                 <span className="text-sm font-medium text-slate-700">Thuế GTGT</span>
                 <select aria-label="Thuế GTGT" value={vatRate} onChange={(event) => setVatRate(Number(event.target.value))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"><option value={0.08}>8%</option><option value={0.1}>10%</option></select>
               </div>
-              {result.status === "CUSTOM_SPEC_PENDING" && <div role="status" className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-semibold">⚠️ {result.isWithinStandardRange === false ? "Quy cách ngoài dải tiêu chuẩn — Giá xưởng ướm tham khảo" : "Quy cách cần Kỹ thuật xác nhận"}</p><p className="mt-1">{result.message}</p>{result.dimensionGuardrails && <p className="mt-2 text-xs">Phạm vi tiêu chuẩn gần nhất: Dày {result.dimensionGuardrails.thicknessMm?.min ?? "—"}–{result.dimensionGuardrails.thicknessMm?.max ?? "—"} · Rộng {result.dimensionGuardrails.widthMm?.min ?? "—"}–{result.dimensionGuardrails.widthMm?.max ?? "—"} · Dài {result.dimensionGuardrails.lengthMm?.min ?? "—"}–{result.dimensionGuardrails.lengthMm?.max ?? "—"} mm</p>}{result.productProfile && <p className="mt-2 text-xs">Sản phẩm dùng làm giá tham khảo: {result.productProfile.productName}</p>}<p className="mt-2 text-xs font-semibold">RFQ chuyển tới P. Kỹ thuật để xác nhận BOM; chưa thể xuất báo giá chính thức.</p></div>}
+              {result.status === "CUSTOM_SPEC_PENDING" && <div role="status" className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-semibold">⚠️ {result.isWithinStandardRange === false ? "Quy cách ngoài dải tiêu chuẩn — Giá xưởng ướm tham khảo" : "Quy cách cần Kỹ thuật xác nhận"}</p><p className="mt-1">{result.message}</p>{result.dimensionGuardrails && <p className="mt-2 text-xs">Phạm vi tiêu chuẩn gần nhất: Dày {result.dimensionGuardrails.thicknessMm?.min ?? "—"}–{result.dimensionGuardrails.thicknessMm?.max ?? "—"} · Rộng {result.dimensionGuardrails.widthMm?.min ?? "—"}–{result.dimensionGuardrails.widthMm?.max ?? "—"} · Dài {result.dimensionGuardrails.lengthMm?.min ?? "—"}–{result.dimensionGuardrails.lengthMm?.max ?? "—"} mm</p>}{result.productProfile && <p className="mt-2 text-xs">Sản phẩm dùng làm giá tham khảo: {result.productProfile.productName}</p>}<p className="mt-2 text-xs font-semibold">Báo giá chuyển tới Phòng Kỹ thuật để xác nhận BOM; chưa thể xuất báo giá chính thức.</p></div>}
               {isMultiItem && result.items && <section className="mt-5 overflow-hidden rounded-xl border">
                 <h3 className="bg-slate-100 px-4 py-3 font-semibold">Tổng hợp hạng mục</h3>
                 <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm"><thead><tr className="border-b text-xs text-slate-500">{[["Sản phẩm", "📦"], ["Hoàn thiện", "✨"], ["Số lượng", "∑"], ["Đơn giá", "💰"], ["Thành tiền", "🧾"]].map(([label, icon]) => <th key={label} className="px-3 py-2"><ResponsiveColumnHeading label={label} icon={icon}/></th>)}</tr></thead><tbody>{result.items.map((item) => <tr key={item.id} className="border-b"><td className="px-3 py-2">{salesDisplayCategory(item.productFamily)} · {item.productSpec}</td><td className="px-3 py-2">{finishingOptionLabel(item.finishingOption)}{item.customSpecPending && <span className="ml-2 rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-800">Quy cách ngoài Catalog · Đang thẩm định</span>}</td><td className="px-3 py-2">{item.quantity.toLocaleString("vi-VN")} {item.quantityUnit}</td><td className="px-3 py-2">{formatMoney(roundVND(item.quotedUnitPrice))}</td><td className="px-3 py-2 font-semibold">{formatMoney(roundVND(item.subtotalAmountVnd))}</td></tr>)}</tbody></table></div>
@@ -1604,14 +1619,13 @@ function SalesPortal() {
                 <p className="flex justify-between gap-3 border-t pt-2 text-base"><span>Tổng cộng thanh toán</span><strong>{formatMoney(resultGrandTotalVnd)}</strong></p>
               </div>
               </>}
-              {savedRfq?.rfqCode ? <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm">RFQ {savedRfq.rfqCode} · {savedRfq.status ?? savedRfq.approvalStatus}
-                {savedRfq.approvalStatus && ["AUTO_APPROVED", "APPROVED"].includes(savedRfq.approvalStatus) ? <button onClick={() => setPdfPreviewOpen(true)} className="ml-3 inline-flex items-center gap-2 rounded bg-tdh-700 px-3 py-2 font-semibold text-white"><ActionIcon name="eye"/>Xem PDF</button> : savedRfq.approvalStatus === "UNCONFIGURED" ? <p className="mt-2 text-xs font-medium text-amber-800">Đã chuyển xử lý thủ công; hệ thống chưa tính hoặc phát hành giá.</p> : <p className="mt-2 text-xs font-medium text-amber-800">Chờ hoàn tất phê duyệt để xuất Báo giá</p>}
-              </div> : result.isCalculated && <><button disabled={busy || !customerName.trim() || calculatedSignature !== currentSignature()} onClick={() => editingRfqId !== null ? setRevisionReasonDialogOpen(true) : void saveQuotation()} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white disabled:opacity-50"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu" : editingRfqId !== null ? "Cập nhật RFQ" : "Lưu RFQ"}</button></>}
-              <p className="mt-5 text-xs text-slate-400">Giá vốn, tỷ lệ hao hụt và biên lợi nhuận được ẩn khỏi kết quả Sales.</p>
+              {savedRfq?.rfqCode ? <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm">Báo giá {savedRfq.rfqCode} · {savedRfq.status ?? savedRfq.approvalStatus}
+                {savedRfq.approvalStatus && ["AUTO_APPROVED", "APPROVED"].includes(savedRfq.approvalStatus) ? <button onClick={() => setPdfPreviewOpen(true)} className="ml-3 inline-flex items-center gap-2 rounded bg-tdh-700 px-3 py-2 font-semibold text-white"><ActionIcon name="pdf"/>Xem PDF</button> : savedRfq.approvalStatus === "UNCONFIGURED" ? <p className="mt-2 text-xs font-medium text-amber-800">Đã chuyển xử lý thủ công; hệ thống chưa tính hoặc phát hành giá.</p> : <p className="mt-2 text-xs font-medium text-amber-800">Chờ hoàn tất phê duyệt để xuất Báo giá</p>}
+              </div> : result.isCalculated && <><button disabled={busy || !customerName.trim() || calculatedSignature !== currentSignature()} onClick={() => editingRfqId !== null ? setRevisionReasonDialogOpen(true) : void saveQuotation()} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white disabled:opacity-50"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu" : editingRfqId !== null ? "Cập nhật báo giá" : "Lưu báo giá"}</button></>}
             </> : result?.status === "UNCONFIGURED" ? <div role="status" className="mt-8 rounded-2xl border border-amber-300 bg-amber-50 p-6 text-amber-950"><p className="text-lg font-semibold">⚠️ Phương án này chưa có đủ dữ liệu để tính giá tự động</p><p className="mt-2 text-sm">{result.message}</p>{!savedRfq?.id && <button type="button" disabled={busy || !customerName.trim()} onClick={() => void saveManualReviewRequest()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><ActionIcon name="arrowRight"/>Gửi yêu cầu thủ công</button>}</div> : <div className="mt-8 rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Kết quả báo giá sẽ hiển thị ở đây.</div>}
           </section>
         </div>}
-        {section === "rfqs" && <RfqHistoryTable compactFilters detailLabel={role === "SALES_MANAGER" ? "Mở" : "Chi tiết"} onDetail={role === "SALES_MANAGER" ? setApprovalDetailId : setSalesDetailId} onRevise={startRevision} />}
+        {section === "rfqs" && <RfqHistoryTable compactFilters headerTitle={role === "SALES_MANAGER" ? "Danh sách báo giá" : "Báo giá của tôi"} detailLabel={role === "SALES_MANAGER" ? "Mở" : "Chi tiết"} onDetail={role === "SALES_MANAGER" ? setApprovalDetailId : setSalesDetailId} onRevise={startRevision} />}
       </div>
       {quotePreviewOpen && result?.isCalculated && <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/55 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setQuotePreviewOpen(false); }}>
         <section ref={quotePreviewDialogRef} role="dialog" aria-modal="true" aria-labelledby="sales-quote-preview-title" tabIndex={-1} className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl outline-none">
@@ -1649,14 +1663,15 @@ function SalesPortal() {
               setQuotePreviewOpen(false);
               if (editingRfqId !== null) setRevisionReasonDialogOpen(true);
               else void saveQuotation();
-            }} className="tdh-primary-button"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu thẩm định" : editingRfqId !== null ? "Cập nhật RFQ" : "Gửi báo giá trình duyệt"}</button>}
+            }} className="tdh-primary-button"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu thẩm định" : editingRfqId !== null ? "Cập nhật báo giá" : "Gửi báo giá trình duyệt"}</button>}
           </footer>
         </section>
       </div>}
-      {pdfPreviewOpen && savedRfq?.id && <DocumentPreviewModal kind="pdf" quotationId={savedRfq.id} rfqCode={savedRfq.rfqCode ?? "RFQ"} onClose={() => setPdfPreviewOpen(false)} />}
-      {salesDetailId !== null && <SalesRfqDetailModal quotationId={salesDetailId} onClose={() => setSalesDetailId(null)} />}
+      {pdfPreviewOpen && savedRfq?.id && <DocumentPreviewModal kind="pdf" quotationId={savedRfq.id} rfqCode={savedRfq.rfqCode ?? "Báo giá"} onClose={() => setPdfPreviewOpen(false)} />}
+      {historyPdfPreview && <DocumentPreviewModal kind="pdf" quotationId={historyPdfPreview.id} rfqCode={historyPdfPreview.code} onClose={() => setHistoryPdfPreview(null)} />}
+      {salesDetailId !== null && <SalesRfqDetailModal quotationId={salesDetailId} onClose={() => setSalesDetailId(null)} onPreviewPdf={(code) => { setSalesDetailId(null); setHistoryPdfPreview({ id: salesDetailId, code }); }} />}
       {itemModalOpen && <ItemDetailModal key={editingAdditionalItem?.id ?? `new-${additionalItems.length}`} itemNumber={editingAdditionalItem ? additionalItems.findIndex((item) => item.id === editingAdditionalItem.id) + 2 : additionalItems.length + 2} profiles={salesSelectableProfiles} initialItem={editingAdditionalItem} onSave={saveAdditionalItem} onClose={() => { setItemModalOpen(false); setEditingAdditionalItemId(null); }} />}
-      {revisionReasonDialogOpen && <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/40 p-4"><section role="dialog" aria-modal="true" aria-labelledby="revision-reason-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 id="revision-reason-title" className="text-lg font-bold">Lý do cập nhật đơn hàng</h2><p className="mt-1 text-sm text-slate-500">Ghi chú này sẽ được lưu trong lịch sử phiên bản RFQ.</p><textarea autoFocus required value={revisionReason} onChange={(event) => setRevisionReason(event.target.value)} className="mt-4 w-full rounded-xl border border-slate-300 p-3 text-sm" rows={3} placeholder="Ví dụ: Khách đổi khối lượng hoặc quy cách"/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setRevisionReasonDialogOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Hủy</button><button type="button" disabled={!revisionReason.trim() || busy} onClick={() => { setRevisionReasonDialogOpen(false); void saveQuotation(); }} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Lưu cập nhật</button></div></section></div>}
+      {revisionReasonDialogOpen && <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/40 p-4"><section role="dialog" aria-modal="true" aria-labelledby="revision-reason-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 id="revision-reason-title" className="text-lg font-bold">Lý do cập nhật đơn hàng</h2><p className="mt-1 text-sm text-slate-500">Ghi chú này sẽ được lưu trong lịch sử phiên bản báo giá.</p><textarea autoFocus required value={revisionReason} onChange={(event) => setRevisionReason(event.target.value)} className="mt-4 w-full rounded-xl border border-slate-300 p-3 text-sm" rows={3} placeholder="Ví dụ: Khách đổi khối lượng hoặc quy cách"/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setRevisionReasonDialogOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Hủy</button><button type="button" disabled={!revisionReason.trim() || busy} onClick={() => { setRevisionReasonDialogOpen(false); void saveQuotation(); }} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Lưu cập nhật</button></div></section></div>}
       {role === "SALES_MANAGER" && approvalDetailId !== null && <ExecutiveRfqDetailModal quotationId={approvalDetailId} onClose={() => setApprovalDetailId(null)} />}
     </main>
   );

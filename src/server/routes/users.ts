@@ -192,11 +192,12 @@ router.patch("/:id/status", async (request: AuthenticatedRequest, response) => {
       }
     }
     const temporaryPassword = resetPassword ? generateTemporaryPassword() : undefined;
+    const resetAt = temporaryPassword ? new Date() : undefined;
     const user = await prisma.user.update({
       where: { id },
       data: {
         ...(isActive !== undefined ? { isActive } : {}),
-        ...(temporaryPassword ? { passwordHash: await bcrypt.hash(temporaryPassword, 12), mustChangePassword: true, lastPasswordResetAt: new Date(), lastPasswordResetById: request.auth!.userId } : {}),
+        ...(temporaryPassword ? { passwordHash: await bcrypt.hash(temporaryPassword, 12), mustChangePassword: true, passwordChangedAt: resetAt, lastPasswordResetAt: resetAt, lastPasswordResetById: request.auth!.userId } : {}),
       },
       select: { id: true, username: true, fullName: true, role: true, departmentCode: true, positionLevel: true, isActive: true, mustChangePassword: true, lastPasswordResetAt: true },
     });

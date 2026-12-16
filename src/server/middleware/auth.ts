@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import jwt from "jsonwebtoken";
 import { SystemRole } from "../../shared/domainEnums";
 import { parseId } from "../utils/ids";
+import { isPasswordVersionCurrent } from "../services/passwordSession";
 
 const prisma = new PrismaClient();
 
@@ -48,10 +49,10 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
     positionLevel: payload.positionLevel === "STAFF" || payload.positionLevel === "MANAGER" ? payload.positionLevel : undefined,
   };
   try {
-    let activeUser: { isActive: boolean; role: string; departmentCode: string; positionLevel: string; mustChangePassword?: boolean } | null;
+    let activeUser: { isActive: boolean; role: string; departmentCode: string; positionLevel: string; mustChangePassword?: boolean; passwordChangedAt?: Date | null } | null;
     try {
       activeUser = await prisma.user.findUnique({ where: { id: userId }, select: {
-        isActive: true, role: true, departmentCode: true, positionLevel: true, mustChangePassword: true,
+        isActive: true, role: true, departmentCode: true, positionLevel: true, mustChangePassword: true, passwordChangedAt: true,
       } });
     } catch {
       // Older local SQLite files do not yet contain password-rotation columns.
@@ -67,6 +68,10 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
     if (activeUser.role !== payload.role || activeUser.departmentCode !== payload.departmentCode
       || activeUser.positionLevel !== payload.positionLevel) {
       response.status(401).json({ error: "Account permissions changed; please sign in again", code: "SESSION_ROLE_CHANGED" });
+      return;
+    }
+    if (!isPasswordVersionCurrent(payload.passwordChangedAt, activeUser.passwordChangedAt)) {
+      response.status(401).json({ error: "Mật khẩu đã được thay đổi; vui lòng đăng nhập lại.", code: "SESSION_PASSWORD_CHANGED" });
       return;
     }
     const isPasswordChangeRequest = request.originalUrl.split("?")[0] === "/api/v1/auth/change-password";

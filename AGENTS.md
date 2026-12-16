@@ -61,11 +61,11 @@ Do not claim that a test passed unless it was actually executed successfully.
 
 ## 6. Existing Project Files
 
-The repository currently includes files such as:
+The local Python prototype files are archived outside the repository at
+`../tdh-fast-estimation-local-data/legacy/python-prototype/`. They are not part
+of the current Next.js/Express application. Preserve them unless explicitly
+asked to remove them.
 
-- `app.py`
-- `init_db.py`
-- `test_costing.py`
 - `tdh_quotation.db`
 
 Inspect these files before proposing changes to the application structure.
