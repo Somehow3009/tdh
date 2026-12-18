@@ -15,6 +15,7 @@ import ActionIcon from "./ActionIcon";
 import { canSalesManagerDecide } from "../../server/services/approvalPolicy";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/numberFormat";
+import { displayQuantityUnit } from "../../shared/quantityUnits";
 
 type RatioAssessment = { ratioPercent: number; thresholdPercent: number; compliant: boolean; drivers: string[] };
 type ProcessStep = { id: string; title: string; description: string; amountVnd: number; amountKind: "stage-cost" | "cumulative-checkpoint" | "quote-price"; details: string[] };
@@ -37,7 +38,10 @@ type Details = {
 function detailQuantityLabel(detail: Details): string {
   if (!detail.items?.length) return `${formatCompactNumber(detail.areaSqm, 2)} m²`;
   const totals = new Map<string, number>();
-  for (const item of detail.items) totals.set(item.quantityUnit, (totals.get(item.quantityUnit) ?? 0) + item.quantity);
+  for (const item of detail.items) {
+    const unit = displayQuantityUnit(item.quantityUnit);
+    totals.set(unit, (totals.get(unit) ?? 0) + item.quantity);
+  }
   return [...totals].map(([unit, quantity]) => `${formatCompactNumber(quantity, 2)} ${unit}`).join(" · ");
 }
 

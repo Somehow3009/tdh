@@ -3,11 +3,12 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { FORM_BG_TERMS_12, type ExportLineItem } from "./quotationSpreadsheetService";
 import { roundVND } from "./mathUtils";
+import { displayQuantityUnit } from "../../shared/quantityUnits";
 
 export interface QuotationPdfData {
   rfqCode: string; createdAt: Date; customerName: string; salesOwner: string; slaDeadline: Date | null;
   productCategory: string; specType: string; woodFaceType: string; subFramePackage: string | null; areaSqm: number; proposedPriceVnd: number;
-  currency?: "VND" | "USD"; exchangeRateUsd?: number; projectName?: string | null; scope?: string | null; location?: string | null;
+  currency?: "VND" | "USD"; exchangeRateUsd?: number; projectName?: string | null; customerNotes?: string | null; scope?: string | null; location?: string | null;
   issuedDate?: Date; vatRate?: 0.08 | 0.1; installationFeeVnd?: number; transportationFeeVnd?: number; approvalStatus?: string;
   items?: ExportLineItem[]; legalTerms?: string[];
 }
@@ -87,7 +88,7 @@ export function generateQuotationPdf(data: QuotationPdfData): Promise<Buffer> {
     lines.forEach((item, index) => {
       const cells = [String(index + 1), item.productCode ?? "", item.productFamily, item.description ?? `${item.productSpec} · ${item.finishingOption}`,
         item.thicknessMm == null ? "—" : String(item.thicknessMm), item.widthMm == null ? "—" : String(item.widthMm), item.lengthMm == null ? "—" : String(item.lengthMm),
-        item.quantityUnit, new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(item.quantity), money(item.quotedUnitPrice), money(item.subtotalAmountVnd), item.notes ?? ""];
+        displayQuantityUnit(item.quantityUnit), new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(item.quantity), money(item.quotedUnitPrice), money(item.subtotalAmountVnd), item.notes ?? ""];
       doc.fontSize(7);
       const heights = cells.map((cell, col) => doc.heightOfString(render(cell), { width: widths[col] - 5, lineGap: 1 }));
       const rowHeight = Math.max(25, Math.max(...heights) + 8);
@@ -98,6 +99,15 @@ export function generateQuotationPdf(data: QuotationPdfData): Promise<Buffer> {
       doc.strokeColor("#cbd5e1").rect(startX, y, tableWidth, rowHeight).stroke();
       y += rowHeight;
     });
+    if (data.customerNotes?.trim()) {
+      const note = render(`Ghi chú chung: ${data.customerNotes.trim()}`);
+      const noteHeight = doc.heightOfString(note, { width: tableWidth - 16, lineGap: 1 }) + 10;
+      if (y + noteHeight > 550) { doc.addPage({ size: "A4", layout: "landscape", margin: 30 }); y = 40; }
+      doc.fillColor("#f8fafc").rect(startX, y, tableWidth, noteHeight).fill();
+      doc.strokeColor("#cbd5e1").rect(startX, y, tableWidth, noteHeight).stroke();
+      doc.fillColor("#111827").fontSize(8).text(note, startX + 8, y + 5, { width: tableWidth - 16, lineGap: 1 });
+      y += noteHeight + 8;
+    }
     y += 10;
     const totals = [["CỘNG TIỀN HÀNG (SUB-TOTAL)", money(subtotal)], ["Chi phí thi công lắp đặt", installationFee ? money(installationFee) : "Không bao gồm"],
       ["Chi phí vận chuyển", transportationFee ? money(transportationFee) : "Không bao gồm"], ["CỘNG TRƯỚC THUẾ (SUB-TOTAL BEFORE VAT)", money(beforeVat)],
@@ -121,13 +131,15 @@ export function generateQuotationPdf(data: QuotationPdfData): Promise<Buffer> {
     y += 18;
     doc.fontSize(8).text(render("CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH"), 55, y, { width: 330, align: "center" });
     doc.text(render("ĐẠI DIỆN KHÁCH HÀNG"), 455, y, { width: 330, align: "center" });
-    doc.fontSize(7).text(render("Tổng Giám đốc · Mr. PHAN MINH LÂM / Mr. VÕ XUÂN THUYÊN"), 55, y + 12, { width: 330, align: "center" });
+    doc.fontSize(7).text(render("Tổng Giám đốc · Mr. PHAN MINH LÂM"), 55, y + 12, { width: 330, align: "center" });
     doc.text(render("Ký và ghi rõ họ tên"), 455, y + 12, { width: 330, align: "center" });
     const range = doc.bufferedPageRange();
     for (let index = range.start; index < range.start + range.count; index++) {
       doc.switchToPage(index);
       if (!approved) doc.save().rotate(-30, { origin: [420, 290] }).fontSize(42).fillColor("#e2e8f0").text(render("DỰ THẢO (DRAFT)"), 230, 260, { width: 400, align: "center" }).restore();
-      doc.fontSize(7).fillColor("#64748b").text(render(`${data.rfqCode} · KD-QT01-F03 · ${index + 1}/${range.count}`), 30, 570, { width: 780, align: "center" });
+      const footer = render(`${data.rfqCode} · KD-QT01-F03 · ${index + 1}/${range.count}`);
+      doc.fontSize(7).fillColor("#64748b")
+        .text(footer, (doc.page.width - doc.widthOfString(footer)) / 2, 570, { lineBreak: false });
     }
     doc.end();
   });

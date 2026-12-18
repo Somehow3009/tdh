@@ -90,6 +90,8 @@ Table rfq_quotations {
 }
 ```
 
+The application preserves quotation metadata such as `projectName`, `customerType`, and `customerNotes` in the existing `costingProfileSnapshotJson`. Multi-item snapshots keep each item's `notes` alongside its quote data. These are snapshot values, not additional database columns; no schema migration is required.
+
 ## 2. PostgreSQL DDL SQL Schema
 ```sql
 CREATE TYPE department_code_enum AS ENUM ('SALES', 'TECHNICAL', 'PRICING', 'EXECUTIVE');

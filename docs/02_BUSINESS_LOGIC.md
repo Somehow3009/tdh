@@ -25,6 +25,16 @@ $$\text{Proposed Price per m}^2 = \left( \frac{\text{Factory Cost per m}^2}{0.54
 - **Total Order Value:** $\text{Total Value} = \text{Proposed Price per m}^2 \times \text{Area (m}^2\text{)}$. For multi-item quotations, this is the sum of item subtotals.
 - **Approval threshold:** Compare total order value before VAT with the configured Executive threshold. VAT is calculated and shown separately; it does not change the approval level.
 
+### 1.3 GLT Quantity for Current Profiles
+- Current selectable GLT profiles have a physical length of 1,000 mm and a price unit of `M`. Sales enters a whole-number quantity in meters, not an area in m²; for these current profiles, that value is numerically equal to the count of 1 m segments.
+- For these profiles, 1 segment equals 1 linear meter, so the subtotal remains `unit price per meter × quantity in meters`; for example, a quantity of 5 m corresponds to five current segments.
+- This equivalence applies only to the current 1,000 mm GLT profiles. A different length must not reuse the piece-count interpretation without an explicit unit and conversion rule.
+- The current R1 customer price sheets use `M2`; display this as `m²`. The GLT customer price sheet uses `M`; display this as `m`. Keep source units unchanged for calculations and audit.
+
+### 1.4 Customer-Facing Quotation Notes
+- Sales may add one general note for the whole quotation and a separate note for each item. Both are customer-facing and are included in the quotation detail and PDF.
+- Notes are optional, limited to 500 characters each, and must not affect price calculation or approval thresholds.
+
 ## 2. Multi-Level Approval Business Rules
 
 | Trigger Condition | Required Approver | Action / Status |

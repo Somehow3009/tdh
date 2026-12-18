@@ -12,3 +12,10 @@ test("keeps each multi-item quotation quantity paired with its own item", () => 
 test("uses area for quotations without item rows", () => {
   assert.equal(formatRfqHistoryQuantity("FLOORING", undefined, 12.5), "12,5 m²");
 });
+
+test("formats source workbook unit codes for quotation history", () => {
+  assert.equal(formatRfqHistoryQuantity("MULTI_ITEM", [
+    { productFamily: "GLT", quantity: 3, quantityUnit: "M" },
+    { productFamily: "Flooring", quantity: 12, quantityUnit: "M2" },
+  ], 0), "GLT: 3 m · Flooring: 12 m²");
+});

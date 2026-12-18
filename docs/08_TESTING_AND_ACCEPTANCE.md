@@ -43,5 +43,7 @@ TC-001, TC-002, TC-004, and TC-005 are retained as legacy benchmark cases; valid
 ## 6. Quotation History and Read-Only Acceptance
 - History tables default to 10 rows, offer 10/20/50 rows per page, and use no height-limited vertical table scrolling.
 - Quotation history fits desktop content width without horizontal scrolling; at narrow viewport widths, only the table container scrolls horizontally. Money, dates, quantities, statuses, and action buttons remain aligned.
+- Sales may save and revise general and per-item customer notes; the notes reappear in saved details and the customer PDF without changing calculated prices.
+- Customer-facing quotation tables render quantity and unit separately, displaying workbook codes `M2` and `M` as `m²` and `m`; current 1,000 mm GLT profiles use whole-number quantities in meters.
 - `WON` and `LOST` quotations expose view/history and authorized PDF actions but no mutation action. Revision and other mutation APIs return HTTP 409 for either final status.
 - Sales quote details use a wide desktop dialog, display all line items, and keep monetary values on one line.

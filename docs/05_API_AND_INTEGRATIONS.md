@@ -27,6 +27,8 @@ Quotation revisions and `WON`/`LOST` deal updates are creator-only mutations: th
 
 Recording a `WON` or `LOST` outcome closes the active workflow stage and marks the quotation complete. The `POST /api/v1/quotations/:id/revise` endpoint and other quotation mutation endpoints return HTTP 409 for either final status. Read endpoints and authorized PDF export remain available.
 
+Quotation create and revision requests may include `customerNotes` and `items[].notes` (up to 500 characters each). These are customer-facing text, preserved in the quotation snapshot and shown in quotation details and exported PDFs; they do not participate in pricing.
+
 ## 2. Database ID Format
 
 Database primary keys and foreign keys are SQL Server `BIGINT`. The API returns these values as decimal strings (for example, `"9223372036854775807"`), and clients must keep them as strings rather than converting them to JavaScript `Number`. Route parameters and ID fields sent in request bodies should also use decimal strings.

@@ -111,6 +111,17 @@ function projectNameFromSnapshot(snapshotJson: string | null | undefined): strin
   } catch { return null; }
 }
 
+function customerNotesFromSnapshot(snapshotJson: string | null | undefined): string | null {
+  const snapshot = readRfqSnapshot(snapshotJson);
+  const metadata = isRecord(snapshot.metadata) ? snapshot.metadata : {};
+  return typeof metadata.customerNotes === "string" && metadata.customerNotes.trim()
+    ? metadata.customerNotes.trim() : null;
+}
+
+function customerNotesFromInput(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 500) : null;
+}
+
 function baseTargetPriceFromSnapshot(snapshotJson: string | null | undefined): number | null {
   const snapshot = readRfqSnapshot(snapshotJson);
   const metadata = isRecord(snapshot.metadata) ? snapshot.metadata : {};
@@ -939,6 +950,7 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
       vatVnd: multiItemQuote.vatVnd, grandTotalVnd: multiItemQuote.grandTotalVnd } : {}),
     calculatedFactoryCost: role === "SALES_MANAGER" ? undefined : details.calculatedFactoryCost,
     projectName: projectNameFromSnapshot(costingProfileSnapshotJson),
+    customerNotes: customerNotesFromSnapshot(costingProfileSnapshotJson),
     customerType: customerTypeFromSnapshot(costingProfileSnapshotJson),
     baselineCostPriceRatio: canViewFinancials && !isUnconfigured ? baseCostPriceRatio : undefined,
     costingSource: canViewFinancials ? costingSource : undefined,
@@ -1193,7 +1205,8 @@ router.get("/:id", async (request: AuthenticatedRequest, response) => {
     discountAmountVnd: discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }),
     discountPercent: roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
     proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
-    projectName: projectNameFromSnapshot(costingProfileSnapshotJson), customerType: customerTypeFromSnapshot(costingProfileSnapshotJson), masterVersions: await resolveMasterVersionBadges(costingProfileSnapshotJson, quotation.costingProfileCode), stageSlaStatus: quotation.completedAt ? "COMPLETE" : quotation.stageDeadline ? getStageSlaStatus(quotation.stageDeadline, now) : "UNTRACKED",
+    projectName: projectNameFromSnapshot(costingProfileSnapshotJson), customerNotes: customerNotesFromSnapshot(costingProfileSnapshotJson),
+    customerType: customerTypeFromSnapshot(costingProfileSnapshotJson), masterVersions: await resolveMasterVersionBadges(costingProfileSnapshotJson, quotation.costingProfileCode), stageSlaStatus: quotation.completedAt ? "COMPLETE" : quotation.stageDeadline ? getStageSlaStatus(quotation.stageDeadline, now) : "UNTRACKED",
     elapsedMinutes: quotation.completedAt ? quotation.totalDurationMinutes : durationMinutes(quotation.createdAt, now) };
   response.json(technicalDataMask(salesDataMask(stageAware, role), role));
 });
@@ -1269,7 +1282,7 @@ router.get("/:id/revision-details", async (request: AuthenticatedRequest, respon
     profileCode: item.profileCode, productCategory: item.productCategory, woodSpecies: item.woodSpecies,
     structureType: item.structureType, coreMaterial: item.coreMaterial, customDimensions: item.customDimensions,
     thicknessMm: item.thicknessMm, widthMm: item.widthMm, lengthMm: item.lengthMm, subFramePackage: item.subFramePackage,
-    accessoryItems: item.accessoryItems }));
+    accessoryItems: item.accessoryItems, notes: item.notes }));
   response.json(salesDataMask({
     id: quotation.id, rfqCode: quotation.rfqCode, quoteVersion: quotation.quoteVersion,
     nextVersion: incrementQuoteVersion(quotation.quoteVersion), rejectionReason: quotation.rejectionReason,
@@ -1282,6 +1295,7 @@ router.get("/:id/revision-details", async (request: AuthenticatedRequest, respon
     ...(safeItems ? { items: safeItems } : {}),
     customerName: quotation.customerName,
     projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson),
+    customerNotes: customerNotesFromSnapshot(quotation.costingProfileSnapshotJson),
     customerType: customerTypeFromSnapshot(quotation.costingProfileSnapshotJson),
     productCategory: quotation.productCategory, specType: quotation.specType, structureType,
     woodFaceCode: faceCode, areaSqm: quotation.areaSqm,
@@ -1713,7 +1727,8 @@ router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) =>
       productCategory: quotation.productCategory, specType: quotation.specType, woodFaceType: quotation.woodFaceType,
       subFramePackage: quotation.subFramePackage, areaSqm: quotation.areaSqm, proposedPriceVnd: quotation.proposedPriceVnd,
       currency: currency as "VND" | "USD", exchangeRateUsd: quotation.costBreakdown?.exchangeRateUsd ?? 26_100,
-      projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson), vatRate: multiItemQuote?.vatRate ?? 0.08,
+      projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson),
+      customerNotes: customerNotesFromSnapshot(quotation.costingProfileSnapshotJson), vatRate: multiItemQuote?.vatRate ?? 0.08,
       items: multiItemQuote?.items, approvalStatus: quotation.approvalStatus,
     });
     response.setHeader("Content-Type", "application/pdf");
@@ -2609,7 +2624,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
     exchangeRateUsd: useMasterOverrides ? masterRate : profile.sourceExchangeRate ?? masterRate,
   };
   const versionSnapshot = {
-    metadata: { projectName, customerType },
+    metadata: { projectName, customerType, customerNotes: customerNotesFromInput(body.customerNotes) },
     versionSnapshots: masterVersionSnapshot,
     quotation: { profileCode: profile.profileCode, productCategory: profile.productCategory, productName: profile.productName, baseTargetPriceVnd,
       salesMultiplier: multiplier, proposedPriceVnd: price, discountPercent: Math.max(0, (1 - multiplier) * 100),
@@ -2715,7 +2730,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
       const technicalManagerId = await requireTechnicalManagerAssigneeId();
       const rfqCode = `TDSW-${now.getUTCFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
       const quantitySqm = items.filter((item) => isSquareMeterUnit(item.quantityUnit)).reduce((sum, item) => sum + item.quantity, 0);
-      const snapshot = { metadata: { projectName, customerType, manualReviewRequired: true, calculated: false,
+      const snapshot = { metadata: { projectName, customerType, customerNotes: customerNotesFromInput(body.customerNotes), manualReviewRequired: true, calculated: false,
         pricingNote: "No automatic price was calculated because required master data is incomplete." },
         quotation: { items, requestedSalesMultiplier: salesMultiplier } };
       const created = await prisma.$transaction(async (tx) => {
@@ -2793,7 +2808,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         * item.quantity * ((item.overheadRatePercent ?? 3.5) / 100), 0);
       const rfqCode = `TDSW-${now.getUTCFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
       const itemSnapshot = { schemaVersion: 1 as const, vatRate: totals.vatRate, subtotalVnd: totals.subtotalVnd, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd, items };
-      const versionSnapshot = { metadata: { projectName, customerType, customSpecPending, multiItemQuote: itemSnapshot, baseTargetPriceVnd: weightedBasePrice }, quotation: { items, subtotalVnd, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd } };
+      const versionSnapshot = { metadata: { projectName, customerType, customerNotes: customerNotesFromInput(body.customerNotes), customSpecPending, multiItemQuote: itemSnapshot, baseTargetPriceVnd: weightedBasePrice }, quotation: { items, subtotalVnd, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd } };
       const bomRows = [
         ...items.flatMap((item) => (item.bomItems ?? []).map((bom) => ({
           componentCode: typeof bom.componentCode === "string" ? bom.componentCode : undefined,
@@ -2990,7 +3005,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
       await tx.rfqVersionHistory.create({ data: {
         quotationId: created.id, version: created.quoteVersion, changedByUserId: request.auth!.userId,
         changeNote: "Initial quotation snapshot",
-        snapshotJson: stringifyWithBigInt({ quotation: created, metadata: { projectName, customerType }, versionSnapshots: masterVersionSnapshot, bomItems: [...bomComponents, ...(productDimensions ? [createProductDimensionBomItem(productDimensions, body.areaSqm as number)] : [])], costBreakdown }),
+        snapshotJson: stringifyWithBigInt({ quotation: created, metadata: { projectName, customerType, customerNotes: customerNotesFromInput(body.customerNotes) }, versionSnapshots: masterVersionSnapshot, bomItems: [...bomComponents, ...(productDimensions ? [createProductDimensionBomItem(productDimensions, body.areaSqm as number)] : [])], costBreakdown }),
       } });
       return created;
     });
@@ -3307,8 +3322,10 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
         vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd, items };
       const previousSnapshot = readRfqSnapshot(current.costingProfileSnapshotJson);
       const previousMetadata = isRecord(previousSnapshot.metadata) ? previousSnapshot.metadata : {};
+      const customerNotes = typeof body.customerNotes === "string"
+        ? customerNotesFromInput(body.customerNotes) : customerNotesFromSnapshot(current.costingProfileSnapshotJson);
       const nextSnapshot = { ...previousSnapshot,
-        metadata: { ...previousMetadata, projectName, customerType, customSpecPending, multiItemQuote, baseTargetPriceVnd: weightedBasePrice,
+        metadata: { ...previousMetadata, projectName, customerType, customerNotes, customSpecPending, multiItemQuote, baseTargetPriceVnd: weightedBasePrice,
           requestedSalesMultiplier: requestedMultiplier, salesRevisionReason: reason },
         multiItemQuote,
         quotation: { items, subtotalVnd: totals.subtotalVnd, vatRate: totals.vatRate, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd },
@@ -3475,6 +3492,8 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
         customerName: revisedCustomerName, productCategory: revisedProductCategory, specType: structureType as string,
         costingProfileSnapshotJson: mergeRfqSnapshot(current.costingProfileSnapshotJson,
           { projectName: revisedProjectName, customerType: revisedCustomerType,
+            customerNotes: typeof body.customerNotes === "string"
+              ? customerNotesFromInput(body.customerNotes) : customerNotesFromSnapshot(current.costingProfileSnapshotJson),
             baseTargetPriceVnd: costing.baseTargetPriceVnd,
             salesMultiplier: revisedSalesMultiplier, proposedPriceVnd,
             discountPercent: Math.max(0, (1 - revisedSalesMultiplier) * 100),

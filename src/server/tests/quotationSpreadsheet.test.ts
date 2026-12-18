@@ -21,7 +21,7 @@ const baseInput: CustomerQuotationSpreadsheetInput = {
 };
 
 const items = [
-  { id: "a", productCode: "TD_SW_F01", productFamily: "Ván sàn Ash", productSpec: "13 x 100 x 600", description: "Ván sàn Ash 2 lớp", finishingOption: "FINISHED", thicknessMm: 13, widthMm: 100, lengthMm: 600, quantity: 10, quantityUnit: "m²", baseUnitPrice: 1_000_000, quotedUnitPrice: 1_000_000, subtotalAmountVnd: 10_000_000 },
+  { id: "a", productCode: "TD_SW_F01", productFamily: "Ván sàn Ash", productSpec: "13 x 100 x 600", description: "Ván sàn Ash 2 lớp", finishingOption: "FINISHED", thicknessMm: 13, widthMm: 100, lengthMm: 600, quantity: 10, quantityUnit: "m²", baseUnitPrice: 1_000_000, quotedUnitPrice: 1_000_000, subtotalAmountVnd: 10_000_000, notes: "Quy cách theo xác nhận của khách" },
   { id: "b", productCode: "TD_SW_P01", productFamily: "Ván vách Oak", productSpec: "12 x 120 x 1200", description: "Ván vách Oak", finishingOption: "UNFINISHED", thicknessMm: 12, widthMm: 120, lengthMm: 1200, quantity: 5, quantityUnit: "m²", baseUnitPrice: 800_000, quotedUnitPrice: 800_000, subtotalAmountVnd: 4_000_000 },
 ];
 
@@ -44,6 +44,7 @@ test("exports multi-item quotation using the Form BG layout and computed totals"
   assert.equal(sheet.getCell("C17").value, "Ván vách Oak");
   assert.equal(sheet.getCell("J16").value, 1_000_000);
   assert.equal(sheet.getCell("K16").value, 10_000_000);
+  assert.equal(sheet.getCell("L16").value, "Quy cách theo xác nhận của khách");
   assert.equal(sheet.getCell("K17").value, 4_000_000);
   assert.equal(sheet.getCell("K19").value, 14_000_000);
   assert.equal(sheet.getCell("K22").value, 14_000_000);
@@ -75,10 +76,16 @@ test("exports a multi-item PDF with a valid PDF signature", async () => {
     ...baseInput,
     slaDeadline: null,
     subFramePackage: null,
+    customerNotes: "Ghi chú chung: thông tin áp dụng cho toàn bộ đơn hàng.",
     items,
     approvalStatus: "PENDING_EXEC",
   });
   assert.ok(Buffer.isBuffer(buffer));
   assert.equal(buffer.subarray(0, 5).toString("ascii"), "%PDF-");
   assert.ok(buffer.length > 1_000);
+});
+
+test("does not create an extra page when writing the footer", async () => {
+  const buffer = await generateQuotationPdf({ ...baseInput, approvalStatus: "APPROVED" });
+  assert.equal((buffer.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length, 1);
 });
