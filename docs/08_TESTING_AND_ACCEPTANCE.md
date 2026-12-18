@@ -47,3 +47,4 @@ TC-001, TC-002, TC-004, and TC-005 are retained as legacy benchmark cases; valid
 - Customer-facing quotation tables render quantity and unit separately, displaying workbook codes `M2` and `M` as `m²` and `m`; current 1,000 mm GLT profiles use whole-number quantities in meters.
 - `WON` and `LOST` quotations expose view/history and authorized PDF actions but no mutation action. Revision and other mutation APIs return HTTP 409 for either final status.
 - Sales quote details use a wide desktop dialog, display all line items, and keep monetary values on one line.
+- In Sales selectors, exactly one eligible option—including thickness, width, and length—is selected by default; a still-valid manual choice is preserved, and zero or multiple choices remain unresolved. A sole supported finishing option may be selected only after exact standard dimensions are resolved. Product-name/dimension conflicts must not be silently overridden.

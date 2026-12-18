@@ -28,6 +28,7 @@ import { createIdempotencyKey } from "../lib/idempotency";
 import { confirmAction, notifyActionComplete } from "../lib/actionFeedback";
 import { formatCompactNumber, formatDimensionMm } from "../lib/numberFormat";
 import { formatSalesQuantity, isValidSalesQuantity, salesQuantityInputPresentation, salesQuantityUnitLabel } from "../lib/salesQuantityPresentation";
+import { uniqueOptionDefault, uniqueValueDefault } from "../lib/salesSelectorDefaults";
 import { getMultiplierNote, multiplierNoteClass } from "../lib/salesMultiplier";
 import ResponsiveColumnHeading from "../components/ResponsiveColumnHeading";
 import { approvalStatusLabel, finishingOptionLabel } from "../lib/uiLabels";
@@ -169,6 +170,14 @@ function matchingFinishProfiles(profiles: ProductProfileOption[], option: Additi
   if (!hasFinishSheets) return option === "UNFINISHED" ? [] : profiles.filter((profile) => profile.finishType === null);
   const requestedSheet = option === "UNFINISHED" ? "NONE" : "FINISHED";
   return profiles.filter((profile) => profile.finishType === requestedSheet);
+}
+
+const FINISHING_OPTION_VALUES: readonly AdditionalQuoteItem["finishingOption"][] = [
+  "UNFINISHED", "FINISHED", "FINISHED_WITH_ACCESSORIES",
+];
+
+function availableFinishingOptions(profiles: ProductProfileOption[]) {
+  return FINISHING_OPTION_VALUES.filter((option) => matchingFinishProfiles(profiles, option).length > 0);
 }
 
 function profileDimensionKey(profile: ProductProfileOption) {
@@ -326,10 +335,11 @@ type ItemDetailModalProps = {
 };
 
 function ItemDetailModal({ itemNumber, profiles, initialItem, onSave, onClose }: ItemDetailModalProps) {
+  const categoryOptions = [...new Set(profiles.map((profile) => profile.productCategory))];
   const [draft, setDraft] = useState<AdditionalQuoteItemDraft>(() => initialItem ?? {
-    id: `item-${Date.now()}`, profileCode: "", productCategory: "", woodSpecies: "", structureType: "", coreMaterial: "",
+    id: `item-${Date.now()}`, profileCode: "", productCategory: uniqueOptionDefault(categoryOptions, ""), woodSpecies: "", structureType: "", coreMaterial: "",
     customDimensions: false, thicknessMm: "", widthMm: "", lengthMm: "", quantity: "1",
-    finishingOption: "FINISHED", subFramePackage: "NONE", notes: "",
+    finishingOption: "", subFramePackage: "NONE", notes: "",
   });
   useEscapeKey(onClose);
 
@@ -339,46 +349,55 @@ function ItemDetailModal({ itemNumber, profiles, initialItem, onSave, onClose }:
   const quantityPresentation = salesQuantityInputPresentation(quantityProfile);
   const woodOptions = profileWoodChoices(categoryProfiles);
   const selectedWoodChoice = selectedProfile ? profileWoodChoiceKey(selectedProfile)
-    : draft.woodSpecies || (woodOptions.length === 1 ? woodOptions[0].value : "");
+    : uniqueOptionDefault(woodOptions.map((option) => option.value), draft.woodSpecies);
   const woodProfiles = categoryProfiles.filter((profile) => profileWoodChoiceKey(profile) === selectedWoodChoice);
   const unknownWoodProfile = woodProfiles.find((profile) => profileWoodOption(profile) === "__UNSPECIFIED__");
   const structureOptions = [...new Set(woodProfiles.map(profileStructureOption))];
-  const effectiveStructure = draft.structureType || (structureOptions.length === 1 ? structureOptions[0] : "");
+  const effectiveStructure = uniqueOptionDefault(structureOptions, draft.structureType);
   const structureProfiles = woodProfiles.filter((profile) => profileStructureOption(profile) === effectiveStructure);
   const coreOptions = [...new Set(structureProfiles.map((profile) => profile.coreMaterial))];
   const hasSelectableCore = coreOptions.some(hasSeparateCoreChoice);
   const separateCoreOptions = coreOptions.filter(hasSeparateCoreChoice);
-  const selectedCoreMaterial = (selectedProfile?.coreMaterial ?? draft.coreMaterial)
-    || (coreOptions.length === 1 ? coreOptions[0] : "");
+  const selectedCoreMaterial = selectedProfile
+    ? selectedProfile.coreMaterial
+    : uniqueOptionDefault(coreOptions, draft.coreMaterial);
   const coreProfiles = structureProfiles.filter((profile) => profile.coreMaterial === selectedCoreMaterial);
   const constructionOptions = constructionVariants(coreProfiles);
   const selectedConstruction = selectedProfile ? profileConstructionVariant(selectedProfile)
-    : draft.constructionVariant || (constructionOptions.length === 1 ? constructionOptions[0] : "");
+    : uniqueOptionDefault(constructionOptions, draft.constructionVariant);
   const constructionProfiles = coreProfiles.filter((profile) => profileConstructionVariant(profile) === selectedConstruction);
   const thermalOptions = [...new Set(constructionProfiles.map((profile) => profile.thermalProcess
     ?? profileThermalProcess({ productName: profile.productName })))].sort();
   const effectiveThermalProcess = selectedProfile
     ? selectedProfile.thermalProcess ?? profileThermalProcess({ productName: selectedProfile.productName })
-    : draft.thermalProcess || (thermalOptions.length === 1 ? thermalOptions[0] : "");
+    : uniqueOptionDefault(thermalOptions, draft.thermalProcess);
   const dimensionsProfiles = constructionProfiles.filter((profile) => (profile.thermalProcess
     ?? profileThermalProcess({ productName: profile.productName })) === effectiveThermalProcess).slice().sort(compareProfilesByDimensions);
-  const dimensionGroups = groupProfilesByDimensionsForFinish(dimensionsProfiles, draft.finishingOption);
-  const standardDimensionProfiles = matchingFinishProfiles(dimensionsProfiles, draft.finishingOption).filter(hasStandardDimensions);
+  const dimensionGroups = groupProfilesByDimensionsForFinish(dimensionsProfiles, "");
+  const standardDimensionProfiles = dimensionsProfiles.filter(hasStandardDimensions);
   const selectedThickness = selectedProfile?.thicknessMm ?? (Number(draft.thicknessMm) || null);
   const selectedWidth = selectedProfile?.widthMm ?? (Number(draft.widthMm) || null);
   const thicknessOptions = [...new Set(standardDimensionProfiles.filter((profile) =>
     (selectedWidth === null || profile.widthMm === selectedWidth)
       && (draft.lengthMm === "" || profile.lengthMm === (Number(draft.lengthMm) || null)))
     .map((profile) => profile.thicknessMm).filter((value): value is number => value !== null))].sort((a, b) => a - b);
-  const widthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (selectedThickness === null || profile.thicknessMm === selectedThickness)
+  const effectiveThickness = uniqueValueDefault(thicknessOptions, selectedThickness);
+  const widthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (effectiveThickness === undefined || profile.thicknessMm === effectiveThickness)
     && (draft.lengthMm === "" || profile.lengthMm === (Number(draft.lengthMm) || null)))
     .map((profile) => profile.widthMm).filter((value): value is number => value !== null))].sort((a, b) => a - b);
-  const lengthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (selectedThickness === null || profile.thicknessMm === selectedThickness)
-    && (selectedWidth === null || profile.widthMm === selectedWidth))
+  const effectiveWidth = uniqueValueDefault(widthOptions, selectedWidth);
+  const lengthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (effectiveThickness === undefined || profile.thicknessMm === effectiveThickness)
+    && (effectiveWidth === undefined || profile.widthMm === effectiveWidth))
     .map((profile) => profile.lengthMm))].sort((a, b) => (a ?? 0) - (b ?? 0));
+  const lengthOptionValues = lengthOptions.map((value) => value === null ? "__PER_UNIT__" : String(value));
+  const effectiveLengthOption = uniqueOptionDefault(lengthOptionValues, draft.lengthMm);
+  const effectiveLength = effectiveLengthOption === "__PER_UNIT__"
+    ? null
+    : effectiveLengthOption ? Number(effectiveLengthOption) : undefined;
   const selectedDimensionGroup = dimensionGroups.find((group) => group.profiles.some((profile) =>
-    profile.thicknessMm === selectedThickness && profile.widthMm === selectedWidth
-    && profile.lengthMm === (Number(draft.lengthMm) || null))) ?? null;
+    effectiveLengthOption !== ""
+      && profile.thicknessMm === effectiveThickness && profile.widthMm === effectiveWidth
+      && profile.lengthMm === effectiveLength)) ?? null;
   const dimensionFinishScope = draft.thicknessMm && draft.widthMm && draft.lengthMm !== ""
     ? dimensionsProfiles.filter((profile) => profile.thicknessMm === Number(draft.thicknessMm)
       && profile.widthMm === Number(draft.widthMm)
@@ -432,19 +451,52 @@ function ItemDetailModal({ itemNumber, profiles, initialItem, onSave, onClose }:
     setDraft((item) => ({ ...item, ...patch, profileCode: "" }));
   }
 
-  function bindExactProfile(thickness: string, width: string, length: string) {
-    if (!thickness || !width || length === "" || !draft.finishingOption) return;
-    const exact = standardDimensionProfiles.filter((profile) => profile.thicknessMm === Number(thickness)
-      && profile.widthMm === Number(width)
-      && profile.lengthMm === (length === "__PER_UNIT__" ? null : Number(length)));
-    if (exact.length) useProfile(exact.find((profile) => profile.isConfigured) ?? exact[0], draft.finishingOption);
+  function selectLength(value: string) {
+    const nextLength = value;
+    const hasConfirmedDimensions = Boolean(draft.thicknessMm && draft.widthMm);
+    const exactProfiles = hasConfirmedDimensions
+      ? standardDimensionProfiles.filter((profile) => profile.thicknessMm === Number(draft.thicknessMm)
+        && profile.widthMm === Number(draft.widthMm)
+        && profile.lengthMm === (nextLength === "__PER_UNIT__" ? null : Number(nextLength)))
+      : [];
+    const nextFinishingOption = hasConfirmedDimensions
+      ? uniqueOptionDefault(availableFinishingOptions(exactProfiles), draft.finishingOption)
+      : draft.finishingOption;
+    setDraft((item) => ({
+      ...item,
+      lengthMm: nextLength,
+      profileCode: "",
+      finishingOption: nextFinishingOption,
+      subFramePackage: nextFinishingOption === "FINISHED_WITH_ACCESSORIES" ? item.subFramePackage : "NONE",
+    }));
+    if (!nextFinishingOption) return;
+    const matching = matchingFinishProfiles(exactProfiles, nextFinishingOption);
+    const profile = matching.find((candidate) => candidate.isConfigured) ?? matching[0];
+    if (profile) useProfile(profile, nextFinishingOption);
   }
 
-  function selectLength(value: string) {
-    const nextLength = value === "__PER_UNIT__" ? value : value;
-    clearDimensionChoice({ lengthMm: nextLength });
-    bindExactProfile(draft.thicknessMm, draft.widthMm, nextLength);
-  }
+  const thicknessOptionsKey = JSON.stringify(thicknessOptions);
+  const widthOptionsKey = JSON.stringify(widthOptions);
+  const lengthOptionsKey = JSON.stringify(lengthOptionValues);
+  useEffect(() => {
+    if (draft.customDimensions || selectedProfile) return;
+
+    const nextThickness = uniqueValueDefault(thicknessOptions, selectedThickness);
+    if (nextThickness !== undefined && nextThickness !== selectedThickness) {
+      setDraft((item) => ({ ...item, thicknessMm: String(nextThickness), widthMm: "", lengthMm: "", profileCode: "" }));
+      return;
+    }
+
+    const nextWidth = uniqueValueDefault(widthOptions, selectedWidth);
+    if (nextWidth !== undefined && nextWidth !== selectedWidth) {
+      setDraft((item) => ({ ...item, widthMm: String(nextWidth), lengthMm: "", profileCode: "" }));
+      return;
+    }
+
+    const nextLength = uniqueOptionDefault(lengthOptionValues, draft.lengthMm);
+    if (nextLength && nextLength !== draft.lengthMm) selectLength(nextLength);
+  }, [draft.customDimensions, draft.thicknessMm, draft.widthMm, draft.lengthMm, draft.finishingOption,
+    selectedProfile?.profileCode, selectedThickness, selectedWidth, thicknessOptionsKey, widthOptionsKey, lengthOptionsKey]);
 
   function save() {
     const finishingOption = draft.finishingOption;
@@ -467,7 +519,7 @@ function ItemDetailModal({ itemNumber, profiles, initialItem, onSave, onClose }:
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-sm font-medium sm:col-span-2">Dòng sản phẩm<RequiredMark/><select value={draft.productCategory} onChange={(event) => changeCategory(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${draft.productCategory ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn dòng sản phẩm</option>{[...new Set(profiles.map((profile) => profile.productCategory))].map((category) => <option key={category} value={category}>{salesDisplayCategory(category)}</option>)}</select></label>
+          <label className="text-sm font-medium sm:col-span-2">Dòng sản phẩm<RequiredMark/><select value={draft.productCategory} onChange={(event) => changeCategory(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${draft.productCategory ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn dòng sản phẩm</option>{categoryOptions.map((category) => <option key={category} value={category}>{salesDisplayCategory(category)}</option>)}</select></label>
           {woodOptions.length > 1 && <label className="text-sm font-medium">Gỗ mặt<RequiredMark/><select value={selectedWoodChoice} onChange={(event) => clearDimensionChoice({ woodSpecies: event.target.value, structureType: "", coreMaterial: "", thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedWoodChoice ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn gỗ mặt</option>{woodOptions.filter((wood) => wood.value !== "__UNSPECIFIED__").map((wood) => <option key={wood.value} value={wood.value}>{wood.label}</option>)}</select>          {unknownWoodProfile && <FieldHint text={unspecifiedWoodNote(unknownWoodProfile) ?? "Cần xác nhận loài gỗ với Kỹ thuật."} />}</label>}
           {structureOptions.length > 1 && <label className="text-sm font-medium">Kết cấu<RequiredMark/><select value={effectiveStructure} onChange={(event) => clearDimensionChoice({ structureType: event.target.value, coreMaterial: "", thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveStructure ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kết cấu</option>{structureOptions.map((structure) => <option key={structure} value={structure}>{structureChoiceLabel(structure)}</option>)}</select></label>}
           {hasSelectableCore && coreOptions.length > 1 && <label className="text-sm font-medium">Lớp nền / cốt<RequiredMark/><select value={selectedCoreMaterial} onChange={(event) => clearDimensionChoice({ coreMaterial: event.target.value, thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedCoreMaterial ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn lớp nền</option>{coreOptions.map((core) => <option key={core} value={core}>{coreMaterialLabel(core)}</option>)}</select></label>}
@@ -480,9 +532,9 @@ function ItemDetailModal({ itemNumber, profiles, initialItem, onSave, onClose }:
             </div>
             {draft.customDimensions ? <fieldset className="mt-3 grid grid-cols-3 gap-3"><legend className="text-sm font-semibold">Dày × Rộng × Dài (mm) · bước 0,1 mm<RequiredMark/></legend>{([["thicknessMm", "Độ dày"], ["widthMm", "Bản rộng"], ["lengthMm", "Chiều dài"]] as const).map(([key, label]) => <label key={key} className="text-sm">{label}<RequiredMark/><input type="number" min="0.1" step="0.1" value={draft[key]} onChange={(event) => setDraft((item) => ({ ...item, [key]: event.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2.5"/></label>)}</fieldset>
               : <div className="mt-3 space-y-3"><div className="grid gap-3 sm:grid-cols-3">
-                <label className="block text-sm font-medium">Độ dày (mm)<RequiredMark/><select value={selectedThickness ?? ""} onChange={(event) => clearDimensionChoice({ thicknessMm: event.target.value, widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedThickness ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn độ dày</option>{thicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select></label>
-                <label className="block text-sm font-medium">Bản rộng (mm)<RequiredMark/><select value={selectedWidth ?? ""} onChange={(event) => clearDimensionChoice({ widthMm: event.target.value, lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedWidth ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn bản rộng</option>{widthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select></label>
-                <label className="block text-sm font-medium">Chiều dài (mm)<RequiredMark/><select value={selectedProfile?.lengthMm === null ? "__PER_UNIT__" : draft.lengthMm} onChange={(event) => selectLength(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${draft.lengthMm ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn chiều dài</option>{lengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${selectedProfile?.unit ?? "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}</select></label>
+                <label className="block text-sm font-medium">Độ dày (mm)<RequiredMark/><select value={selectedProfile?.thicknessMm ?? effectiveThickness ?? ""} onChange={(event) => clearDimensionChoice({ thicknessMm: event.target.value, widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedProfile?.thicknessMm ?? effectiveThickness ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn độ dày</option>{thicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select></label>
+                <label className="block text-sm font-medium">Bản rộng (mm)<RequiredMark/><select value={selectedProfile?.widthMm ?? effectiveWidth ?? ""} onChange={(event) => clearDimensionChoice({ widthMm: event.target.value, lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedProfile?.widthMm ?? effectiveWidth ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn bản rộng</option>{widthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select></label>
+                <label className="block text-sm font-medium">Chiều dài (mm)<RequiredMark/><select value={selectedProfile ? (selectedProfile.lengthMm === null ? "__PER_UNIT__" : String(selectedProfile.lengthMm)) : effectiveLengthOption} onChange={(event) => selectLength(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveLengthOption ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn chiều dài</option>{lengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${selectedProfile?.unit ?? "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}</select></label>
               </div>
                 {draft.finishingOption && selectedDimensionGroup && matchingFinishProfiles(selectedDimensionGroup.profiles, draft.finishingOption).length > 1 && <label className="block text-sm font-medium">Phương án khác cùng quy cách<FieldHint text="Chỉ đổi phương án khi khách yêu cầu đúng cấu tạo hoặc mã hàng."/><select value={selectedProfile?.profileCode ?? ""} onChange={(event) => { const profile = matchingFinishProfiles(selectedDimensionGroup.profiles, draft.finishingOption).find((candidate) => candidate.profileCode === event.target.value); if (profile) useProfile(profile, draft.finishingOption || undefined); }} className="mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 text-slate-900">{matchingFinishProfiles(selectedDimensionGroup.profiles, draft.finishingOption).map((profile, _, variants) => <option key={profile.profileCode} value={profile.profileCode}>{profileVariantLabel(profile, variants)}</option>)}</select></label>}
               </div>}
@@ -862,23 +914,22 @@ function SalesPortal() {
   const primaryQuantityProfile = selectedProfile ?? productProfiles.find((profile) => profile.productCategory === productCategory) ?? null;
   const primaryQuantityPresentation = salesQuantityInputPresentation(primaryQuantityProfile);
   const availableWoodChoices = profileWoodChoices(productProfiles);
-  const effectiveWoodSpecies = selectorWoodSpecies || (availableWoodChoices.length === 1 ? availableWoodChoices[0].value : "");
+  const effectiveWoodSpecies = uniqueOptionDefault(availableWoodChoices.map((choice) => choice.value), selectorWoodSpecies);
   const woodFilteredProfiles = productProfiles.filter((profile) => profileWoodChoiceKey(profile) === effectiveWoodSpecies);
   const unknownWoodProfile = woodFilteredProfiles.find((profile) => profileWoodOption(profile) === "__UNSPECIFIED__");
   const availableStructures = Array.from(new Set(woodFilteredProfiles.map(profileStructureOption)));
-  const effectiveStructure = selectorStructure || (availableStructures.length === 1 ? availableStructures[0] : "");
+  const effectiveStructure = uniqueOptionDefault(availableStructures, selectorStructure);
   const structureProfiles = woodFilteredProfiles.filter((profile) => profileStructureOption(profile) === effectiveStructure);
   const availableCoreMaterials = Array.from(new Set(structureProfiles.map((profile) => profile.coreMaterial)));
   const hasSelectableCore = availableCoreMaterials.some(hasSeparateCoreChoice);
-  const effectiveCoreMaterial = selectorCoreMaterial || (availableCoreMaterials.length === 1 ? availableCoreMaterials[0] : "");
+  const effectiveCoreMaterial = uniqueOptionDefault(availableCoreMaterials, selectorCoreMaterial);
   const coreProfiles = structureProfiles.filter((profile) => profile.coreMaterial === effectiveCoreMaterial);
   const availableConstructionVariants = constructionVariants(coreProfiles);
-  const effectiveConstructionVariant = selectorConstructionVariant
-    || (availableConstructionVariants.length === 1 ? availableConstructionVariants[0] : "");
+  const effectiveConstructionVariant = uniqueOptionDefault(availableConstructionVariants, selectorConstructionVariant);
   const constructionProfiles = coreProfiles.filter((profile) => profileConstructionVariant(profile) === effectiveConstructionVariant);
   const thermalProcessOptions = [...new Set(constructionProfiles.map((profile) => profile.thermalProcess
     ?? profileThermalProcess({ productName: profile.productName })))].sort();
-  const effectiveThermalProcess = selectorThermalProcess || (thermalProcessOptions.length === 1 ? thermalProcessOptions[0] : "");
+  const effectiveThermalProcess = uniqueOptionDefault(thermalProcessOptions, selectorThermalProcess);
   const dimensionProfiles = constructionProfiles.filter((profile) => (profile.thermalProcess
     ?? profileThermalProcess({ productName: profile.productName })) === effectiveThermalProcess)
     .sort(compareProfilesByDimensions);
@@ -891,36 +942,46 @@ function SalesPortal() {
       && (lengthSelectionIsPerUnit ? profile.lengthMm === null
         : lengthMm === "" || profile.lengthMm === (Number(lengthMm) || null)))
     .map((profile) => profile.thicknessMm).filter((value): value is number => value !== null))].sort((a, b) => a - b);
-  const standardWidthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (selectedThickness === null || profile.thicknessMm === selectedThickness)
+  const effectiveThickness = uniqueValueDefault(standardThicknessOptions, selectedThickness);
+  const standardWidthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (effectiveThickness === undefined || profile.thicknessMm === effectiveThickness)
     && (lengthSelectionIsPerUnit ? profile.lengthMm === null
       : lengthMm === "" || profile.lengthMm === (Number(lengthMm) || null)))
     .map((profile) => profile.widthMm).filter((value): value is number => value !== null))].sort((a, b) => a - b);
-  const standardLengthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (selectedThickness === null || profile.thicknessMm === selectedThickness)
-    && (selectedWidth === null || profile.widthMm === selectedWidth))
+  const effectiveWidth = uniqueValueDefault(standardWidthOptions, selectedWidth);
+  const standardLengthOptions = [...new Set(standardDimensionProfiles.filter((profile) => (effectiveThickness === undefined || profile.thicknessMm === effectiveThickness)
+    && (effectiveWidth === undefined || profile.widthMm === effectiveWidth))
     .map((profile) => profile.lengthMm))].sort((a, b) => (a ?? 0) - (b ?? 0));
+  const lengthOptionValues = standardLengthOptions.map((value) => value === null ? "__PER_UNIT__" : String(value));
+  const effectiveLengthOption = uniqueOptionDefault(lengthOptionValues, lengthSelectionIsPerUnit ? "__PER_UNIT__" : lengthMm);
+  const effectiveLength = effectiveLengthOption === "__PER_UNIT__"
+    ? null
+    : effectiveLengthOption ? Number(effectiveLengthOption) : undefined;
   const standardLengthUnit = standardDimensionProfiles.find((profile) => profile.lengthMm === null)?.unit;
-  const selectedDimensionGroup = lengthMm || lengthSelectionIsPerUnit
+  const selectedDimensionGroup = effectiveLengthOption
     ? dimensionGroups.find((group) => group.profiles.some((profile) =>
-      profile.thicknessMm === selectedThickness && profile.widthMm === selectedWidth
-      && profile.lengthMm === (lengthSelectionIsPerUnit ? null : Number(lengthMm)))) ?? null
+      profile.thicknessMm === effectiveThickness && profile.widthMm === effectiveWidth
+      && profile.lengthMm === effectiveLength)) ?? null
     : null;
   const customWoodChoices = profileWoodChoices(productProfiles);
-  const effectiveCustomWoodFaceType = woodFaceType || (customWoodChoices.length === 1 ? customWoodChoices[0].value : "");
+  const effectiveCustomWoodFaceType = uniqueOptionDefault(customWoodChoices.map((choice) => choice.value), woodFaceType);
   const customWoodProfiles = productProfiles.filter((profile) => profileWoodOption(profile) === effectiveCustomWoodFaceType);
   const customAvailableStructures = Array.from(new Set(customWoodProfiles.map(profileStructureOption)));
-  const effectiveCustomStructure = specType || (customAvailableStructures.length === 1 ? customAvailableStructures[0] : "");
-  const availableFinishes = Array.from(new Set(productProfiles.map((profile) => profile.finishType).filter((value): value is string => Boolean(value))));
+  const effectiveCustomStructure = uniqueOptionDefault(customAvailableStructures, specType);
   const customCoreProfiles = customWoodProfiles.filter((profile) => profileStructureOption(profile) === effectiveCustomStructure);
   const customCoreMaterials = Array.from(new Set(customCoreProfiles.map((profile) => profile.coreMaterial)));
   const customHasSelectableCore = customCoreMaterials.some(hasSeparateCoreChoice);
-  const effectiveCustomCoreMaterial = selectorCoreMaterial || (customCoreMaterials.length === 1 ? customCoreMaterials[0] : "");
+  const effectiveCustomCoreMaterial = uniqueOptionDefault(customCoreMaterials, selectorCoreMaterial);
   const customThermalOptions = [...new Set(customCoreProfiles.map(profileThermalProcess))].sort();
-  const effectiveCustomThermalProcess = selectorThermalProcess || (customThermalOptions.length === 1 ? customThermalOptions[0] : "");
-  const customProfilesForGuardrails = customCoreProfiles.filter((profile) => profile.isConfigured
+  const effectiveCustomThermalProcess = uniqueOptionDefault(customThermalOptions, selectorThermalProcess);
+  const customProfilesForConfiguration = customCoreProfiles.filter((profile) => profile.isConfigured
     && (customCoreMaterials.length <= 1 ? profile.coreMaterial === effectiveCustomCoreMaterial
       : Boolean(effectiveCustomCoreMaterial) && profile.coreMaterial === effectiveCustomCoreMaterial)
-    && profileThermalProcess(profile) === effectiveCustomThermalProcess
-    && (!finishType || profile.finishType === finishType));
+    && profileThermalProcess(profile) === effectiveCustomThermalProcess);
+  const availableFinishes = [...new Set(customProfilesForConfiguration
+    .map((profile) => profile.finishType).filter((value): value is string => Boolean(value)))];
+  const uniqueAvailableFinish = uniqueOptionDefault(availableFinishes, finishType);
+  const customProfilesForGuardrails = customProfilesForConfiguration.filter((profile) =>
+    !finishType || profile.finishType === finishType);
   const customDimensionRanges = (key: "thicknessMm" | "widthMm" | "lengthMm") => {
     const values = [...new Set(customProfilesForGuardrails.map((profile) => profile[key]).filter((value): value is number => typeof value === "number"))].sort((a, b) => a - b);
     return values.length ? { min: values[0], max: values[values.length - 1], values,
@@ -937,6 +998,11 @@ function SalesPortal() {
   const resultSubtotalVnd = result?.subtotalVnd ?? result?.items?.reduce((total, item) => total + item.subtotalAmountVnd, 0) ?? (result?.proposedPriceVnd ?? 0) * Number(areaSqm);
   const resultVatVnd = roundVND(resultSubtotalVnd * vatRate);
   const resultGrandTotalVnd = roundVND(resultSubtotalVnd + resultVatVnd);
+
+  useEffect(() => {
+    if (inputMode !== "CUSTOM" || finishType === uniqueAvailableFinish) return;
+    setFinishType(uniqueAvailableFinish);
+  }, [inputMode, finishType, uniqueAvailableFinish]);
 
   function chooseCompatibleProfile(profiles: ProductProfileOption[], finishOption = firstFinishingOption) {
     const matchingFinish = matchingFinishProfiles(profiles, finishOption);
@@ -960,8 +1026,8 @@ function SalesPortal() {
     setCalculatedInputSignature("");
   }
 
-  function chooseStandardDimension(profiles: ProductProfileOption[]) {
-    if (!firstFinishingOption) {
+  function chooseStandardDimension(profiles: ProductProfileOption[], finishOption = firstFinishingOption) {
+    if (!finishOption) {
       setSelectedProfileCode("");
       setResult(null);
       setSavedRfq(null);
@@ -969,7 +1035,7 @@ function SalesPortal() {
       setCalculatedInputSignature("");
       return;
     }
-    const finishChoices = matchingFinishProfiles(profiles, firstFinishingOption);
+    const finishChoices = matchingFinishProfiles(profiles, finishOption);
     if (!finishChoices.length) {
       setSelectedProfileCode("");
       setResult(null);
@@ -993,6 +1059,54 @@ function SalesPortal() {
     setLengthSelectionIsPerUnit(false);
     setResult(null); setSavedRfq(null); setCalculatedSignature(""); setCalculatedInputSignature("");
   }
+
+  function changeStandardLength(value: string) {
+    const length = value === "__PER_UNIT__" ? null : Number(value);
+    const exactProfiles = standardDimensionProfiles.filter((profile) =>
+      (selectedThickness === null || profile.thicknessMm === selectedThickness)
+        && (selectedWidth === null || profile.widthMm === selectedWidth)
+        && profile.lengthMm === length);
+    const hasConfirmedDimensions = selectedThickness !== null && selectedWidth !== null;
+    if (!hasConfirmedDimensions) {
+      setLengthSelectionIsPerUnit(length === null);
+      setLengthMm(length === null ? "" : String(length));
+      setSelectedProfileCode("");
+      setResult(null);
+      setSavedRfq(null);
+      setCalculatedSignature("");
+      setCalculatedInputSignature("");
+      return;
+    }
+    const nextFinishingOption = uniqueOptionDefault(availableFinishingOptions(exactProfiles), firstFinishingOption);
+    setLengthSelectionIsPerUnit(length === null);
+    setLengthMm(length === null ? "" : String(length));
+    setFirstFinishingOption(nextFinishingOption);
+    chooseStandardDimension(exactProfiles, nextFinishingOption);
+  }
+
+  const standardThicknessOptionsKey = JSON.stringify(standardThicknessOptions);
+  const standardWidthOptionsKey = JSON.stringify(standardWidthOptions);
+  const standardLengthOptionsKey = JSON.stringify(lengthOptionValues);
+  useEffect(() => {
+    if (inputMode !== "STANDARD" || selectedProfileCode) return;
+
+    const nextThickness = uniqueValueDefault(standardThicknessOptions, selectedThickness);
+    if (nextThickness !== undefined && nextThickness !== selectedThickness) {
+      changeStandardThickness(String(nextThickness));
+      return;
+    }
+
+    const nextWidth = uniqueValueDefault(standardWidthOptions, selectedWidth);
+    if (nextWidth !== undefined && nextWidth !== selectedWidth) {
+      changeStandardWidth(String(nextWidth));
+      return;
+    }
+
+    const currentLengthOption = lengthSelectionIsPerUnit ? "__PER_UNIT__" : lengthMm;
+    const nextLength = uniqueOptionDefault(lengthOptionValues, currentLengthOption);
+    if (nextLength && nextLength !== currentLengthOption) changeStandardLength(nextLength);
+  }, [inputMode, selectedProfileCode, thicknessMm, widthMm, lengthMm, lengthSelectionIsPerUnit,
+    firstFinishingOption, selectedThickness, selectedWidth, standardThicknessOptionsKey, standardWidthOptionsKey, standardLengthOptionsKey]);
 
   function changePrimaryFinishing(option: AdditionalQuoteItem["finishingOption"]) {
     if (!selectedProfile) {
@@ -1523,17 +1637,17 @@ function SalesPortal() {
               </label>}
               <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
                 <label className="text-sm font-medium">Độ dày (mm)<RequiredMark/>
-                  <select value={selectedProfile?.thicknessMm ?? selectedThickness ?? ""} disabled={standardThicknessOptions.length === 0} onChange={(event) => changeStandardThickness(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.thicknessMm ?? selectedThickness ? "text-slate-900" : "text-slate-400"}`}>
+                  <select value={selectedProfile?.thicknessMm ?? effectiveThickness ?? ""} disabled={standardThicknessOptions.length === 0} onChange={(event) => changeStandardThickness(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.thicknessMm ?? effectiveThickness ? "text-slate-900" : "text-slate-400"}`}>
                     <option value="" disabled hidden>Chọn độ dày</option>{standardThicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}
                   </select>
                 </label>
                 <label className="text-sm font-medium">Bản rộng (mm)<RequiredMark/>
-                  <select value={selectedProfile?.widthMm ?? selectedWidth ?? ""} disabled={standardWidthOptions.length === 0} onChange={(event) => changeStandardWidth(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.widthMm ?? selectedWidth ? "text-slate-900" : "text-slate-400"}`}>
+                  <select value={selectedProfile?.widthMm ?? effectiveWidth ?? ""} disabled={standardWidthOptions.length === 0} onChange={(event) => changeStandardWidth(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.widthMm ?? effectiveWidth ? "text-slate-900" : "text-slate-400"}`}>
                     <option value="" disabled hidden>Chọn bản rộng</option>{standardWidthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}
                   </select>
                 </label>
                 <label className="text-sm font-medium">Chiều dài (mm)<RequiredMark/>
-                  <select value={selectedProfile?.lengthMm === null || lengthSelectionIsPerUnit ? "__PER_UNIT__" : selectedProfile?.lengthMm ?? lengthMm} disabled={standardLengthOptions.length === 0} onChange={(event) => { const value = event.target.value; const length = value === "__PER_UNIT__" ? null : Number(value); setLengthSelectionIsPerUnit(length === null); setLengthMm(length === null ? "" : String(length)); chooseStandardDimension(standardDimensionProfiles.filter((profile) => (selectedThickness === null || profile.thicknessMm === selectedThickness) && (selectedWidth === null || profile.widthMm === selectedWidth) && profile.lengthMm === length)); }} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile || lengthMm || lengthSelectionIsPerUnit ? "text-slate-900" : "text-slate-400"}`}>
+                  <select value={selectedProfile ? (selectedProfile.lengthMm === null ? "__PER_UNIT__" : String(selectedProfile.lengthMm)) : effectiveLengthOption} disabled={standardLengthOptions.length === 0} onChange={(event) => changeStandardLength(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${effectiveLengthOption ? "text-slate-900" : "text-slate-400"}`}>
                     <option value="" disabled hidden>Chọn chiều dài nếu sản phẩm có</option>{standardLengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${salesQuantityUnitLabel(selectedProfile?.unit ?? standardLengthUnit) || "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}
                   </select>
                 </label>
@@ -1586,7 +1700,7 @@ function SalesPortal() {
               <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Phạm vi quy cách · Dày {customGuardrails.thicknessMm?.min ?? "—"}–{customGuardrails.thicknessMm?.max ?? "—"} mm (bước {customGuardrails.thicknessMm?.steps.join("/") || "—"}) · Rộng {customGuardrails.widthMm?.min ?? "—"}–{customGuardrails.widthMm?.max ?? "—"} mm (bước {customGuardrails.widthMm?.steps.join("/") || "—"}) · Dài {customGuardrails.lengthMm?.min ?? "—"}–{customGuardrails.lengthMm?.max ?? "—"} mm (bước {customGuardrails.lengthMm?.steps.join("/") || "—"})</div>
               {physicsWarning && <p role="alert" className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Bản rộng từ 140 mm: khuyến nghị cấu trúc 3 lớp để hạn chế cong vênh.</p>}
               <label className="text-sm font-medium">Hệ sơn
-                <select value={finishType} onChange={(e) => setFinishType(e.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${finishType ? "text-slate-900" : "text-slate-400"}`}>
+                <select value={finishType || uniqueAvailableFinish} onChange={(e) => setFinishType(e.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${finishType || uniqueAvailableFinish ? "text-slate-900" : "text-slate-400"}`}>
                   <option value="" disabled hidden>Chọn hệ sơn</option>{availableFinishes.map((finish) => <option key={finish} value={finish}>{finish}</option>)}
                 </select>
               </label>
