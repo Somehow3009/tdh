@@ -99,41 +99,73 @@ export interface MultiItemQuoteInput extends MultiItemApprovalInput {
   quantityUnit: string;
   baseUnitPrice: number;
   quotedUnitPrice: number;
+  lineDiscountPercent?: number;
+  lineDiscountAmountVnd?: number;
 }
 
 export interface MultiItemTotals {
+  listSubtotalVnd: number;
+  lineDiscountedSubtotalVnd: number;
+  orderDiscountPercent: number;
+  orderDiscountAmountVnd: number;
   subtotalVnd: number;
   vatRate: number;
   vatVnd: number;
   grandTotalVnd: number;
+  effectiveSalesMultiplier: number;
   approvalStatus: RfqApprovalStatus;
 }
 
-/** Computes quote-level tax and approval from validated, already-costed item rows. */
-export function calculateMultiItemTotals(items: readonly MultiItemQuoteInput[], vatRate: number, policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY): MultiItemTotals {
+/** Applies an order-level discount after line discounts, then calculates VAT and approval. */
+export function calculateMultiItemTotals(
+  items: readonly MultiItemQuoteInput[],
+  vatRate: number,
+  policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY,
+  orderDiscountPercent = 0,
+): MultiItemTotals {
   if (!items.length) throw new RangeError("At least one quotation item is required");
-  if (vatRate !== 0.08 && vatRate !== 0.1) throw new RangeError("VAT rate must be 8% or 10%");
+  if (vatRate !== 0 && vatRate !== 0.08 && vatRate !== 0.1) throw new RangeError("VAT rate must be 0%, 8%, or 10%");
+  if (!Number.isFinite(orderDiscountPercent) || orderDiscountPercent < 0 || orderDiscountPercent > 99) {
+    throw new RangeError("Order discount must be between 0% and 99%");
+  }
   for (const [index, item] of items.entries()) {
+    const lineDiscountPercent = item.lineDiscountPercent ?? Math.max(0, (1 - item.multiplier) * 100);
     if (!item.id || !item.productFamily || !item.productSpec || !item.finishingOption || !item.quantityUnit
       || ![item.baselineCostPriceRatio, item.multiplier, item.subtotalAmountVnd, item.quantity, item.baseUnitPrice, item.quotedUnitPrice].every(Number.isFinite)
       || item.baselineCostPriceRatio < 0 || item.multiplier <= 0 || item.subtotalAmountVnd < 0 || item.quantity <= 0
-      || item.baseUnitPrice < 0 || item.quotedUnitPrice < 0) {
+      || item.baseUnitPrice < 0 || item.quotedUnitPrice < 0 || !Number.isFinite(lineDiscountPercent)
+      || lineDiscountPercent < 0 || lineDiscountPercent > 99) {
       throw new RangeError(`Quotation item ${index + 1} contains invalid fields`);
     }
   }
-  const subtotalExact = items.reduce((total, item) => total + item.subtotalAmountVnd, 0);
+  const listSubtotalExact = items.reduce((total, item) => total + item.baseUnitPrice * item.quantity, 0);
+  const lineDiscountedSubtotalExact = items.reduce((total, item) => total + item.subtotalAmountVnd, 0);
+  const orderDiscountAmountExact = lineDiscountedSubtotalExact * orderDiscountPercent / 100;
+  const subtotalExact = lineDiscountedSubtotalExact - orderDiscountAmountExact;
   const vatExact = subtotalExact * vatRate;
   const grandTotalExact = subtotalExact + vatExact;
+  const effectiveSalesMultiplier = listSubtotalExact > 0 ? subtotalExact / listSubtotalExact : 1;
   const subtotalVnd = roundVND(subtotalExact);
   const vatVnd = roundVND(vatExact);
   const grandTotalVnd = roundVND(grandTotalExact);
   const approvalStatus = resolveRfqApprovalStatus(
     Math.max(...items.map((item) => item.baselineCostPriceRatio)),
-    Math.min(...items.map((item) => item.multiplier)),
+    effectiveSalesMultiplier,
     subtotalExact,
     policy,
   );
-  return { subtotalVnd, vatRate, vatVnd, grandTotalVnd, approvalStatus };
+  return {
+    listSubtotalVnd: roundVND(listSubtotalExact),
+    lineDiscountedSubtotalVnd: roundVND(lineDiscountedSubtotalExact),
+    orderDiscountPercent,
+    orderDiscountAmountVnd: roundVND(orderDiscountAmountExact),
+    subtotalVnd,
+    vatRate,
+    vatVnd,
+    grandTotalVnd,
+    effectiveSalesMultiplier,
+    approvalStatus,
+  };
 }
 
 /** Adjusts finishing-related inputs without making up missing accessory costs. */

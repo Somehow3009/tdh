@@ -8,38 +8,42 @@ datasource db {
 }
 
 model User {
-  id                    BigInt              @id @default(autoincrement())
-  username              String              @unique @db.NVarChar(100)
-  passwordHash          String
-  fullName              String
-  role                  String              @db.NVarChar(32)
-  departmentCode        String              @db.NVarChar(32)
-  positionLevel         String              @db.NVarChar(32)
-  isActive              Boolean             @default(true)
-  managerId             BigInt?
-  manager               User?               @relation("UserManagement", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  directReports         User[]              @relation("UserManagement")
-  mustChangePassword    Boolean             @default(false)
-  passwordChangedAt     DateTime?
-  lastPasswordResetAt   DateTime?
-  lastPasswordResetById BigInt?
-  lastPasswordResetBy   User?               @relation("PasswordResetActor", fields: [lastPasswordResetById], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  passwordsReset        User[]              @relation("PasswordResetActor")
-  createdAt             DateTime            @default(now())
-  createdPrices         PriceBank[]         @relation("PriceCreatedBy")
-  approvedPrices        PriceBank[]         @relation("PriceApprovedBy")
-  createdNorms          TechnicalNorm[]     @relation("NormCreatedBy")
-  approvedNorms         TechnicalNorm[]     @relation("NormApprovedBy")
-  createdRfqs           RfqQuotation[]      @relation("RfqCreatedBy")
-  assignedRfqs          RfqQuotation[]      @relation("RfqAssignedManager")
-  lockedRfqs            RfqQuotation[]      @relation("RfqLockedBy")
-  quoteVersions         RfqVersionHistory[]
-  pricingApprovedRfqs   RfqQuotation[]      @relation("PricingRfqApprover")
-  executiveApprovedRfqs RfqQuotation[]      @relation("ExecutiveRfqApprover")
-  bomRecalculations     RfqBomItem[]        @relation("BomUpdatedBy")
-  priceChanges          PriceHistory[]
-  notifications         RfqNotification[]
-  productProfileAuditActions     ProductCostingProfileAudit[] @relation("ProductProfileAuditActor")
+  id                               BigInt                       @id @default(autoincrement())
+  username                         String                       @unique @db.NVarChar(100)
+  passwordHash                     String
+  fullName                         String
+  role                             String                       @db.NVarChar(32)
+  departmentCode                   String                       @db.NVarChar(32)
+  positionLevel                    String                       @db.NVarChar(32)
+  isActive                         Boolean                      @default(true)
+  managerId                        BigInt?
+  manager                          User?                        @relation("UserManagement", fields: [managerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  preferredSalesTermsPresetId      BigInt?
+  preferredSalesTermsPreset        SalesTermsPreset?            @relation("PreferredSalesTermsPreset", fields: [preferredSalesTermsPresetId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  directReports                    User[]                       @relation("UserManagement")
+  mustChangePassword               Boolean                      @default(false)
+  passwordChangedAt                DateTime?
+  lastPasswordResetAt              DateTime?
+  lastPasswordResetById            BigInt?
+  lastPasswordResetBy              User?                        @relation("PasswordResetActor", fields: [lastPasswordResetById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  passwordsReset                   User[]                       @relation("PasswordResetActor")
+  createdAt                        DateTime                     @default(now())
+  createdPrices                    PriceBank[]                  @relation("PriceCreatedBy")
+  approvedPrices                   PriceBank[]                  @relation("PriceApprovedBy")
+  createdNorms                     TechnicalNorm[]              @relation("NormCreatedBy")
+  approvedNorms                    TechnicalNorm[]              @relation("NormApprovedBy")
+  createdRfqs                      RfqQuotation[]               @relation("RfqCreatedBy")
+  assignedRfqs                     RfqQuotation[]               @relation("RfqAssignedManager")
+  lockedRfqs                       RfqQuotation[]               @relation("RfqLockedBy")
+  quoteVersions                    RfqVersionHistory[]
+  pricingApprovedRfqs              RfqQuotation[]               @relation("PricingRfqApprover")
+  executiveApprovedRfqs            RfqQuotation[]               @relation("ExecutiveRfqApprover")
+  bomRecalculations                RfqBomItem[]                 @relation("BomUpdatedBy")
+  priceChanges                     PriceHistory[]
+  notifications                    RfqNotification[]
+  termsPresets                     SalesTermsPreset[]           @relation("SalesTermsPresetOwner")
+  discountAudits                   RfqDiscountAudit[]           @relation("RfqDiscountAuditActor")
+  productProfileAuditActions       ProductCostingProfileAudit[] @relation("ProductProfileAuditActor")
   productProfileTechnicalApprovals ProductCostingProfileAudit[] @relation("ProductProfileAuditTechnicalApprover")
   productProfilePricingApprovals   ProductCostingProfileAudit[] @relation("ProductProfileAuditPricingApprover")
 }
@@ -137,7 +141,7 @@ model ProductCostingProfile {
   isActive               Boolean  @default(true)
   updatedAt              DateTime @updatedAt
 
-  quotations  RfqQuotation[]
+  quotations   RfqQuotation[]
   auditHistory ProductCostingProfileAudit[]
 
   @@unique([profileCode, profileVersion])
@@ -145,26 +149,26 @@ model ProductCostingProfile {
 }
 
 model ProductCostingProfileAudit {
-  id                       BigInt                @id @default(autoincrement())
-  profileId                BigInt
-  profile                  ProductCostingProfile @relation(fields: [profileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  profileCode              String                @db.NVarChar(100)
-  profileVersion           String                @db.NVarChar(50)
-  action                   String                @db.NVarChar(16)
-  sourceWorkbook           String                @db.NVarChar(255)
-  sourceWorksheet          String                @db.NVarChar(255)
-  sourceRow                Int
-  importBatchId            String                @db.NVarChar(36)
-  backupReference          String                @db.NVarChar(255)
-  oldValuesJson            String?               @db.NVarChar(Max)
-  newValuesJson            String                @db.NVarChar(Max)
-  changedByUserId          BigInt
-  changedBy                User                  @relation("ProductProfileAuditActor", fields: [changedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  technicalApproverUserId  BigInt
-  technicalApprover        User                  @relation("ProductProfileAuditTechnicalApprover", fields: [technicalApproverUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  pricingApproverUserId    BigInt
-  pricingApprover          User                  @relation("ProductProfileAuditPricingApprover", fields: [pricingApproverUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  changedAt                DateTime              @default(now())
+  id                      BigInt                @id @default(autoincrement())
+  profileId               BigInt
+  profile                 ProductCostingProfile @relation(fields: [profileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profileCode             String                @db.NVarChar(100)
+  profileVersion          String                @db.NVarChar(50)
+  action                  String                @db.NVarChar(16)
+  sourceWorkbook          String                @db.NVarChar(255)
+  sourceWorksheet         String                @db.NVarChar(255)
+  sourceRow               Int
+  importBatchId           String                @db.NVarChar(36)
+  backupReference         String                @db.NVarChar(255)
+  oldValuesJson           String?               @db.NVarChar(Max)
+  newValuesJson           String                @db.NVarChar(Max)
+  changedByUserId         BigInt
+  changedBy               User                  @relation("ProductProfileAuditActor", fields: [changedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  technicalApproverUserId BigInt
+  technicalApprover       User                  @relation("ProductProfileAuditTechnicalApprover", fields: [technicalApproverUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pricingApproverUserId   BigInt
+  pricingApprover         User                  @relation("ProductProfileAuditPricingApprover", fields: [pricingApproverUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  changedAt               DateTime              @default(now())
 
   @@index([profileCode, profileVersion, changedAt])
   @@index([importBatchId])
@@ -184,7 +188,15 @@ model RfqQuotation {
   costingProfileId           BigInt?
   costingProfileCode         String?
   costingProfileSnapshotJson String?                @db.NVarChar(Max)
+  internalNotes              String?                @db.NVarChar(1000)
+  customerNotes              String?                @db.NVarChar(500)
   salesMultiplier            Float                  @default(1.0)
+  orderDiscountPercent       Float                  @default(0)
+  discountReason             String?                @db.NVarChar(500)
+  dealStatus                 String?                @db.NVarChar(16)
+  lostReason                 String?                @db.NVarChar(500)
+  salesTermsPresetId         BigInt?
+  salesTermsPreset           SalesTermsPreset?      @relation("QuotationTermsPresetOwner", fields: [salesTermsPresetId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   calculatedFactoryCost      Float
   proposedPriceVnd           Float
   quoteVersion               String                 @default("v1.0")
@@ -222,6 +234,7 @@ model RfqQuotation {
   costingProfile             ProductCostingProfile? @relation(fields: [costingProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   statusLogs                 RfqStatusLog[]
   notifications              RfqNotification[]
+  discountAudits             RfqDiscountAudit[]
 
   @@index([currentStageDepartment, stageDeadline])
   @@index([isPriority, stageDeadline])
@@ -271,6 +284,8 @@ model RfqBomItem {
   quotation         RfqQuotation @relation(fields: [rfqQuotationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   componentCode     String?
   componentName     String
+  internalNotes     String?      @db.NVarChar(1000)
+  customerNotes     String?      @db.NVarChar(500)
   costCategory      String       @db.NVarChar(50)
   thicknessMm       Float?
   widthMm           Float?
@@ -291,6 +306,44 @@ model RfqBomItem {
   updatedAt         DateTime     @updatedAt
 
   @@index([rfqQuotationId, costCategory])
+}
+
+model SalesTermsPreset {
+  id                    BigInt         @id @default(autoincrement())
+  ownerUserId           BigInt?
+  owner                 User?          @relation("SalesTermsPresetOwner", fields: [ownerUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  preferredByUsers      User[]         @relation("PreferredSalesTermsPreset")
+  presetType            String         @default("PERSONAL") @db.NVarChar(32)
+  name                  String         @db.NVarChar(100)
+  transportTerms        String?        @db.NVarChar(Max)
+  progressTerms         String?        @db.NVarChar(Max)
+  paymentTerms          String?        @db.NVarChar(Max)
+  deposit1Percent       Float?
+  deposit2Percent       Float?
+  deposit3Percent       Float?
+  quoteValidityDays     Int?
+  advanceGuaranteeTerms String?        @db.NVarChar(Max)
+  otherTermsJson        String?        @db.NVarChar(Max)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  quotations            RfqQuotation[] @relation("QuotationTermsPresetOwner")
+
+  @@index([ownerUserId, presetType, updatedAt])
+}
+
+model RfqDiscountAudit {
+  id             BigInt       @id @default(autoincrement())
+  quotationId    BigInt
+  quotation      RfqQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actorUserId    BigInt
+  actor          User         @relation("RfqDiscountAuditActor", fields: [actorUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actorRole      String       @db.NVarChar(32)
+  action         String       @db.NVarChar(32)
+  discountsJson  String       @db.NVarChar(Max)
+  discountReason String?      @db.NVarChar(500)
+  createdAt      DateTime     @default(now())
+
+  @@index([quotationId, createdAt])
 }
 
 model RfqCostBreakdown {

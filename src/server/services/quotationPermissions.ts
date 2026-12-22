@@ -8,12 +8,12 @@ export function canModifyOwnQuotation(role: string, actorUserId: bigint, quotati
   return role === "SALES_STAFF" && actorUserId === quotationOwnerUserId;
 }
 
-export function isClosedQuotationStatus(approvalStatus: string): boolean {
-  return approvalStatus === "WON" || approvalStatus === "LOST";
+export function isClosedQuotationStatus(approvalStatus: string, dealStatus?: string | null): boolean {
+  return approvalStatus === "WON" || approvalStatus === "LOST" || dealStatus === "WIN" || dealStatus === "LOST";
 }
 
-export function canReviseQuotationStatus(approvalStatus: string): boolean {
-  return !isClosedQuotationStatus(approvalStatus);
+export function canReviseQuotationStatus(approvalStatus: string, dealStatus?: string | null): boolean {
+  return !isClosedQuotationStatus(approvalStatus, dealStatus);
 }
 
 export function salesManagerQuotationScope(): Prisma.RfqQuotationWhereInput {

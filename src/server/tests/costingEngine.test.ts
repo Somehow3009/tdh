@@ -92,10 +92,14 @@ test("supports multi-item totals, VAT options, and approval thresholds before VA
       baselineCostPriceRatio: 0.53, subtotalAmountVnd: 105_000_000 },
   ];
   assert.deepEqual(calculateMultiItemTotals(items, 0.08), {
+    listSubtotalVnd: 343_000_000, lineDiscountedSubtotalVnd: 340_710_000,
+    orderDiscountPercent: 0, orderDiscountAmountVnd: 0,
     subtotalVnd: 340_710_000, vatRate: 0.08, vatVnd: 27_256_800, grandTotalVnd: 367_966_800,
+    effectiveSalesMultiplier: 340_710_000 / 343_000_000,
     approvalStatus: "PENDING_SALES_MGR",
   });
-  assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 0.94 }], 0.1).approvalStatus, "PENDING_EXEC");
+  assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 0.94, lineDiscountPercent: 6,
+    quotedUnitPrice: 1_522_800, subtotalAmountVnd: 228_420_000 }], 0.1).approvalStatus, "PENDING_EXEC");
   assert.equal(calculateMultiItemTotals([{ ...items[0], subtotalAmountVnd: 500_000_000 }], 0.1).approvalStatus, "PENDING_EXEC");
   for (const vatRate of [0.08, 0.1]) {
     assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 499_995_000 }], vatRate).approvalStatus, "AUTO_APPROVED");
@@ -104,6 +108,23 @@ test("supports multi-item totals, VAT options, and approval thresholds before VA
   assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 455_000_000 }], 0.1).approvalStatus, "AUTO_APPROVED");
   assert.equal(calculateMultiItemTotals([{ ...items[0], baselineCostPriceRatio: 0.541 }], 0.1).approvalStatus, "PENDING_EXEC");
   assert.throws(() => calculateMultiItemTotals(items, 0.09), RangeError);
+});
+
+test("applies line discount before order discount, then calculates VAT including zero VAT", () => {
+  const item = { id: "a", productFamily: "INDOOR_FLOORING", productSpec: "12x100x1200",
+    finishingOption: "FINISHED" as const, quantity: 150, quantityUnit: "m²", multiplier: 0.9,
+    lineDiscountPercent: 10, baseUnitPrice: 1_620_000, quotedUnitPrice: 1_458_000,
+    baselineCostPriceRatio: 0.54, subtotalAmountVnd: 218_700_000 };
+  const totals = calculateMultiItemTotals([item], 0, undefined, 5);
+  assert.equal(totals.listSubtotalVnd, 243_000_000);
+  assert.equal(totals.lineDiscountedSubtotalVnd, 218_700_000);
+  assert.equal(totals.orderDiscountAmountVnd, 10_935_000);
+  assert.equal(totals.subtotalVnd, 207_765_000);
+  assert.equal(totals.vatRate, 0);
+  assert.equal(totals.vatVnd, 0);
+  assert.equal(totals.grandTotalVnd, 207_765_000);
+  assert.equal(totals.effectiveSalesMultiplier, 0.855);
+  assert.equal(totals.approvalStatus, "PENDING_EXEC");
 });
 
 test("unfinished finishing removes paint and applies its labor share of base target price", () => {

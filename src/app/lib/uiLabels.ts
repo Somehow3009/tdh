@@ -13,8 +13,10 @@ const approvalStatusLabels: Record<string, string> = {
   UNCONFIGURED: "Chưa đủ dữ liệu tính giá",
   APPROVED: "Đã duyệt",
   REJECTED: "Yêu cầu chỉnh sửa",
-  WON: "Đã chốt hợp đồng",
+  WIN: "Đã chốt hợp đồng",
   LOST: "Không chốt hợp đồng",
+  PENDING: "Đang thương lượng",
+  WON: "Đã chốt hợp đồng",
 };
 
 export function approvalStatusLabel(status: string): string {

@@ -27,6 +27,7 @@ const roleLabels: Record<string, string> = {
 const routeLabels: Record<string, string> = {
   "/admin/users": "Tài khoản người dùng",
   "/sales": "Báo giá",
+  "/sales/terms": "Điều khoản thương mại",
   "/sales-manager": "Báo giá",
   "/technical": "Không gian Kỹ thuật",
   "/technical-manager": "Dashboard Kỹ thuật",
@@ -56,10 +57,12 @@ function navigationForUser(user: AppSessionUser): NavItem[] {
       ? [
         { href: "/sales", section: "overview", label: "Tổng quan", icon: "dashboard" },
         { href: "/sales", section: "rfqs", label: "Lịch sử báo giá", icon: "list" },
+        { href: "/sales/terms", label: "Điều khoản thương mại", icon: "settings" },
       ]
       : [
         { href: "/sales", section: "create", label: "Tạo báo giá", icon: "file" },
         { href: "/sales", section: "rfqs", label: "Báo giá của tôi", icon: "list" },
+        { href: "/sales/terms", label: "Điều khoản thương mại", icon: "settings" },
       ];
   }
   if (user.departmentCode === "TECHNICAL") {
@@ -102,12 +105,12 @@ function NavigationLinks({ items, pathname, onNavigate, collapsed = false, activ
 }) {
   return <nav aria-label="Điều hướng chính" className="space-y-1">
     {items.map((item) => {
-      const active = item.section ? activeSection === item.section : pathname === item.href;
+      const active = pathname === item.href && (item.section ? activeSection === item.section : true);
       const className = `flex h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-orange-50 text-orange-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"} ${collapsed ? "justify-center px-2" : ""}`;
       const content = <><span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${active ? "bg-orange-100 text-orange-800" : "bg-slate-100 text-slate-500"}`}><ActionIcon name={item.icon} className="h-4 w-4"/></span>{!collapsed && <span className="truncate">{item.label}</span>}</>;
-      return item.section
-        ? <button key={item.section} type="button" aria-pressed={active} onClick={() => { onSelectSection(item.section!); onNavigate(); }} title={collapsed ? item.label : undefined} className={className}>{content}</button>
-        : <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} onClick={onNavigate} title={collapsed ? item.label : undefined} className={className}>{content}</Link>;
+      return <Link key={item.section ?? item.href} href={item.href} aria-current={active ? "page" : undefined}
+        onClick={() => { if (item.section) onSelectSection(item.section); onNavigate(); }}
+        title={collapsed ? item.label : undefined} className={className}>{content}</Link>;
     })}
   </nav>;
 }

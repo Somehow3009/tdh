@@ -23,7 +23,7 @@ type Quotation = {
   id: string; rfqCode: string; customerName: string; customerType?: "INDIVIDUAL" | "COMPANY"; projectName?: string | null; masterVersions?: MasterVersions; costingProfileCode?: string | null; productCategory: string; specType: string;
   items?: Array<{ quantity: number; quantityUnit: string; productFamily?: string; productSpec?: string }>;
   woodFaceType: string; areaSqm: number; proposedPriceVnd?: number; baseTargetPriceVnd?: number; salesMultiplier?: number;
-  discountPercent?: number; discountAmountVnd?: number; proposedTotalVnd?: number; approvalStatus: string; quoteVersion: string; slaDeadline?: string | null;
+  discountPercent?: number; discountAmountVnd?: number; proposedTotalVnd?: number; approvalStatus: string; dealStatus?: "PENDING" | "WIN" | "LOST" | null; lostReason?: string | null; quoteVersion: string; slaDeadline?: string | null;
   isLocked?: boolean; lockedAt?: string | null; lockedByUserId?: string | null;
   slaStatus: string; createdAt: string; rejectionReason?: string | null; dealLossReason?: string | null;
   pricingApprovedAt?: string | null; executiveApprovedAt?: string | null;
@@ -56,6 +56,8 @@ function compactApprovalLabel(status: string) {
     APPROVED: "Đã duyệt",
     WON: "Đã chốt",
     LOST: "Không chốt",
+    PENDING: "Đang thương lượng",
+    WIN: "Đã chốt",
   };
   return labels[status] ?? approvalStatusLabel(status);
 }
@@ -78,7 +80,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const hasLoadedRef = useRef(false);
-  const [filters, setFilters] = useState(() => ({ search: "", productCategory: "", approvalStatus: "", ...defaultIctDateRange(), minPrice: "", maxPrice: "", salesUserId: "", sortBy: "createdAt", sortOrder: "desc", limit: "10" }));
+  const [filters, setFilters] = useState(() => ({ search: "", productCategory: "", approvalStatus: "", dealStatus: "", ...defaultIctDateRange(), minPrice: "", maxPrice: "", salesUserId: "", sortBy: "createdAt", sortOrder: "desc", limit: "10" }));
   useEffect(() => { setFilters((current) => current.approvalStatus === (approvalStatusOverride ?? "") ? current : { ...current, approvalStatus: approvalStatusOverride ?? "" }); }, [approvalStatusOverride]);
   useRfqDeepLink((id, action) => {
     if (action === "REVISION" || action === "DETAIL") return;
@@ -203,7 +205,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     }
   }
 
-  async function recordDeal(id: string, status: "WON" | "LOST") {
+  async function recordDeal(id: string, status: "WIN" | "LOST") {
     const choices = ["Giá cao so với đối thủ", "Trễ tiến độ báo giá", "Khách hủy dự án", "Khách đổi phương án"];
     const answer = status === "LOST" ? (await requestTextInput(`Chọn số 1–4 hoặc nhập lý do khác:\n${choices.map((choice, index) => `${index + 1}. ${choice}`).join("\n")}`, {
       title: "Lý do thua thầu", confirmLabel: "Tiếp tục", placeholder: "Nhập số hoặc lý do", multiline: true,
@@ -211,16 +213,16 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     const reason = answer && /^[1-4]$/.test(answer) ? choices[Number(answer) - 1] : answer;
     if (status === "LOST" && !reason) return;
     const previous = rows.find((row) => row.id === id);
-    if (!await confirmAction(status === "WON" ? `Ghi nhận báo giá ${previous?.rfqCode ?? ""} đã chốt thành công?` : `Ghi nhận báo giá ${previous?.rfqCode ?? ""} chưa chốt?\nLý do: ${reason}`, {
-      title: status === "WON" ? "Chốt deal" : "Ghi nhận thua thầu", confirmLabel: "Xác nhận", danger: status === "LOST",
+    if (!await confirmAction(status === "WIN" ? `Ghi nhận báo giá ${previous?.rfqCode ?? ""} đã chốt thành công?` : `Ghi nhận báo giá ${previous?.rfqCode ?? ""} chưa chốt?\nLý do: ${reason}`, {
+      title: status === "WIN" ? "Chốt deal" : "Ghi nhận thua thầu", confirmLabel: "Xác nhận", danger: status === "LOST",
     })) return;
-    setRows((current) => current.map((row) => row.id === id ? { ...row, approvalStatus: status, dealLossReason: reason ?? null } : row));
+    setRows((current) => current.map((row) => row.id === id ? { ...row, dealStatus: status, lostReason: reason ?? null } : row));
     try {
       const response = await fetch(`/api/v1/quotations/${id}/deal`, { method: "POST", headers: apiHeaders(), body: JSON.stringify({ status, ...(reason ? { reason } : {}) }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Không cập nhật được kết quả deal");
       notifyRfqUpdated();
-      notifyActionComplete(status === "WON" ? "Đã ghi nhận kết quả WON." : "Đã ghi nhận kết quả LOST.");
+      notifyActionComplete(status === "WIN" ? "Đã ghi nhận kết quả WIN." : "Đã ghi nhận kết quả LOST.");
     } catch (cause) {
       if (previous) setRows((current) => current.map((row) => row.id === id ? previous : row));
       setError(friendlyErrorMessage(cause, "Không cập nhật được kết quả deal"));
@@ -279,7 +281,8 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     </div>
     <div className={`flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white ${compactFilters ? "p-3" : "p-3 sm:p-4"}`}>
       <input aria-label="Tìm mã báo giá hoặc khách hàng" placeholder="Tìm mã báo giá, khách hàng" className={`${selectClass} min-w-[180px] flex-1`} value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
-      <select aria-label="Trạng thái duyệt" className={`${selectClass} min-w-[140px] flex-1 sm:flex-none`} value={filters.approvalStatus} onChange={(event) => changeFilter("approvalStatus", event.target.value)}><option value="">Mọi trạng thái</option>{["CUSTOM_SPEC_PENDING", "AUTO_APPROVED", "PENDING_SALES_MGR", "PENDING_PRICING", "PENDING_EXEC", "PENDING_PRICING_AND_EXEC", "APPROVED", "REJECTED", "WON", "LOST"].map((status) => <option key={status} value={status}>{compactFilters ? compactApprovalLabel(status) : approvalStatusLabel(status)}</option>)}</select>
+      <select aria-label="Trạng thái duyệt" className={`${selectClass} min-w-[140px] flex-1 sm:flex-none`} value={filters.approvalStatus} onChange={(event) => changeFilter("approvalStatus", event.target.value)}><option value="">Mọi trạng thái duyệt</option>{["CUSTOM_SPEC_PENDING", "AUTO_APPROVED", "PENDING_SALES_MGR", "PENDING_PRICING", "PENDING_EXEC", "PENDING_PRICING_AND_EXEC", "APPROVED", "REJECTED"].map((status) => <option key={status} value={status}>{compactFilters ? compactApprovalLabel(status) : approvalStatusLabel(status)}</option>)}</select>
+      <select aria-label="Tình trạng đơn hàng" className={`${selectClass} min-w-[140px] flex-1 sm:flex-none`} value={filters.dealStatus} onChange={(event) => changeFilter("dealStatus", event.target.value)}><option value="">Mọi tình trạng đơn</option>{["PENDING", "WIN", "LOST"].map((status) => <option key={status} value={status}>{compactApprovalLabel(status)}</option>)}</select>
       <details className="relative">
         <summary aria-label="Mở bộ lọc" title="Bộ lọc" className="grid h-10 w-10 cursor-pointer list-none place-items-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"><ActionIcon name="filter"/></summary>
         <div className="absolute right-0 z-20 mt-2 grid w-[min(90vw,36rem)] gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2">
@@ -308,27 +311,27 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
         { label: "Trạng thái", icon: "✓" }, { label: "Ngày tạo", icon: "📅" }, { label: "Thao tác", icon: "↗" },
       ].map(({ label, icon }) => <th key={label}><ResponsiveColumnHeading label={label} icon={icon}/></th>)}</tr></thead>
       <tbody>      {rows.map((row) => {
-        const isClosed = isClosedQuotationStatus(row.approvalStatus);
+        const isClosed = isClosedQuotationStatus(row.approvalStatus, row.dealStatus);
         const canDecide = !isClosed && ((role === "SALES_MANAGER" && canSalesManagerDecide(row.approvalStatus, row.currentStageDepartment)) || (role === "EXECUTIVE" && ((row.approvalStatus === "PENDING_PRICING_AND_EXEC" && !row.executiveApprovedAt) || row.approvalStatus === "PENDING_EXEC")) || (role === "PRICING_MANAGER" && row.approvalStatus === "PENDING_PRICING_AND_EXEC" && !row.pricingApprovedAt));
         const value = row.proposedPriceVnd === undefined ? null : row.proposedTotalVnd ?? row.proposedPriceVnd * row.areaSqm;
         const canCompleteStage = !isClosed && ((role === "TECH_MANAGER" && row.currentStageDepartment === "TECHNICAL") || (role === "PRICING_MANAGER" && row.currentStageDepartment === "PRICING") || (role === "SALES_MANAGER" && row.currentStageDepartment === "SALES"));
-        const canTrackDeal = !isClosed && role === "SALES_STAFF" && ["APPROVED", "AUTO_APPROVED"].includes(row.approvalStatus);
+        const canTrackDeal = !isClosed && role === "SALES_STAFF" && ["APPROVED", "AUTO_APPROVED"].includes(row.approvalStatus) && (row.dealStatus ?? "PENDING") === "PENDING";
         const canViewHistory = ["SALES_STAFF", "SALES_MANAGER", "TECH_STAFF", "TECH_MANAGER"].includes(role);
-        const canRevise = role === "SALES_STAFF" && Boolean(onRevise) && !row.isLocked && canReviseQuotationStatus(row.approvalStatus);
+        const canRevise = role === "SALES_STAFF" && Boolean(onRevise) && !row.isLocked && canReviseQuotationStatus(row.approvalStatus, row.dealStatus);
         const canManageLock = role === "PRICING_MANAGER" && !isClosed;
         const canDecideInMenu = canDecide && role !== "SALES_MANAGER";
-        const canExportInMenu = role === "SALES_MANAGER" && ["AUTO_APPROVED", "APPROVED", "WON", "LOST"].includes(row.approvalStatus);
+        const canExportInMenu = role === "SALES_MANAGER" && ["AUTO_APPROVED", "APPROVED"].includes(row.approvalStatus);
         const canReprice = ["PRICING_MANAGER", "SYSTEM_ADMIN"].includes(role) && row.approvalStatus !== "UNCONFIGURED"
           && !row.isLocked && !row.isCustomSpecPending
           && (Boolean(row.costingProfileCode) || row.productCategory === "MULTI_ITEM")
-          && !["WON", "LOST", "REJECTED"].includes(row.approvalStatus);
+          && !["WON", "LOST", "REJECTED"].includes(row.approvalStatus) && !["WIN", "LOST"].includes(row.dealStatus ?? "");
         return <Fragment key={row.id}>
           <tr className="border-t border-slate-100 hover:bg-slate-50">
             <td className="whitespace-nowrap px-2 py-2 font-mono text-xs font-medium text-slate-800"><div className="flex min-w-0 items-center gap-1"><span className="min-w-0 flex-1 truncate" title={row.rfqCode}>{row.rfqCode}</span>{row.isLocked && <span className="inline-flex shrink-0 rounded-full bg-slate-100 p-1 text-slate-700" title="Đã khóa"><ActionIcon name="lock" className="h-3 w-3"/></span>}</div></td>
             <td className="px-2 py-2"><div title={row.customerName} className="truncate font-medium text-slate-800">{row.customerName}</div>{row.projectName && <div title={row.projectName} className="mt-0.5 truncate text-xs text-tdh-700">{row.projectName}</div>}<div title={row.createdBy?.fullName ?? "Sales"} className="mt-0.5 truncate text-xs text-slate-500">{row.createdBy?.fullName ?? "Sales"}</div></td>
             <td className="px-2 py-2"><div title={rowProductLabel(row)} className="truncate font-medium">{rowProductLabel(row)}</div><div title={rowQuantityLabel(row)} className="mt-0.5 truncate whitespace-nowrap text-xs tabular-nums text-slate-500">{rowQuantityLabel(row)}</div></td>
             {showFinancials && <td className="whitespace-nowrap px-2 py-2 text-xs font-medium tabular-nums">{row.approvalStatus === "UNCONFIGURED" ? "Chưa tính" : value === null ? "—" : `${money.format(roundVND(value))} ₫`}</td>}
-            <td className="px-2 py-2 text-xs font-medium"><span title={approvalStatusLabel(row.workflowStatus ?? row.approvalStatus)} className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-2 py-1 text-[11px] leading-4 ${statusBadgeClass(row.workflowStatus ?? row.approvalStatus)}`}>{compactApprovalLabel(row.workflowStatus ?? row.approvalStatus)}</span>{row.dealLossReason && <div className="mt-1 truncate text-[10px] leading-4 text-rose-700" title={row.dealLossReason}>{row.dealLossReason}</div>}</td>
+            <td className="px-2 py-2 text-xs font-medium"><span title={approvalStatusLabel(row.workflowStatus ?? row.approvalStatus)} className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-2 py-1 text-[11px] leading-4 ${statusBadgeClass(row.workflowStatus ?? row.approvalStatus)}`}>{compactApprovalLabel(row.workflowStatus ?? row.approvalStatus)}</span>{row.dealStatus && <div className="mt-1 text-[10px] text-slate-600">{compactApprovalLabel(row.dealStatus)}</div>}{row.dealStatus === "LOST" && row.lostReason && <div className="mt-1 truncate text-[10px] leading-4 text-rose-700" title={row.lostReason}>{row.lostReason}</div>}</td>
             <td className="whitespace-nowrap px-2 py-2 text-[11px] text-slate-500">{formatIctDate(row.createdAt)}</td>
             <td className="px-1 py-2"><div className="flex flex-wrap items-center gap-1">
               {onDetail ? <button type="button" aria-label={`${detailLabel} báo giá ${row.rfqCode}`} title={detailLabel} onClick={() => onDetail(row.id)} className="grid h-8 w-8 place-items-center rounded-md border border-indigo-200 text-indigo-800 hover:bg-indigo-50"><ActionIcon name="eye" className="h-3.5 w-3.5"/></button> : <button type="button" aria-label={`Xem chi tiết báo giá ${row.rfqCode}`} title="Chi tiết" onClick={() => { setSummaryId(row.id); setSummaryDetail(row); }} className="grid h-8 w-8 place-items-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"><ActionIcon name="eye" className="h-3.5 w-3.5"/></button>}
@@ -337,7 +340,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
               {canManageLock && <button type="button" aria-label={`${row.isLocked ? "Mở khóa" : "Khóa"} báo giá ${row.rfqCode}`} title={row.isLocked ? "Mở khóa" : "Khóa"} onClick={() => void stageAction(row.id, row.isLocked ? "unlock" : "lock")} className="grid h-8 w-8 place-items-center rounded-md border border-slate-300 text-slate-800"><ActionIcon name={row.isLocked ? "unlock" : "lock"} className="h-3.5 w-3.5"/></button>}
               {canReprice && <button type="button" aria-label={`Tính lại giá báo giá ${row.rfqCode}`} title={repricingId === row.id ? "Đang tính lại giá" : "Tính lại giá"} disabled={repricingId === row.id} onClick={() => void repriceFromCurrentMaster(row)} className="grid h-8 w-8 place-items-center rounded-md border border-indigo-200 text-indigo-800 disabled:opacity-50"><ActionIcon name="refresh" className={`h-3.5 w-3.5 ${repricingId === row.id ? "animate-spin" : ""}`}/></button>}
               {canDecideInMenu && <><button type="button" aria-label={`Duyệt báo giá ${row.rfqCode}`} title="Duyệt" onClick={() => void decide(row.id, "APPROVE")} className="grid h-8 w-8 place-items-center rounded-md bg-emerald-700 text-white"><ActionIcon name="check" className="h-3.5 w-3.5"/></button><button type="button" aria-label={`Yêu cầu chỉnh sửa báo giá ${row.rfqCode}`} title="Yêu cầu chỉnh sửa" onClick={() => void decide(row.id, "REJECT")} className="grid h-8 w-8 place-items-center rounded-md border border-rose-200 text-rose-700"><ActionIcon name="close" className="h-3.5 w-3.5"/></button></>}
-              {canTrackDeal && <><button type="button" aria-label={`Ghi nhận báo giá ${row.rfqCode} đã chốt`} title="Đã chốt" onClick={() => void recordDeal(row.id, "WON")} className="grid h-8 w-8 place-items-center rounded-md bg-emerald-700 text-white"><ActionIcon name="check" className="h-3.5 w-3.5"/></button><button type="button" aria-label={`Ghi nhận báo giá ${row.rfqCode} chưa chốt`} title="Chưa chốt" onClick={() => void recordDeal(row.id, "LOST")} className="grid h-8 w-8 place-items-center rounded-md border border-rose-200 text-rose-700"><ActionIcon name="close" className="h-3.5 w-3.5"/></button></>}
+              {canTrackDeal && <><button type="button" aria-label={`Ghi nhận báo giá ${row.rfqCode} đã chốt`} title="Đã chốt" onClick={() => void recordDeal(row.id, "WIN")} className="grid h-8 w-8 place-items-center rounded-md bg-emerald-700 text-white"><ActionIcon name="check" className="h-3.5 w-3.5"/></button><button type="button" aria-label={`Ghi nhận báo giá ${row.rfqCode} chưa chốt`} title="Chưa chốt" onClick={() => void recordDeal(row.id, "LOST")} className="grid h-8 w-8 place-items-center rounded-md border border-rose-200 text-rose-700"><ActionIcon name="close" className="h-3.5 w-3.5"/></button></>}
               {canExportInMenu && <button type="button" aria-label={`Xem PDF báo giá ${row.rfqCode}`} title="Xem PDF" onClick={() => setDocumentPreview({ id: row.id, code: row.rfqCode, kind: "pdf", details: { customerName: row.customerName, productCategory: row.productCategory, specType: row.specType, woodFaceType: row.woodFaceType, areaSqm: row.areaSqm, proposedPriceVnd: row.proposedPriceVnd } })} className="grid h-8 w-8 place-items-center rounded-md bg-tdh-700 text-white"><ActionIcon name="pdf" className="h-4 w-4"/></button>}
               {canCompleteStage && <button type="button" aria-label={`Hoàn tất công đoạn của báo giá ${row.rfqCode}`} title="Hoàn tất công đoạn" onClick={() => void stageAction(row.id, "stage/complete")} className="grid h-8 w-8 place-items-center rounded-md bg-tdh-700 text-white"><ActionIcon name="check" className="h-3.5 w-3.5"/></button>}
             </div></td>
@@ -349,7 +352,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     {documentPreview && <DocumentPreviewModal kind={documentPreview.kind} quotationId={documentPreview.id} rfqCode={documentPreview.code} details={documentPreview.details} onClose={() => setDocumentPreview(null)} />}
     {summaryId !== null && (() => { const row = summaryDetail?.id === summaryId ? summaryDetail : rows.find((item) => item.id === summaryId); if (!row) return null;
       const isSales = role === "SALES_STAFF" || role === "SALES_MANAGER";
-      const canExport = isSales && ["AUTO_APPROVED", "APPROVED", "WON", "LOST"].includes(row.approvalStatus);
+      const canExport = isSales && ["AUTO_APPROVED", "APPROVED"].includes(row.approvalStatus);
       const canShowPending = isSales && (row.approvalStatus.startsWith("PENDING_") || row.approvalStatus === "CUSTOM_SPEC_PENDING");
        return <RfqDetailShell label={`Tổng quan báo giá ${row.rfqCode}`} title={`${row.rfqCode} · Tổng quan`} subtitle={row.customerName} version={row.quoteVersion} status={row.approvalStatus} masterVersions={row.masterVersions} activeTab="overview" onTabChange={() => undefined} availableTabs={["overview"]} onClose={() => { setSummaryId(null); setSummaryDetail(null); }}
         footer={isSales ? <div className="flex flex-wrap items-center justify-end gap-2">{canExport ? <button onClick={() => setDocumentPreview({ id: row.id, code: row.rfqCode, kind: "pdf", details: { customerName: row.customerName, productCategory: row.productCategory, specType: row.specType, woodFaceType: row.woodFaceType, areaSqm: row.areaSqm, proposedPriceVnd: row.proposedPriceVnd } })} className="inline-flex items-center gap-2 rounded-lg bg-tdh-700 px-4 py-2.5 text-sm font-semibold text-white"><ActionIcon name="pdf"/>Xem PDF</button> : row.approvalStatus === "UNCONFIGURED" ? <span className="text-sm font-medium text-amber-800">Đang xử lý thủ công; chưa có giá để xuất</span> : canShowPending ? <span className="text-sm font-medium text-amber-800">Chờ hoàn tất phê duyệt để xuất Báo giá</span> : null}</div> : undefined}>

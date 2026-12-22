@@ -40,16 +40,21 @@ router.post("/login", async (request, response) => {
   }
 
   try {
-    // Prefer the complete current model. A local database may not yet have
-    // received the password-rotation columns, so retry with legacy columns.
+    // Select only fields needed for authentication. A database may not yet
+    // have unrelated newer User columns, such as a preferred terms preset.
     let user: {
       id: bigint; username: string; passwordHash: string; fullName: string;
       role: string; departmentCode: string; positionLevel: string; isActive: boolean;
       mustChangePassword?: boolean; passwordChangedAt?: Date | null;
     } | null;
     try {
-      user = await prisma.user.findUnique({ where: { username } });
+      user = await prisma.user.findUnique({ where: { username }, select: {
+        id: true, username: true, passwordHash: true, fullName: true,
+        role: true, departmentCode: true, positionLevel: true, isActive: true,
+        mustChangePassword: true, passwordChangedAt: true,
+      } });
     } catch {
+      // Older local databases may not yet contain password-rotation columns.
       user = await prisma.user.findUnique({ where: { username }, select: {
         id: true, username: true, passwordHash: true, fullName: true,
         role: true, departmentCode: true, positionLevel: true, isActive: true,
@@ -94,7 +99,10 @@ router.post("/change-password", requireAuth, async (request: AuthenticatedReques
     return;
   }
   try {
-    const user = await prisma.user.findUnique({ where: { id: request.auth!.userId } });
+    const user = await prisma.user.findUnique({
+      where: { id: request.auth!.userId },
+      select: { id: true, passwordHash: true, mustChangePassword: true },
+    });
     if (!user) {
       response.status(404).json({ error: "Không tìm thấy tài khoản." });
       return;

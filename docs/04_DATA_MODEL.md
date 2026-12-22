@@ -90,7 +90,7 @@ Table rfq_quotations {
 }
 ```
 
-The application preserves quotation metadata such as `projectName`, `customerType`, and `customerNotes` in the existing `costingProfileSnapshotJson`. Multi-item snapshots keep each item's `notes` alongside its quote data. These are snapshot values, not additional database columns; no schema migration is required.
+`RfqQuotation` stores `internalNotes`, `customerNotes`, order discount, discount reason, market `dealStatus`, `lostReason`, and the selected personal terms-preset reference. `RfqBomItem` also has distinct internal/customer note fields. Multi-item quotation snapshots preserve per-line notes and discounts for version history. `User.preferredSalesTermsPresetId` stores each Sales user's single preferred personal terms preset; the company standard remains application-provided. The SQL Server migration is under `prisma/migrations/20261221000000_sales_quotation_commercial_controls/`. Its history was marked applied before the live schema was reconciled; do not rerun it or resolve it again.
 
 ## 2. PostgreSQL DDL SQL Schema
 ```sql

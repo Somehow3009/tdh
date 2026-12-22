@@ -11,7 +11,12 @@ export type RfqItem = MultiItemQuoteInput & {
   thicknessMm?: number | null;
   widthMm?: number | null;
   lengthMm?: number | null;
+  internalNotes?: string;
+  customerNotes?: string;
+  /** Legacy item snapshots used `notes` for customer-facing content. */
   notes?: string;
+  lineDiscountPercent?: number;
+  lineDiscountAmountVnd?: number;
   profileCode?: string;
   profileVersion?: string;
   subFramePackage?: string;
@@ -28,7 +33,9 @@ export type RfqItem = MultiItemQuoteInput & {
 
 export type MultiItemSnapshot = {
   schemaVersion: 1;
-  vatRate: 0.08 | 0.1;
+  vatRate: 0 | 0.08 | 0.1;
+  orderDiscountPercent: number;
+  orderDiscountAmountVnd: number;
   subtotalVnd: number;
   vatVnd: number;
   grandTotalVnd: number;
@@ -73,16 +80,21 @@ export function readMultiItemSnapshot(snapshotJson: string | null | undefined): 
     if (!multi || typeof multi !== "object" || Array.isArray(multi)) return null;
     const value = multi as Record<string, unknown>;
     const items = readRfqItems(value.items);
-    if (!items.length || (value.vatRate !== 0.08 && value.vatRate !== 0.1)
+    if (!items.length || (value.vatRate !== 0 && value.vatRate !== 0.08 && value.vatRate !== 0.1)
       || ![value.subtotalVnd, value.vatVnd, value.grandTotalVnd].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
-    return { schemaVersion: 1, vatRate: value.vatRate, subtotalVnd: value.subtotalVnd as number,
+    const orderDiscountPercent = typeof value.orderDiscountPercent === "number" && Number.isFinite(value.orderDiscountPercent)
+      ? value.orderDiscountPercent : 0;
+    const orderDiscountAmountVnd = typeof value.orderDiscountAmountVnd === "number" && Number.isFinite(value.orderDiscountAmountVnd)
+      ? value.orderDiscountAmountVnd : 0;
+    return { schemaVersion: 1, vatRate: value.vatRate, orderDiscountPercent, orderDiscountAmountVnd, subtotalVnd: value.subtotalVnd as number,
       vatVnd: value.vatVnd as number, grandTotalVnd: value.grandTotalVnd as number, items };
   } catch { return null; }
 }
 
 export function serializeMultiItemSnapshot(snapshot: MultiItemSnapshot): string {
-  return JSON.stringify({ schemaVersion: snapshot.schemaVersion, vatRate: snapshot.vatRate, subtotalVnd: snapshot.subtotalVnd,
-    vatVnd: snapshot.vatVnd, grandTotalVnd: snapshot.grandTotalVnd, items: snapshot.items });
+  return JSON.stringify({ schemaVersion: snapshot.schemaVersion, vatRate: snapshot.vatRate,
+    orderDiscountPercent: snapshot.orderDiscountPercent, orderDiscountAmountVnd: snapshot.orderDiscountAmountVnd,
+    subtotalVnd: snapshot.subtotalVnd, vatVnd: snapshot.vatVnd, grandTotalVnd: snapshot.grandTotalVnd, items: snapshot.items });
 }
 
 export function isFinishingOption(value: unknown): value is FinishingOption {

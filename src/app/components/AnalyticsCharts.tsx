@@ -29,8 +29,9 @@ const shortApprovalLabels: Record<string, string> = {
   PENDING_PRICING: "Chờ Báo giá",
   APPROVED: "Đã duyệt",
   REJECTED: "Cần chỉnh sửa",
-  WON: "Đã chốt",
+  WIN: "Đã chốt",
   LOST: "Không chốt",
+  PENDING: "Đang thương lượng",
   DRAFT: "Bản nháp",
 };
 
