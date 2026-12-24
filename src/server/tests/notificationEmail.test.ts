@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   createSalesManagerNotificationEmailOptions,
   SALES_MANAGER_NOTIFICATION_RECIPIENT,
+  smtpConfigurationFromEnvironment,
 } from "../services/notificationEmail";
 import { missingNotificationCandidates, type NotificationCandidate } from "../services/notificationPersistence";
 
@@ -27,7 +28,31 @@ test("notification candidates are deduplicated by source event", () => {
 });
 
 test("Sales Manager email destination is fixed", () => {
-  assert.equal(SALES_MANAGER_NOTIFICATION_RECIPIENT, "KhangHH@tranduchomes.com");
+  assert.equal(SALES_MANAGER_NOTIFICATION_RECIPIENT, "khanghh@tranduchomes.com");
+});
+
+test("Office 365 SMTP configuration uses STARTTLS on port 587 and the configured sender", () => {
+  const { senderEmail, transportOptions } = smtpConfigurationFromEnvironment({
+    SMTP_HOST: "smtp.office365.com",
+    SMTP_PORT: "587",
+    SMTP_USER: "Report@example.com",
+    SMTP_PASS: "test-only",
+  });
+  assert.equal(senderEmail, "Report@example.com");
+  assert.equal(transportOptions.host, "smtp.office365.com");
+  assert.equal(transportOptions.port, 587);
+  assert.equal(transportOptions.secure, false);
+  assert.equal(transportOptions.requireTLS, true);
+  assert.equal(transportOptions.auth.user, senderEmail);
+});
+
+test("SMTP host rejects URL schemes instead of silently using an invalid Office 365 host", () => {
+  assert.throws(() => smtpConfigurationFromEnvironment({
+    SMTP_HOST: "https://office365.com",
+    SMTP_PORT: "587",
+    SMTP_USER: "Report@example.com",
+    SMTP_PASS: "test-only",
+  }), /SMTP_HOST must be a hostname/);
 });
 
 test("notification email options use the recipient captured by the outbox", async () => {
@@ -37,7 +62,7 @@ test("notification email options use the recipient captured by the outbox", asyn
 
 test("notification email embeds the bundled company logo as base64 with a matching CID", async () => {
   const options = await createSalesManagerNotificationEmailOptions(candidate("mail:logo"), "Report@example.com");
-  assert.equal(options.from, '"TDH Fast Estimation" <Report@example.com>');
+  assert.equal(options.from, "Report@example.com");
   const logo = options.attachments?.[0];
   assert.ok(logo);
   assert.equal(logo.encoding, "base64");

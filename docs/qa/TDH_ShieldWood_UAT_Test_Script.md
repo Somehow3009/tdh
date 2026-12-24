@@ -174,9 +174,9 @@ Hướng dẫn Sales, Sales Manager và Executive tự kiểm thử đủ 23 yê
 
 **Áp dụng:** BG-19
 
-1. Chỉ chạy trên UAT sau khi IT đặt `SMTP_USER` và `SMTP_PASS` trong secret của máy chủ. Không chép mật khẩu vào tài liệu, log hoặc ảnh; nếu thông tin đăng nhập đã được chia sẻ qua chat thì dùng credential mới đã được đổi.
+1. Chỉ chạy trên UAT sau khi IT đặt `SMTP_HOST=smtp.office365.com`, `SMTP_PORT=587`, `SMTP_USER` và `SMTP_PASS` trong secret của máy chủ. `SMTP_HOST` chỉ nhận hostname, không thêm `https://`; port 587 phải dùng STARTTLS. Không chép mật khẩu vào tài liệu, log hoặc ảnh; nếu thông tin đăng nhập đã được chia sẻ qua chat thì dùng credential mới đã được đổi.
 2. Xác nhận người nhận UAT an toàn trước khi tạo sự kiện. Phiên bản hiện tại dùng địa chỉ người nhận cố định trong code; nếu địa chỉ đó là hộp thư thật và chưa có chấp thuận gửi thử, đánh dấu **Bị chặn** và không kích hoạt.
-3. Dùng một hộp thư Sales Manager UAT đã được phê duyệt. Đóng/đăng xuất mọi phiên Sales Manager để phân biệt email gửi bởi worker với thao tác người dùng. Ghi giờ máy chủ và giờ hộp thư đồng bộ.
+3. Dùng một hộp thư Sales Manager UAT đã được phê duyệt. Đóng/đăng xuất mọi phiên Sales Manager để phân biệt email gửi bởi worker với thao tác người dùng. Xác nhận log khởi động ghi SMTP verify thành công; ghi giờ máy chủ và giờ hộp thư đồng bộ.
 4. Tạo một sự kiện thông báo duyệt UAT, ghi mã báo giá và thời điểm phát sinh. Không mở feed; chờ tối đa 30 giây để worker quét (chu kỳ 15 giây) và kiểm tra notification cùng outbox được tạo, sau đó email đến đúng hộp thư.
 5. Mở feed đúng một lần; xác nhận notification in-app đã được tạo trước đó và vẫn xuất hiện. Kiểm tra người gửi khớp `SMTP_USER`, người nhận đã duyệt, subject/message đúng mã báo giá và không chứa dữ liệu nhạy cảm.
 6. Refresh feed nhiều lần; xác nhận không tạo thêm notification/email cùng event. Ghi riêng số notification và số email nhận.

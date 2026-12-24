@@ -1,33 +1,62 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import nodemailer, { type Transporter } from "nodemailer";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import type { NotificationCandidate } from "./notificationPersistence";
 
-export const SALES_MANAGER_NOTIFICATION_RECIPIENT = "KhangHH@tranduchomes.com";
+export const SALES_MANAGER_NOTIFICATION_RECIPIENT = "khanghh@tranduchomes.com";
 
 const companyLogoCid = "tdh-company-logo";
 let smtpClient: { transporter: Transporter; senderEmail: string } | undefined;
 
-function smtpTransport(): { transporter: Transporter; senderEmail: string } {
-  if (smtpClient) return smtpClient;
-  const user = process.env.SMTP_USER?.trim();
-  const password = process.env.SMTP_PASS;
+type SmtpTransportOptions = {
+  host: string;
+  port: number;
+  secure: false;
+  requireTLS: true;
+  connectionTimeout: number;
+  greetingTimeout: number;
+  socketTimeout: number;
+  auth: { user: string; pass: string };
+};
+
+export function smtpConfigurationFromEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+): { senderEmail: string; transportOptions: SmtpTransportOptions } {
+  const host = environment.SMTP_HOST?.trim() || "smtp.office365.com";
+  if (/^https?:\/\//i.test(host) || /\s/.test(host)) {
+    throw Object.assign(new Error("SMTP_HOST must be a hostname, not a URL"), { code: "SMTP_CONFIGURATION_INVALID" });
+  }
+  const port = Number(environment.SMTP_PORT?.trim() || "587");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw Object.assign(new Error("SMTP_PORT must be an integer from 1 to 65535"), { code: "SMTP_CONFIGURATION_INVALID" });
+  }
+  const user = environment.SMTP_USER?.trim();
+  const password = environment.SMTP_PASS;
   if (!user || !password) {
     throw Object.assign(new Error("SMTP_USER and SMTP_PASS are required"), { code: "SMTP_CONFIGURATION_MISSING" });
   }
 
-  smtpClient = {
+  return {
     senderEmail: user,
-    transporter: nodemailer.createTransport({
-      host: "smtp.office365.com",
-      port: 587,
+    transportOptions: {
+      host,
+      port,
       secure: false,
       requireTLS: true,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 15_000,
       auth: { user, pass: password },
-    }),
+    },
+  };
+}
+
+function smtpTransport(): { transporter: Transporter; senderEmail: string } {
+  if (smtpClient) return smtpClient;
+  const { senderEmail, transportOptions } = smtpConfigurationFromEnvironment();
+  smtpClient = {
+    senderEmail,
+    transporter: nodemailer.createTransport(transportOptions),
   };
   return smtpClient;
 }
@@ -51,7 +80,7 @@ export async function createSalesManagerNotificationEmailOptions(
   const message = notification.message;
   const companyLogo = await readFile(path.resolve(process.cwd(), "public", "product-images", "company.png"));
   return {
-    from: `"TDH Fast Estimation" <${senderEmail}>`,
+    from: senderEmail,
     to: recipientEmail,
     subject: title.replace(/[\r\n]+/g, " ").slice(0, 180),
     text: `${title}\n\n${message}\n\nVui lòng đăng nhập TDH Fast Estimation để xem chi tiết.`,
@@ -66,10 +95,39 @@ export async function createSalesManagerNotificationEmailOptions(
   };
 }
 
+export async function sendEventNotification(
+  subject: string,
+  htmlContent: string,
+  toEmail = SALES_MANAGER_NOTIFICATION_RECIPIENT,
+  attachments?: SendMailOptions["attachments"],
+  textContent?: string,
+): Promise<void> {
+  const { transporter, senderEmail } = smtpTransport();
+  await transporter.sendMail({
+    from: senderEmail,
+    to: toEmail,
+    subject: subject.replace(/[\r\n]+/g, " ").slice(0, 180),
+    html: htmlContent,
+    ...(textContent === undefined ? {} : { text: textContent }),
+    ...(attachments === undefined ? {} : { attachments }),
+  });
+}
+
+export async function verifySmtpConnection(): Promise<void> {
+  const { transporter } = smtpTransport();
+  await transporter.verify();
+}
+
 export async function sendSalesManagerNotificationEmail(
   notification: NotificationCandidate,
   recipientEmail = SALES_MANAGER_NOTIFICATION_RECIPIENT,
 ): Promise<void> {
-  const { transporter, senderEmail } = smtpTransport();
-  await transporter.sendMail(await createSalesManagerNotificationEmailOptions(notification, senderEmail, recipientEmail));
+  const options = await createSalesManagerNotificationEmailOptions(notification, smtpTransport().senderEmail, recipientEmail);
+  await sendEventNotification(
+    options.subject,
+    options.html,
+    recipientEmail,
+    options.attachments,
+    options.text,
+  );
 }
