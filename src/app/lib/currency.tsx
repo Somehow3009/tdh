@@ -45,7 +45,10 @@ export function useCurrency() {
 
 export function CurrencySelector() {
   const { currency, setCurrency } = useCurrency();
-  return <div role="group" aria-label="Đơn vị tiền tệ" className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
-    {(["VND", "USD"] as const).map((code) => <button key={code} type="button" aria-pressed={currency === code} onClick={() => setCurrency(code)} className={`rounded-md px-3 py-1.5 font-semibold ${currency === code ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{code === "USD" ? "USD $" : "VNĐ"}</button>)}
+  return <div className="inline-flex items-center gap-2" title="Chỉ đổi cách xem số tiền trong ứng dụng, không đổi tiền tệ trên báo giá gửi khách.">
+    <span className="text-xs text-slate-500">Hiển thị</span>
+    <div role="group" aria-label="Đơn vị xem số tiền trong ứng dụng" className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+      {(["VND", "USD"] as const).map((code) => <button key={code} type="button" aria-pressed={currency === code} onClick={() => setCurrency(code)} className={`rounded-md px-3 py-1.5 font-semibold ${currency === code ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{code === "USD" ? "USD $" : "VND"}</button>)}
+    </div>
   </div>;
 }

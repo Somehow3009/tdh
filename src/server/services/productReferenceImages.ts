@@ -1,5 +1,6 @@
-import ExcelJS from "exceljs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { PRODUCT_REFERENCE_IMAGE_FILES } from "./productReferenceImageManifest";
 
 export type ProductReferenceImage = {
   buffer: Buffer;
@@ -8,68 +9,47 @@ export type ProductReferenceImage = {
 };
 
 type ProductReferenceAssets = {
+  companyLogo: ProductReferenceImage;
   logo: ProductReferenceImage;
   productsByCode: Map<string, ProductReferenceImage>;
 };
 
 let assetsPromise: Promise<ProductReferenceAssets> | undefined;
 
-function getImage(workbook: ExcelJS.Workbook, imageId: number): ProductReferenceImage {
-  const image = workbook.getImage(imageId);
-  if (!image.buffer || !["png", "jpeg", "gif"].includes(image.extension)) {
-    throw new Error(`Unsupported product reference image ${imageId}`);
+async function readBundledImage(fileName: string): Promise<ProductReferenceImage> {
+  const extension = path.extname(fileName).slice(1);
+  if (extension !== "png" && extension !== "jpeg" && extension !== "gif") {
+    throw new Error(`Unsupported bundled product image format: ${fileName}`);
   }
-  const buffer = Buffer.from(image.buffer);
-  return { buffer, base64: buffer.toString("base64"), extension: image.extension };
-}
-
-function cellText(value: ExcelJS.CellValue): string {
-  if (typeof value === "string" || typeof value === "number") return String(value).trim();
-  if (value && typeof value === "object" && "richText" in value) {
-    return value.richText.map((part) => part.text).join("").trim();
-  }
-  return "";
+  const imagePath = path.resolve(process.cwd(), "public", "product-images", fileName);
+  const buffer = await readFile(imagePath);
+  return { buffer, base64: buffer.toString("base64"), extension };
 }
 
 async function loadProductReferenceAssets(): Promise<ProductReferenceAssets> {
-  const workbookPath = path.resolve(process.cwd(), "docs", "qa", "2026_Bang quy cách TD SHIELDWOOD.xlsx");
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.readFile(workbookPath);
-  const outdoorSheet = workbook.getWorksheet("TDSW - OUTDOOR");
-  const interiorSheet = workbook.getWorksheet("TDSW - INTERIOR (new)");
-  if (!outdoorSheet || !interiorSheet) {
-    throw new Error("Required product reference sheets are missing from the specification workbook");
-  }
-
-  const logoAnchor = outdoorSheet.getImages().find((image) =>
-    image.range.tl.nativeRow < 3 && image.range.tl.nativeCol === 0);
-  if (!logoAnchor) throw new Error("TD Shieldwood logo was not found in the specification workbook");
-  const logo = getImage(workbook, Number(logoAnchor.imageId));
-
-  const productsByCode = new Map<string, ProductReferenceImage>();
-  const ambiguousCodes = new Set<string>();
-  for (const sheet of [outdoorSheet, interiorSheet]) {
-    for (const anchor of sheet.getImages()) {
-      if (anchor.range.tl.nativeCol !== 6) continue;
-      const code = cellText(sheet.getCell(anchor.range.tl.nativeRow + 1, 1).value).toLocaleUpperCase("en-US");
-      if (!code) continue;
-      const image = getImage(workbook, Number(anchor.imageId));
-      const existing = productsByCode.get(code);
-      if (existing && !existing.buffer.equals(image.buffer)) {
-        productsByCode.delete(code);
-        ambiguousCodes.add(code);
-      } else if (!ambiguousCodes.has(code)) {
-        productsByCode.set(code, image);
-      }
-    }
-  }
-
-  return { logo, productsByCode };
+  const [companyLogo, logo, productEntries] = await Promise.all([
+    readBundledImage("company.png"),
+    readBundledImage("td-shieldwood.png"),
+    Promise.all(Object.entries(PRODUCT_REFERENCE_IMAGE_FILES).map(async ([code, fileName]) =>
+      [code, await readBundledImage(fileName)] as const)),
+  ]);
+  return { companyLogo, logo, productsByCode: new Map(productEntries) };
 }
 
 export function getProductReferenceAssets(): Promise<ProductReferenceAssets> {
   assetsPromise ??= loadProductReferenceAssets();
   return assetsPromise;
+}
+
+export function hasProductReferenceImage(productCode?: string): boolean {
+  return Boolean(productCode?.trim()
+    && PRODUCT_REFERENCE_IMAGE_FILES[productCode.trim().toLocaleUpperCase("en-US")]);
+}
+
+export function resolveProductReferenceCode(productCode?: string, profileCatalogProductCode?: string): string | undefined {
+  if (hasProductReferenceImage(productCode)) return productCode;
+  if (hasProductReferenceImage(profileCatalogProductCode)) return profileCatalogProductCode;
+  return productCode ?? profileCatalogProductCode;
 }
 
 export async function getProductReferenceImage(productCode?: string): Promise<ProductReferenceImage | undefined> {

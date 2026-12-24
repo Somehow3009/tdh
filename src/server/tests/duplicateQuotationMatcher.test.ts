@@ -25,6 +25,12 @@ test("duplicate matching requires fuzzy customer similarity and at least 80% fuz
 
   assert.deepEqual(findBestDuplicateQuotation("Công ty Gỗ An Phát", matchingItems, [candidate]), {
     rfqId: "42", rfqCode: "TDSW-2026-0042", matchPercent: 1, customerSimilarity: 1,
+    itemMatches: [
+      { requestedProductCode: "R1-OAK-13-100-1200", requestedDescription: "Oak 13 x 100 x 1200 mm", requestedQuantity: null, requestedQuantityUnit: "",
+        matchedProductCode: "R1-OAK-13-100-1200", matchedDescription: "Oak 13 x 100 x 1200 mm", matchedQuantity: null, matchedQuantityUnit: "", similarity: 1 },
+      { requestedProductCode: "R1-ASH-15-100-1200A", requestedDescription: "Ash 15 x 100 x 1200 mm", requestedQuantity: null, requestedQuantityUnit: "",
+        matchedProductCode: "R1-ASH-15-100-1200", matchedDescription: "Ash 15 x 100 x 1200 mm", matchedQuantity: null, matchedQuantityUnit: "", similarity: 1 },
+    ],
   });
   assert.equal(findBestDuplicateQuotation("Công ty Bình Minh", matchingItems, [candidate]), null);
   assert.equal(findBestDuplicateQuotation("Công ty Gỗ An Phát", [
@@ -39,4 +45,52 @@ test("duplicate matching requires fuzzy customer similarity and at least 80% fuz
     matchingItems[0],
     { profileCode: "R1-OTHER-01", productSpec: "Sản phẩm khác hoàn toàn" },
   ], [candidate]), null);
+});
+
+test("duplicate warning accepts exactly 80% distinct-item coverage and rejects less", () => {
+  const existingItems = ["A", "B", "C", "D"].map((code) => ({ profileCode: code }));
+  const requestedItems = ["A", "B", "C", "D", "E"].map((code) => ({ profileCode: code }));
+  const candidate = {
+    id: "42",
+    rfqCode: "TDSW-2026-0042",
+    customerName: "Công ty An Phát",
+    items: existingItems,
+  };
+
+  assert.deepEqual(findBestDuplicateQuotation("Công ty An Phát", requestedItems, [candidate]), {
+    rfqId: "42",
+    rfqCode: "TDSW-2026-0042",
+    matchPercent: 0.8,
+    customerSimilarity: 1,
+    itemMatches: [
+      { requestedProductCode: "A", requestedDescription: "", requestedQuantity: null, requestedQuantityUnit: "",
+        matchedProductCode: "A", matchedDescription: "", matchedQuantity: null, matchedQuantityUnit: "", similarity: 1 },
+      { requestedProductCode: "B", requestedDescription: "", requestedQuantity: null, requestedQuantityUnit: "",
+        matchedProductCode: "B", matchedDescription: "", matchedQuantity: null, matchedQuantityUnit: "", similarity: 1 },
+      { requestedProductCode: "C", requestedDescription: "", requestedQuantity: null, requestedQuantityUnit: "",
+        matchedProductCode: "C", matchedDescription: "", matchedQuantity: null, matchedQuantityUnit: "", similarity: 1 },
+      { requestedProductCode: "D", requestedDescription: "", requestedQuantity: null, requestedQuantityUnit: "",
+        matchedProductCode: "D", matchedDescription: "", matchedQuantity: null, matchedQuantityUnit: "", similarity: 1 },
+      { requestedProductCode: "E", requestedDescription: "", requestedQuantity: null, requestedQuantityUnit: "" },
+    ],
+  });
+  assert.equal(findBestDuplicateQuotation("Công ty An Phát", [
+    ...requestedItems.slice(0, 3),
+    { profileCode: "OTHER-1" },
+    { profileCode: "OTHER-2" },
+  ], [candidate]), null);
+});
+
+test("closed WIN and LOST quotations are excluded from duplicate matching", () => {
+  const items = [{ profileCode: "R1-OAK-13-100-1200" }];
+  const candidate = {
+    id: "42",
+    rfqCode: "TDSW-2026-0042",
+    customerName: "Công ty An Phát",
+    items,
+  };
+  assert.equal(findBestDuplicateQuotation("Công ty An Phát", items, [
+    { ...candidate, dealStatus: "WIN" },
+    { ...candidate, dealStatus: "LOST" },
+  ]), null);
 });

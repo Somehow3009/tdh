@@ -5,6 +5,7 @@ import ActionIcon from "../../components/ActionIcon";
 import RoleGate from "../../components/RoleGate";
 import { confirmAction, notifyActionComplete } from "../../lib/actionFeedback";
 import { createIdempotencyKey } from "../../lib/idempotency";
+import { readApiJson } from "../../lib/apiResponse";
 
 type SalesTerms = {
   transportTerms: string;
@@ -31,7 +32,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { Authorization: `Bearer ${getToken()}`, ...(init?.headers ?? {}) },
   });
-  const payload = await response.json();
+  const payload = await readApiJson<T & { error?: string }>(response);
   if (!response.ok) throw new Error(payload.error ?? "Không thể hoàn tất thao tác.");
   return payload as T;
 }
@@ -45,7 +46,11 @@ function SalesTermsManager() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [presetName, setPresetName] = useState("");
-  const [deposit1Percent, setDeposit1Percent] = useState(50);
+  const [formTerms, setFormTerms] = useState<SalesTerms>({
+    transportTerms: "", progressTerms: "", paymentTerms: "", deposit1Percent: null,
+    deposit2Percent: null, deposit3Percent: null, quoteValidityDays: 30,
+    advanceGuaranteeTerms: "", otherTerms: [], paymentTermsEnabled: true,
+  });
 
   useEffect(() => setApiToken(getToken()), []);
 
@@ -69,7 +74,8 @@ function SalesTermsManager() {
     setEditingId(null);
     setEditorOpen(true);
     setPresetName("");
-    setDeposit1Percent(50);
+    const terms = data?.systemDefault.terms;
+    if (terms) setFormTerms({ ...terms, deposit1Percent: null, deposit2Percent: null, deposit3Percent: null });
     setError("");
   }
 
@@ -77,14 +83,15 @@ function SalesTermsManager() {
     setEditingId(preset.id);
     setEditorOpen(true);
     setPresetName(preset.name);
-    setDeposit1Percent(preset.terms.deposit1Percent ?? 50);
+    setFormTerms({ ...preset.terms, deposit1Percent: null, deposit2Percent: null, deposit3Percent: null });
     setError("");
   }
 
   async function savePreset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = presetName.trim();
-    if (!name || !Number.isFinite(deposit1Percent) || deposit1Percent < 0 || deposit1Percent > 100) return;
+    if (!name || !Number.isInteger(formTerms.quoteValidityDays)
+      || formTerms.quoteValidityDays < 1 || formTerms.quoteValidityDays > 3650) return;
     setBusy(true);
     setError("");
     try {
@@ -99,21 +106,15 @@ function SalesTermsManager() {
         },
         body: JSON.stringify({
           name,
-          terms: {
-            ...data?.systemDefault.terms,
-            deposit1Percent,
-            deposit2Percent: 100 - deposit1Percent,
-            deposit3Percent: null,
-            paymentTermsEnabled: true,
-          },
+          terms: { ...formTerms, deposit1Percent: null, deposit2Percent: null, deposit3Percent: null, paymentTermsEnabled: true },
         }),
       });
       setEditorOpen(false);
       setEditingId(null);
       await loadPresets();
-      notifyActionComplete(editingId ? "Đã cập nhật mẫu tỷ lệ thanh toán." : "Đã lưu mẫu tỷ lệ thanh toán.");
+      notifyActionComplete(editingId ? "Đã cập nhật mẫu điều khoản thương mại." : "Đã lưu mẫu điều khoản thương mại.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Không lưu được mẫu tỷ lệ thanh toán.");
+      setError(cause instanceof Error ? cause.message : "Không lưu được mẫu điều khoản thương mại.");
     } finally {
       setBusy(false);
     }
@@ -135,7 +136,7 @@ function SalesTermsManager() {
 
   async function deletePreset(preset: TermsPreset) {
     if (!await confirmAction(`Xóa mẫu “${preset.name}”? Báo giá đã lưu vẫn giữ nguyên điều khoản tại thời điểm lập.`, {
-      title: "Xóa mẫu tỷ lệ thanh toán?", confirmLabel: "Xóa mẫu", danger: true,
+      title: "Xóa mẫu điều khoản thương mại?", confirmLabel: "Xóa mẫu", danger: true,
     })) return;
     setBusy(true);
     setError("");
@@ -146,9 +147,9 @@ function SalesTermsManager() {
         setEditingId(null);
         setEditorOpen(false);
       }
-      notifyActionComplete("Đã xóa mẫu tỷ lệ thanh toán.");
+      notifyActionComplete("Đã xóa mẫu điều khoản thương mại.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Không xóa được mẫu tỷ lệ thanh toán.");
+      setError(cause instanceof Error ? cause.message : "Không xóa được mẫu điều khoản thương mại.");
     } finally {
       setBusy(false);
     }
@@ -162,13 +163,10 @@ function SalesTermsManager() {
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-orange-700">Không gian Kinh doanh</p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950">Điều khoản thương mại</h1>
-        <p className="mt-2 max-w-2xl text-sm text-slate-600">
-          Mẫu công ty được cố định theo file BẢNG BÁO GIÁ. Tại đây chỉ tạo và lưu mẫu tỷ lệ tạm ứng / thanh toán; điều khoản số 3 có thể bật hoặc bỏ riêng trên từng báo giá.
-        </p>
       </div>
       <button type="button" onClick={startCreate} disabled={busy || loading}
         className="inline-flex items-center gap-2 rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50">
-        <ActionIcon name="plus" className="h-4 w-4"/>Tạo mẫu tỷ lệ thanh toán
+        <ActionIcon name="plus" className="h-4 w-4"/>Tạo điều khoản
       </button>
     </header>
 
@@ -178,9 +176,8 @@ function SalesTermsManager() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold text-slate-950">Điều khoản chuẩn Công ty</h2>
-          <p className="mt-1 text-sm text-slate-600">Bốn điều khoản cố định; điều khoản 3 mặc định là tạm ứng 50% / phần còn lại trước khi giao hàng.</p>
         </div>
-        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">Chỉ điều khoản 3 tùy chọn trên báo giá</span>
+        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">Tỷ lệ thanh toán chỉnh trên báo giá</span>
       </div>
       <ol className="mt-4 list-inside list-decimal space-y-2 border-t border-slate-100 pt-4 text-sm text-slate-800">
         <li>{companyTerms.transportTerms}</li>
@@ -194,20 +191,18 @@ function SalesTermsManager() {
 
     <section className="space-y-3">
       <div className="flex items-end justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-slate-950">Mẫu tỷ lệ cá nhân</h2>
-          <p className="mt-1 text-sm text-slate-600">Mẫu ưu tiên được nạp sẵn trên e-form; bạn vẫn có thể đổi tỷ lệ cho từng báo giá.</p></div>
+        <div><h2 className="text-lg font-semibold text-slate-950">Mẫu điều khoản của tôi</h2>
+          <p className="mt-1 text-sm text-slate-600">Lưu nội dung giao hàng, tiến độ, thanh toán và các điều kiện khác để dùng lại. Tỷ lệ thanh toán nhập riêng trên từng báo giá.</p></div>
         <span className="text-sm tabular-nums text-slate-500">{personalPresets.length} mẫu</span>
       </div>
       {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">Đang tải mẫu…</p>
-        : personalPresets.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">Chưa có mẫu cá nhân. Tạo một tỷ lệ để dùng lại trên các báo giá tiếp theo.</p>
+        : personalPresets.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">Chưa có mẫu. Tạo điều khoản để dùng lại trên các báo giá tiếp theo.</p>
           : <div className="grid gap-3 xl:grid-cols-2">{personalPresets.map((preset) => <article key={preset.id} className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-slate-950">{preset.name}</h3>
                 {preset.isPreferred && <span className="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-800">Mẫu ưu tiên</span>}</div>
-                <p className="mt-2 text-sm text-slate-700">Tạm ứng {preset.terms.deposit1Percent ?? 50}% · còn lại {100 - (preset.terms.deposit1Percent ?? 50)}% trước khi giao hàng</p>
-                <p className="mt-1 text-xs text-slate-500">{(preset.terms.deposit1Percent ?? 50) < 40
-                  ? "Cần Sales Manager duyệt và nêu lý do trên từng báo giá."
-                  : "Không cần Sales Manager duyệt riêng do tỷ lệ tạm ứng."}</p>
+                <p className="mt-2 text-sm text-slate-700">{preset.terms.transportTerms || "Chưa có nội dung vận chuyển"}</p>
+                <p className="mt-1 text-xs text-slate-500">Hiệu lực {preset.terms.quoteValidityDays} ngày · {preset.terms.paymentTerms || "Chưa có nội dung thanh toán"}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {!preset.isPreferred && <button type="button" disabled={busy} onClick={() => void makePreferred(preset)}
@@ -223,36 +218,52 @@ function SalesTermsManager() {
 
     {editorOpen && <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-slate-950">{editingId ? "Chỉnh sửa mẫu tỷ lệ" : "Tạo mẫu tỷ lệ"}</h2>
-          <p className="mt-1 text-sm text-slate-600">Mẫu gồm hai đợt: tạm ứng khi ký và thanh toán phần còn lại trước khi giao hàng.</p></div>
+        <div><h2 className="text-lg font-semibold text-slate-950">{editingId ? "Chỉnh sửa điều khoản" : "Tạo điều khoản thương mại"}</h2>
+          <p className="mt-1 text-sm text-slate-600">Tỷ lệ và đợt thanh toán được thiết lập riêng khi lập báo giá.</p></div>
         <button type="button" onClick={() => { setEditingId(null); setEditorOpen(false); setError(""); }}
           className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Đóng biểu mẫu"><ActionIcon name="close"/></button>
       </div>
       <form onSubmit={(event) => void savePreset(event)} className="mt-5 grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium sm:col-span-2">Tên mẫu<sup className="ml-1 text-rose-600">*</sup>
           <input required maxLength={100} value={presetName} onChange={(event) => setPresetName(event.target.value)}
-            placeholder="Ví dụ: Tạm ứng 60%" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
+            placeholder="Ví dụ: Giao hàng tại công trình" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
         </label>
-        <label className="text-sm font-medium">Tạm ứng khi ký hợp đồng (%)
-          <input required type="number" min="0" max="100" step="0.1" value={deposit1Percent}
-            onChange={(event) => setDeposit1Percent(Number(event.target.value))}
+        <label className="text-sm font-medium">Vận chuyển
+          <textarea maxLength={4000} rows={2} value={formTerms.transportTerms}
+            onChange={(event) => setFormTerms((current) => ({ ...current, transportTerms: event.target.value }))}
             className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
         </label>
-        <div className="rounded-lg bg-slate-50 p-3 text-sm">
-          <p className="text-xs font-medium text-slate-500">Thanh toán phần còn lại trước khi giao hàng</p>
-          <p className="mt-1 font-semibold">{100 - deposit1Percent}%</p>
-        </div>
-        <p className={`rounded-lg p-3 text-sm sm:col-span-2 ${deposit1Percent < 40 ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-700"}`}>
-          {deposit1Percent < 40
-            ? "Tỷ lệ dưới 40% cần Sales Manager phê duyệt; Sales phải nhập lý do trong từng báo giá."
-            : "Tỷ lệ từ 40% không cần Sales Manager duyệt riêng do điều khoản thanh toán."}
-        </p>
+        <label className="text-sm font-medium">Tiến độ giao hàng hoặc thực hiện
+          <textarea maxLength={4000} rows={2} value={formTerms.progressTerms}
+            onChange={(event) => setFormTerms((current) => ({ ...current, progressTerms: event.target.value }))}
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
+        </label>
+        <label className="text-sm font-medium">Phương thức và điều kiện thanh toán
+          <textarea maxLength={4000} rows={2} value={formTerms.paymentTerms}
+            onChange={(event) => setFormTerms((current) => ({ ...current, paymentTerms: event.target.value }))}
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
+        </label>
+        <label className="text-sm font-medium">Hiệu lực báo giá (ngày)
+          <input required type="number" min="1" max="3650" step="1" value={formTerms.quoteValidityDays}
+            onChange={(event) => setFormTerms((current) => ({ ...current, quoteValidityDays: Number(event.target.value) }))}
+            className="mt-1.5 w-32 rounded-lg border border-slate-300 px-3 py-2.5"/>
+        </label>
+        <label className="text-sm font-medium">Bảo lãnh tạm ứng
+          <textarea maxLength={4000} rows={2} value={formTerms.advanceGuaranteeTerms}
+            onChange={(event) => setFormTerms((current) => ({ ...current, advanceGuaranteeTerms: event.target.value }))}
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
+        </label>
+        <label className="text-sm font-medium">Điều khoản khác
+          <textarea maxLength={4000} rows={2} value={formTerms.otherTerms.join("\n")}
+            onChange={(event) => setFormTerms((current) => ({ ...current, otherTerms: event.target.value.split("\n").slice(0, 20) }))}
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5"/>
+        </label>
         <div className="flex justify-end gap-2 sm:col-span-2">
           <button type="button" disabled={busy} onClick={() => { setEditingId(null); setEditorOpen(false); setError(""); }}
             className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Hủy</button>
-          <button type="submit" disabled={busy || !presetName.trim() || !Number.isFinite(deposit1Percent) || deposit1Percent < 0 || deposit1Percent > 100}
+          <button type="submit" disabled={busy || !presetName.trim() || !Number.isInteger(formTerms.quoteValidityDays) || formTerms.quoteValidityDays < 1 || formTerms.quoteValidityDays > 3650}
             className="inline-flex items-center gap-2 rounded-lg bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50">
-            <ActionIcon name="save" className="h-4 w-4"/>{busy ? "Đang lưu…" : "Lưu mẫu"}
+            <ActionIcon name="save" className="h-4 w-4"/>{busy ? "Đang lưu…" : "Lưu điều khoản"}
           </button>
         </div>
       </form>

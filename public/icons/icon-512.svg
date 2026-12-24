@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#1e293b"/>
+  <path d="M90 103h332v43H90zm0 263h332v43H90z" fill="#f47920"/>
+  <text x="256" y="275" fill="#fff" font-family="Arial,Helvetica,sans-serif" font-size="116" font-weight="700" text-anchor="middle">TDH</text>
+  <text x="256" y="337" fill="#cbd5e1" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="700" letter-spacing="9" text-anchor="middle">ESTIMATE</text>
+</svg>

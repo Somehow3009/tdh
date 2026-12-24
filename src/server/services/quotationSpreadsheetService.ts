@@ -2,25 +2,27 @@ import ExcelJS from "exceljs";
 import { roundVND } from "./mathUtils";
 import { getProductReferenceAssets } from "./productReferenceImages";
 import { SYSTEM_DEFAULT_SALES_TERMS, legalTermsFromSalesTerms } from "./commercialTerms";
+import { calculateCustomerQuotationTotals } from "./customerQuotationTotals";
 
 export type ExportLineItem = {
   id: string; productCode?: string; productFamily: string; productSpec: string; description?: string;
   finishingOption: string; thicknessMm?: number | null; widthMm?: number | null; lengthMm?: number | null;
-  quantity: number; quantityUnit: string; baseUnitPrice: number; quotedUnitPrice: number; subtotalAmountVnd: number; notes?: string;
+  quantity: number; quantityUnit: string; baseUnitPrice: number; quotedUnitPrice: number; subtotalAmountVnd: number;
+  lineDiscountPercent?: number; lineDiscountAmountVnd?: number; notes?: string;
 };
 
 export type CustomerQuotationSpreadsheetInput = {
   rfqCode: string; createdAt: Date; customerName: string; salesOwner: string; productCategory: string; specType: string; woodFaceType: string;
+  productCode?: string;
   areaSqm: number; proposedPriceVnd: number; currency: "VND" | "USD" | "AUD" | "CAD"; exchangeRateUsd?: number;
   exchangeRateVndPerUnit?: number; vatRate?: 0 | 0.08 | 0.1;
-  items?: ExportLineItem[]; projectName?: string | null; scope?: string | null; location?: string | null;
+  items?: ExportLineItem[]; orderDiscountPercent?: number; projectName?: string | null; scope?: string | null; location?: string | null;
   issuedDate?: Date; installationFeeVnd?: number; transportationFeeVnd?: number; approvalStatus?: string; legalTerms?: string[];
   customerNotes?: string | null; quoteValidityDays?: number; incoterm?: string | null; destinationPort?: string | null;
   freightVnd?: number; insuranceVnd?: number; otherCifFeesVnd?: number;
 };
 
 const ictDate = (date: Date) => date.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-const ictDateTime = (date: Date) => date.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
 export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotationSpreadsheetInput): Promise<Buffer> {
   const vatRate = input.vatRate ?? 0.08;
@@ -32,6 +34,7 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
   }
   const rate = rateCandidate;
   const items = input.items?.length ? input.items : [{ id: "legacy", productFamily: input.productCategory, productSpec: `${input.specType} · ${input.woodFaceType}`,
+    productCode: input.productCode,
     description: input.specType, finishingOption: "FINISHED", quantity: input.areaSqm, quantityUnit: "m²", baseUnitPrice: input.proposedPriceVnd,
     quotedUnitPrice: input.proposedPriceVnd, subtotalAmountVnd: input.proposedPriceVnd * input.areaSqm }];
   const installationFee = input.installationFeeVnd ?? 0;
@@ -47,10 +50,11 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
       throw new RangeError(`Invalid quote item at index ${index}`);
     }
   }
-  const subtotalVnd = roundVND(items.reduce((sum, item) => sum + item.subtotalAmountVnd, 0));
-  const beforeVatVnd = roundVND(subtotalVnd + installationFee + transportationFee + freight + insurance + otherCifFees);
-  const vatVnd = roundVND(beforeVatVnd * vatRate);
-  const grandTotalVnd = roundVND(beforeVatVnd + vatVnd);
+  const quoteTotals = calculateCustomerQuotationTotals({
+    items, orderDiscountPercent: input.orderDiscountPercent ?? 0, vatRate,
+    installationFeeVnd: installationFee, transportationFeeVnd: transportationFee,
+    freightVnd: freight, insuranceVnd: insurance, otherCifFeesVnd: otherCifFees,
+  });
   const money = (vnd: number) => input.currency === "VND" ? roundVND(vnd) : roundVND(vnd) / rate;
   const currencyFormat = input.currency === "VND" ? '#,##0 "₫"'
     : input.currency === "AUD" ? '"A$"#,##0.00'
@@ -63,56 +67,78 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
   if (input.approvalStatus !== "APPROVED" && input.approvalStatus !== "AUTO_APPROVED") {
     sheet.headerFooter.oddHeader = "&C&BDỰ THẢO (DRAFT)&B";
   }
-  sheet.columns = [{ width: 6 }, { width: 9 }, { width: 14 }, { width: 22 }, { width: 34 }, { width: 8 }, { width: 8 }, { width: 9 }, { width: 10 }, { width: 12 }, { width: 17 }, { width: 19 }, { width: 26 }];
-  sheet.mergeCells("C1:J1"); sheet.getCell("C1").value = "CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH (TRẦN ĐỨC HOMES)";
+  sheet.columns = [{ width: 5 }, { width: 10 }, { width: 14 }, { width: 18 }, { width: 30 }, { width: 18 },
+    { width: 10 }, { width: 10 }, { width: 10 }, { width: 9 }, { width: 10 }, { width: 16 },
+    { width: 11 }, { width: 16 }, { width: 16 }, { width: 18 }, { width: 28 }];
+  sheet.mergeCells("C1:N1"); sheet.getCell("C1").value = "CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH (TRẦN ĐỨC HOMES)";
   sheet.getCell("C1").font = { bold: true, size: 14, color: { argb: "FF14532D" } };
-  sheet.mergeCells("K1:M1"); sheet.getCell("K1").value = "KD-QT01-F03 | Ngày BH: 01/09/2025 | Phiên bản: 02";
-  sheet.getCell("K1").alignment = { horizontal: "right" }; sheet.getCell("K1").font = { bold: true, size: 9 };
+  sheet.mergeCells("O1:Q1"); sheet.getCell("O1").value = "KD-QT01-F03 | Ngày BH: 01/09/2025 | Phiên bản: 02";
+  sheet.getCell("O1").alignment = { horizontal: "right" }; sheet.getCell("O1").font = { bold: true, size: 9 };
   sheet.addImage(workbook.addImage({ base64: assets.logo.base64, extension: assets.logo.extension }), {
     tl: { col: 0, row: 0 }, ext: { width: 86, height: 20 },
   });
-  sheet.mergeCells("A2:M2"); sheet.getCell("A2").value = "Văn phòng: Phòng 901, Tòa nhà Waterfront, 01 Tôn Đức Thắng, Phường Bến Nghé, Quận 1, TP. HCM.";
-  sheet.mergeCells("A3:M3"); sheet.getCell("A3").value = "Nhà máy: 69/13 Bình Chuẩn 42, P. Bình Chuẩn, TP. Thuận An, Tỉnh Bình Dương. | (+84) 988 897 997 | sales@tranduchomes.com";
-  sheet.mergeCells("A5:G5"); sheet.getCell("A5").value = `Kính gửi: ${input.customerName}`;
-  sheet.mergeCells("H5:M5"); sheet.getCell("H5").value = `Mã báo giá: ${input.rfqCode}`;
-  sheet.mergeCells("A6:G6"); sheet.getCell("A6").value = `Dự án: ${input.projectName || "—"}`;
-  sheet.mergeCells("H6:M6"); sheet.getCell("H6").value = `Ngày phát hành: ${ictDate(input.issuedDate ?? input.createdAt)}`;
-  sheet.mergeCells("A7:G7"); sheet.getCell("A7").value = `Hạng mục: ${input.scope || "Giải pháp TD Shieldwood"}`;
-  sheet.mergeCells("H7:M7"); sheet.getCell("H7").value = `Hiệu lực: ${input.quoteValidityDays ?? 30} ngày | Người lập: ${input.salesOwner}`;
-  sheet.mergeCells("A8:G8"); sheet.getCell("A8").value = `Địa điểm: ${input.location || "Theo thông tin dự án"}`;
-  sheet.mergeCells("H8:M8"); sheet.getCell("H8").value = `Khách hàng: ${input.customerName}`;
+  sheet.mergeCells("A2:Q2"); sheet.getCell("A2").value = "Văn phòng: Phòng 901, Tòa nhà Waterfront, 01 Tôn Đức Thắng, Phường Bến Nghé, Quận 1, TP. HCM.";
+  sheet.mergeCells("A3:Q3"); sheet.getCell("A3").value = "Nhà máy: 69/13 Bình Chuẩn 42, P. Bình Chuẩn, TP. Thuận An, Tỉnh Bình Dương. | (+84) 988 897 997 | sales@tranduchomes.com";
+  sheet.mergeCells("A5:I5"); sheet.getCell("A5").value = `Kính gửi: ${input.customerName}`;
+  sheet.mergeCells("J5:Q5"); sheet.getCell("J5").value = `Mã báo giá: ${input.rfqCode}`;
+  sheet.mergeCells("A6:I6"); sheet.getCell("A6").value = `Dự án: ${input.projectName || "—"}`;
+  sheet.mergeCells("J6:Q6"); sheet.getCell("J6").value = `Ngày phát hành: ${ictDate(input.issuedDate ?? input.createdAt)}`;
+  sheet.mergeCells("A7:I7"); sheet.getCell("A7").value = `Hạng mục: ${input.scope || "Giải pháp TD Shieldwood"}`;
+  sheet.mergeCells("J7:Q7"); sheet.getCell("J7").value = `Hiệu lực: ${input.quoteValidityDays ?? 30} ngày | Người lập: ${input.salesOwner}`;
+  sheet.mergeCells("A8:I8"); sheet.getCell("A8").value = `Địa điểm: ${input.location || "Theo thông tin dự án"}`;
+  sheet.mergeCells("J8:Q8"); sheet.getCell("J8").value = `Khách hàng: ${input.customerName}`;
   if (input.incoterm?.trim()) {
-    sheet.mergeCells("A9:M9");
+    sheet.mergeCells("A9:Q9");
     sheet.getCell("A9").value = `Điều kiện giao hàng: ${input.incoterm.trim()}${input.destinationPort?.trim() ? ` · Cảng đến: ${input.destinationPort.trim()}` : ""}`;
   }
   [5, 6, 7, 8].forEach((row) => { sheet.getRow(row).height = 20; });
-  sheet.mergeCells("A10:M11"); sheet.getCell("A10").value = "Xin được trân trọng cảm ơn quý khách hàng quan tâm đến các giải pháp của Trần Đức Homes. Chúng tôi xin trân trọng gửi đến quý khách hàng Bảng chào giá như sau:";
+  sheet.mergeCells("A10:Q11"); sheet.getCell("A10").value = "Xin được trân trọng cảm ơn quý khách hàng quan tâm đến các giải pháp của Trần Đức Homes. Chúng tôi xin trân trọng gửi đến quý khách hàng Bảng chào giá như sau:";
   sheet.getCell("A10").alignment = { wrapText: true, vertical: "middle" };
-  sheet.mergeCells("A13:M13"); sheet.getCell("A13").value = "BẢNG CHÀO GIÁ";
+  sheet.mergeCells("A13:Q13"); sheet.getCell("A13").value = "BẢNG CHÀO GIÁ";
   sheet.getCell("A13").font = { bold: true, size: 12, color: { argb: "FFFFFFFF" } }; sheet.getCell("A13").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF166534" } };
-  sheet.mergeCells("A14:A15"); sheet.mergeCells("B14:B15"); sheet.mergeCells("C14:C15"); sheet.mergeCells("D14:D15"); sheet.mergeCells("E14:E15"); sheet.mergeCells("F14:H14");
-  sheet.mergeCells("I14:I15"); sheet.mergeCells("J14:J15"); sheet.mergeCells("K14:K15"); sheet.mergeCells("L14:L15"); sheet.mergeCells("M14:M15");
-  ["STT", "Ảnh", "Code", "Hạng mục", "Mô tả chi tiết", "Kích thước (mm)", "ĐVT", "Số lượng", `Đơn giá (${input.currency})`, `Thành tiền (${input.currency})`, "Ghi chú"].forEach((label, i) => {
-    const columns = ["A14", "B14", "C14", "D14", "E14", "F14", "I14", "J14", "K14", "L14", "M14"];
-    sheet.getCell(columns[i]).value = label;
-  });
-  for (const cell of ["A14", "B14", "C14", "D14", "E14", "F14", "I14", "J14", "K14", "L14", "M14", "F15", "G15", "H15"]) {
+  for (const column of ["A", "B", "C", "D", "E", "F", "J", "K", "L", "M", "N", "O", "P", "Q"]) {
+    sheet.mergeCells(`${column}14:${column}15`);
+  }
+  sheet.mergeCells("G14:I14");
+  const headings: Array<[string, string]> = [
+    ["A14", "STT"], ["B14", "Ảnh"], ["C14", "Mã SP"], ["D14", "Profile"], ["E14", "Mô tả sản phẩm"],
+    ["F14", "Bề mặt hoàn thiện"], ["G14", "Kích thước"], ["J14", "Đơn vị"], ["K14", "Số lượng"],
+    ["L14", `Đơn giá gốc (${input.currency})`], ["M14", "Hệ số kinh doanh (%)"], ["N14", `Chênh lệch giá (${input.currency})`],
+    ["O14", `Đơn giá chào (${input.currency})`], ["P14", `Thành tiền (${input.currency})`], ["Q14", "Ghi chú"],
+  ];
+  headings.forEach(([cell, value]) => { sheet.getCell(cell).value = value; });
+  for (const cell of ["G14", "H15", "G15", "I15", ...headings.map(([cell]) => cell)]) {
     sheet.getCell(cell).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 8 };
     sheet.getCell(cell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF334155" } };
     sheet.getCell(cell).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
   }
-  sheet.getCell("F15").value = "Dày"; sheet.getCell("G15").value = "Rộng"; sheet.getCell("H15").value = "Dài";
+  sheet.getCell("G15").value = "Chiều dày (mm)"; sheet.getCell("H15").value = "Chiều rộng (mm)"; sheet.getCell("I15").value = "Chiều dài (m)";
+  for (const cell of ["G15", "H15", "I15"]) {
+    sheet.getCell(cell).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 8 };
+    sheet.getCell(cell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF334155" } };
+    sheet.getCell(cell).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+  }
   const startRow = 16;
   items.forEach((item, index) => {
     const row = startRow + index;
-    const values: Array<string | number | null> = [index + 1, null, item.productCode ?? "", item.productFamily, item.description ?? `${item.productSpec} · ${item.finishingOption}`,
-      item.thicknessMm ?? null, item.widthMm ?? null, item.lengthMm ?? null, item.quantityUnit,
-      item.quantity, money(item.quotedUnitPrice), money(item.subtotalAmountVnd), item.notes ?? ""];
+    const lineDiscountPercent = item.lineDiscountPercent
+      ?? (item.baseUnitPrice > 0 ? (1 - item.quotedUnitPrice / item.baseUnitPrice) * 100 : 0);
+    const lineDiscountAmountVnd = item.lineDiscountAmountVnd
+      ?? roundVND(item.baseUnitPrice * item.quantity - item.subtotalAmountVnd);
+    const finishLabels: Record<string, string> = {
+      UNFINISHED: "Ván mộc", FINISHED: "Sơn hoàn thiện", FINISHED_WITH_ACCESSORIES: "Sơn + VTP",
+    };
+    const values: Array<string | number | null> = [
+      index + 1, null, item.productCode ?? "", item.productFamily, item.description ?? item.productSpec,
+      finishLabels[item.finishingOption] ?? item.finishingOption, item.thicknessMm ?? null, item.widthMm ?? null,
+      item.lengthMm == null ? null : item.lengthMm / 1_000, item.quantityUnit, item.quantity, money(item.baseUnitPrice),
+      1 - lineDiscountPercent / 100, money(lineDiscountAmountVnd), money(item.quotedUnitPrice), money(item.subtotalAmountVnd), item.notes ?? "",
+    ];
     values.forEach((value, column) => { sheet.getCell(row, column + 1).value = value; });
     sheet.getRow(row).height = 32; sheet.getRow(row).alignment = { vertical: "middle", wrapText: true };
-    for (let column = 1; column <= 13; column++) sheet.getCell(row, column).border = { bottom: { style: "thin", color: { argb: "FFD1D5DB" } } };
-    sheet.getCell(row, 11).numFmt = currencyFormat;
-    sheet.getCell(row, 12).numFmt = currencyFormat;
+    for (let column = 1; column <= 17; column++) sheet.getCell(row, column).border = { bottom: { style: "thin", color: { argb: "FFD1D5DB" } } };
+    for (const column of [12, 14, 15, 16]) sheet.getCell(row, column).numFmt = currencyFormat;
+    sheet.getCell(row, 13).numFmt = "0.0%";
     const productImage = item.productCode
       ? assets.productsByCode.get(item.productCode.trim().toLocaleUpperCase("en-US")) : undefined;
     if (productImage) {
@@ -123,14 +149,18 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
   });
   let row = startRow + items.length + 1;
   if (input.customerNotes?.trim()) {
-    sheet.mergeCells(`A${row}:M${row}`);
+    sheet.mergeCells(`A${row}:Q${row}`);
     sheet.getCell(`A${row}`).value = `Ghi chú chung: ${input.customerNotes.trim()}`;
     sheet.getCell(`A${row}`).alignment = { wrapText: true, vertical: "middle" };
     sheet.getRow(row).height = 30;
     row += 1;
   }
-  const totals: Array<[string, number | string]> = [
-    ["CỘNG TIỀN HÀNG (SUB-TOTAL)", money(subtotalVnd)],
+  const totalRows: Array<[string, number | string]> = [
+    ["TỔNG GIÁ GỐC", money(quoteTotals.listSubtotalVnd)],
+    ["Chênh lệch các hạng mục", money(quoteTotals.lineDiscountAmountVnd)],
+    ["Tiền hàng sau hệ số từng hạng mục", money(quoteTotals.lineDiscountedSubtotalVnd)],
+    [`Hệ số kinh doanh toàn đơn (${(100 - quoteTotals.orderDiscountPercent).toFixed(2)}%)`, money(quoteTotals.orderDiscountAmountVnd)],
+    ["TỔNG TIỀN HÀNG", money(quoteTotals.subtotalVnd)],
     ["Chi phí thi công lắp đặt", installationFee ? money(installationFee) : "Không bao gồm"],
     ["Chi phí vận chuyển", transportationFee ? money(transportationFee) : "Không bao gồm"],
     ...(input.incoterm?.trim() ? [
@@ -138,35 +168,35 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
       ["Bảo hiểm", insurance ? money(insurance) : "Không bao gồm"] as [string, number | string],
       ["Phí CIF khác", otherCifFees ? money(otherCifFees) : "Không bao gồm"] as [string, number | string],
     ] : []),
-    ["CỘNG TRƯỚC THUẾ (SUB-TOTAL BEFORE VAT)", money(beforeVatVnd)],
-    [`Thuế GTGT (VAT ${Math.round(vatRate * 100)}%)`, money(vatVnd)],
-    ["TỔNG CỘNG THANH TOÁN (GRAND TOTAL)", money(grandTotalVnd)],
+    ["CỘNG TRƯỚC THUẾ (SUB-TOTAL BEFORE VAT)", money(quoteTotals.beforeVatVnd)],
+    [`Thuế GTGT (VAT ${Math.round(vatRate * 100)}%)`, money(quoteTotals.vatVnd)],
+    ["TỔNG CỘNG THANH TOÁN (GRAND TOTAL)", money(quoteTotals.grandTotalVnd)],
   ];
-  for (const [label, value] of totals) {
-    sheet.mergeCells(`J${row}:K${row}`); sheet.getCell(`J${row}`).value = label; sheet.mergeCells(`L${row}:M${row}`); sheet.getCell(`L${row}`).value = value;
-    sheet.getCell(`J${row}`).font = { bold: true, size: 9 }; sheet.getCell(`L${row}`).font = { bold: label.includes("GRAND"), size: 10 };
-    if (typeof value === "number") sheet.getCell(`L${row}`).numFmt = currencyFormat;
+  for (const [label, value] of totalRows) {
+    sheet.mergeCells(`K${row}:O${row}`); sheet.getCell(`K${row}`).value = label; sheet.mergeCells(`P${row}:Q${row}`); sheet.getCell(`P${row}`).value = value;
+    sheet.getCell(`K${row}`).font = { bold: true, size: 9 }; sheet.getCell(`P${row}`).font = { bold: label.includes("GRAND"), size: 10 };
+    if (typeof value === "number") sheet.getCell(`P${row}`).numFmt = currencyFormat;
     row++;
   }
   if (input.currency !== "VND") {
     row++;
-    sheet.mergeCells(`A${row}:M${row}`);
+    sheet.mergeCells(`A${row}:Q${row}`);
     sheet.getCell(`A${row}`).value = `Tỷ giá trình bày: 1 ${input.currency} = ${rate.toLocaleString("vi-VN")} VND`;
   }
-  row += 1; sheet.mergeCells(`A${row}:M${row}`); sheet.getCell(`A${row}`).value = "ĐIỀU KHOẢN VÀ ĐIỀU KIỆN THƯƠNG MẠI"; sheet.getCell(`A${row}`).font = { bold: true, size: 10 };
+  row += 1; sheet.mergeCells(`A${row}:Q${row}`); sheet.getCell(`A${row}`).value = "ĐIỀU KHOẢN VÀ ĐIỀU KIỆN THƯƠNG MẠI"; sheet.getCell(`A${row}`).font = { bold: true, size: 10 };
   (input.legalTerms ?? legalTermsFromSalesTerms(SYSTEM_DEFAULT_SALES_TERMS)).forEach((term, index) => {
-    row++; sheet.mergeCells(`A${row}:M${row}`); sheet.getCell(`A${row}`).value = `${index + 1}. ${term}`;
+    row++; sheet.mergeCells(`A${row}:Q${row}`); sheet.getCell(`A${row}`).value = `${index + 1}. ${term}`;
     sheet.getCell(`A${row}`).alignment = { wrapText: true, vertical: "top" }; sheet.getRow(row).height = 30;
   });
   row += 2;
-  sheet.mergeCells(`A${row}:F${row}`); sheet.getCell(`A${row}`).value = "CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH";
-  sheet.mergeCells(`G${row}:M${row}`); sheet.getCell(`G${row}`).value = "ĐẠI DIỆN KHÁCH HÀNG";
-  row++; sheet.mergeCells(`A${row}:F${row}`); sheet.getCell(`A${row}`).value = "Tổng Giám đốc";
-  sheet.mergeCells(`G${row}:M${row}`); sheet.getCell(`G${row}`).value = "Ký và ghi rõ họ tên";
-  row += 4; sheet.mergeCells(`A${row}:M${row}`); sheet.getCell(`A${row}`).value = input.approvalStatus === "APPROVED" || input.approvalStatus === "AUTO_APPROVED" ? "" : "DỰ THẢO (DRAFT)";
+  sheet.mergeCells(`A${row}:I${row}`); sheet.getCell(`A${row}`).value = "CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH";
+  sheet.mergeCells(`J${row}:Q${row}`); sheet.getCell(`J${row}`).value = "ĐẠI DIỆN KHÁCH HÀNG";
+  row++; sheet.mergeCells(`A${row}:I${row}`); sheet.getCell(`A${row}`).value = "Tổng Giám đốc";
+  sheet.mergeCells(`J${row}:Q${row}`); sheet.getCell(`J${row}`).value = "Ký và ghi rõ họ tên";
+  row += 4; sheet.mergeCells(`A${row}:Q${row}`); sheet.getCell(`A${row}`).value = input.approvalStatus === "APPROVED" || input.approvalStatus === "AUTO_APPROVED" ? "" : "DỰ THẢO (DRAFT)";
   sheet.getCell(`A${row}`).font = { bold: true, size: 28, color: { argb: "33B91C1C" } }; sheet.getCell(`A${row}`).alignment = { horizontal: "center" };
   sheet.views = [{ state: "frozen", ySplit: 15 }];
-  sheet.autoFilter = { from: { row: 15, column: 1 }, to: { row: 15 + items.length, column: 13 } };
+  sheet.autoFilter = { from: { row: 15, column: 1 }, to: { row: 15 + items.length, column: 17 } };
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }

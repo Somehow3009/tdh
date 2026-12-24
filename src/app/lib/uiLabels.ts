@@ -12,7 +12,7 @@ const approvalStatusLabels: Record<string, string> = {
   CUSTOM_SPEC_PENDING: "Quy cách ngoài Catalog · Đang thẩm định",
   UNCONFIGURED: "Chưa đủ dữ liệu tính giá",
   APPROVED: "Đã duyệt",
-  REJECTED: "Yêu cầu chỉnh sửa",
+  REJECTED: "Đã từ chối · luồng kết thúc",
   WIN: "Đã chốt hợp đồng",
   LOST: "Không chốt hợp đồng",
   PENDING: "Đang thương lượng",

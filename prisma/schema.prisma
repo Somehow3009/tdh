@@ -40,7 +40,8 @@ model User {
   executiveApprovedRfqs            RfqQuotation[]               @relation("ExecutiveRfqApprover")
   bomRecalculations                RfqBomItem[]                 @relation("BomUpdatedBy")
   priceChanges                     PriceHistory[]
-  notifications                    RfqNotification[]
+  notifications                    RfqNotification[]             @relation("RfqNotificationRecipient")
+  createdNotifications              RfqNotification[]             @relation("RfqNotificationCreatedBy")
   termsPresets                     SalesTermsPreset[]           @relation("SalesTermsPresetOwner")
   discountAudits                   RfqDiscountAudit[]           @relation("RfqDiscountAuditActor")
   productProfileAuditActions       ProductCostingProfileAudit[] @relation("ProductProfileAuditActor")
@@ -260,7 +261,9 @@ model RfqStatusLog {
 model RfqNotification {
   id              BigInt        @id @default(autoincrement())
   recipientUserId BigInt
-  recipientUser   User          @relation(fields: [recipientUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recipientUser   User          @relation("RfqNotificationRecipient", fields: [recipientUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdByUserId BigInt?
+  createdBy       User?         @relation("RfqNotificationCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   rfqId           BigInt?
   eventKey        String        @db.NVarChar(200)
   title           String        @db.NVarChar(255)
@@ -272,10 +275,30 @@ model RfqNotification {
   readAt          DateTime?
   resolvedAt      DateTime?
   quotation       RfqQuotation? @relation(fields: [rfqId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  emailOutbox     NotificationEmailOutbox?
 
   @@unique([recipientUserId, eventKey])
   @@index([recipientUserId, createdAt, id])
   @@index([recipientUserId, readAt, resolvedAt])
+}
+
+model NotificationEmailOutbox {
+  id              BigInt        @id @default(autoincrement())
+  notificationId  BigInt        @unique
+  notification    RfqNotification @relation(fields: [notificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recipientEmail  String        @db.NVarChar(320)
+  eventKey        String        @unique @db.NVarChar(200)
+  status          String        @default("PENDING") @db.NVarChar(16)
+  attemptCount    Int           @default(0)
+  nextAttemptAt   DateTime      @default(now())
+  lockedUntil     DateTime?
+  sentAt          DateTime?
+  lastErrorCode   String?       @db.NVarChar(100)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([status, lockedUntil])
 }
 
 model RfqBomItem {

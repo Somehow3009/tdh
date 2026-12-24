@@ -1,12 +1,13 @@
 import "dotenv/config";
 import express, { type NextFunction, type Request, type Response } from "express";
-import quotationsRouter, { analyticsRouter } from "./routes/quotations";
+import quotationsRouter, { analyticsRouter, materializeSalesManagerNotifications } from "./routes/quotations";
 import authRouter from "./routes/auth";
 import mastersRouter from "./routes/masters";
 import executiveRouter from "./routes/executive";
 import usersRouter from "./routes/users";
 import { logger } from "./utils/logger";
 import { bigintJsonReplacer } from "./utils/json";
+import { startNotificationEmailOutboxWorker } from "./services/notificationEmailOutbox";
 
 const app = express();
 app.set("json replacer", bigintJsonReplacer);
@@ -56,4 +57,7 @@ app.use((error: unknown, request: Request, response: Response, next: NextFunctio
 });
 
 const port = Number(process.env.API_PORT ?? 4000);
-app.listen(port, () => logger.info({ event: "API_LISTENING", port }));
+app.listen(port, () => {
+  startNotificationEmailOutboxWorker(materializeSalesManagerNotifications);
+  logger.info({ event: "API_LISTENING", port });
+});

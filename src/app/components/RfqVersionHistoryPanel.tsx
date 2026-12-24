@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { formatIctDateTime } from "../lib/dateTime";
 import { useLiveRefresh } from "../lib/liveRefresh";
 import { roundPercent } from "../../server/services/mathUtils";
+import { formatBusinessMultiplier, getMultiplierNote } from "../lib/salesMultiplier";
 
 type HistoryEntry = { id: string; version: string; snapshotJson: string; changeNote: string | null; createdAt: string; changedBy: { fullName: string; username: string } };
 
@@ -20,7 +21,7 @@ function readable(key: string): string {
   const labels: Record<string, string> = {
     "quotation.customerName": "Khách hàng", "quotation.productCategory": "Dòng sản phẩm",
     "quotation.specType": "Cấu trúc", "quotation.woodFaceType": "Loại gỗ",
-    "quotation.areaSqm": "Diện tích", "quotation.salesMultiplier": "Hệ số kinh doanh",
+    "quotation.areaSqm": "Hệ số kinh doanh toàn đơn",
     "quotation.calculatedFactoryCost": "Giá vốn xưởng", "quotation.proposedPriceVnd": "Giá chào",
     "quotation.approvalStatus": "Trạng thái duyệt", "quotation.quoteVersion": "Phiên bản",
     "costBreakdown.totalFactoryCostVnd": "Tổng giá vốn xưởng", "costBreakdown.proposedPriceVnd": "Giá chào",
@@ -36,7 +37,7 @@ function displayValue(key: string, value: string): string {
   const number = Number(value);
   if (!Number.isFinite(number)) return value.replaceAll("_", " ");
   if (/areaSqm/i.test(key)) return `${number.toLocaleString("vi-VN")} m²`;
-  if (/salesMultiplier/i.test(key)) return `×${number.toFixed(2)}`;
+  if (/salesMultiplier/i.test(key)) return `${formatBusinessMultiplier(number)} · ${getMultiplierNote(number).label}`;
   if (/Percent/i.test(key)) return `${roundPercent(number > 1 ? number : number * 100).toFixed(2)}%`;
   if (/(?:Price|Cost)Vnd$/i.test(key)) return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(number)} ₫`;
   return value;

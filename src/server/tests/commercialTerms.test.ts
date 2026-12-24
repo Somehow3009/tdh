@@ -17,7 +17,7 @@ test("company quotation terms use the five clauses from the official quotation f
   assert.equal(SYSTEM_DEFAULT_SALES_TERMS.deposit3Percent, null);
 });
 
-test("payment terms use exactly two stages and can be omitted from an individual quotation", () => {
+test("payment terms always include exactly two stages and cannot be disabled", () => {
   const sixtyForty = salesTermsForQuotation({ deposit1Percent: 60, deposit2Percent: 25, deposit3Percent: 15 });
   const sixtyFortyClause = legalTermsFromSalesTerms(sixtyForty)[2];
   assert.equal(sixtyForty.deposit2Percent, 40);
@@ -25,28 +25,34 @@ test("payment terms use exactly two stages and can be omitted from an individual
   assert.match(sixtyFortyClause, /Tạm ứng 60%/);
   assert.match(sixtyFortyClause, /phần giá trị còn lại trước khi giao hàng/);
 
-  const withoutPayment = salesTermsForQuotation({ paymentTermsEnabled: false, deposit1Percent: 20 });
-  const omittedTerms = legalTermsFromSalesTerms(withoutPayment);
-  assert.equal(omittedTerms.length, 4);
-  assert.ok(!omittedTerms.some((term) => term.startsWith(FORM_BG_TERMS[2])));
+  const mandatoryPayment = salesTermsForQuotation({ paymentTermsEnabled: false, deposit1Percent: 20 });
+  const mandatoryTerms = legalTermsFromSalesTerms(mandatoryPayment);
+  assert.equal(mandatoryPayment.paymentTermsEnabled, true);
+  assert.equal(mandatoryTerms.length, 5);
+  assert.ok(mandatoryTerms[2].startsWith(FORM_BG_TERMS[2]));
+  assert.match(mandatoryTerms[2], /Tạm ứng 20%/);
+  const historicalTerms = { ...mandatoryPayment, paymentTermsEnabled: false };
+  assert.equal(legalTermsFromSalesTerms(historicalTerms).length, 4);
+  assert.equal(requiresSalesManagerPaymentApproval(historicalTerms), false);
 });
 
-test("only advances below 40 percent require separate Sales Manager approval", () => {
-  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 39.9 })), true);
-  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 40 })), false);
-  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 20, paymentTermsEnabled: false })), false);
+test("only advances below 50 percent require separate Sales Manager approval", () => {
+  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 49.9 })), true);
+  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 50 })), false);
+  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 50.1 })), false);
+  assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 20, paymentTermsEnabled: false })), true);
 });
 
 test("payment approval only overrides auto-approved routes and keeps higher-priority approvals", () => {
-  const belowForty = salesTermsForQuotation({ deposit1Percent: 30 });
-  const atForty = salesTermsForQuotation({ deposit1Percent: 40 });
-  assert.equal(applyPaymentApprovalRoute("AUTO_APPROVED", belowForty), "PENDING_SALES_MGR");
-  assert.equal(applyPaymentApprovalRoute("APPROVED", belowForty), "PENDING_SALES_MGR");
-  assert.equal(applyPaymentApprovalRoute("PENDING_EXEC", belowForty), "PENDING_EXEC");
-  assert.equal(applyPaymentApprovalRoute("AUTO_APPROVED", atForty), "AUTO_APPROVED");
+  const belowThreshold = salesTermsForQuotation({ deposit1Percent: 49.9 });
+  const atThreshold = salesTermsForQuotation({ deposit1Percent: 50 });
+  assert.equal(applyPaymentApprovalRoute("AUTO_APPROVED", belowThreshold), "PENDING_SALES_MGR");
+  assert.equal(applyPaymentApprovalRoute("APPROVED", belowThreshold), "PENDING_SALES_MGR");
+  assert.equal(applyPaymentApprovalRoute("PENDING_EXEC", belowThreshold), "PENDING_EXEC");
+  assert.equal(applyPaymentApprovalRoute("AUTO_APPROVED", atThreshold), "AUTO_APPROVED");
 });
 
-test("quotation inputs cannot replace fixed company clauses or create a third payment stage", () => {
+test("commercial terms can be customized while payment stays two-stage", () => {
   const terms = salesTermsForQuotation({
     transportTerms: "custom clause",
     progressTerms: "custom progress",
@@ -55,9 +61,9 @@ test("quotation inputs cannot replace fixed company clauses or create a third pa
     deposit2Percent: 10,
     deposit3Percent: 20,
   });
-  assert.equal(terms.transportTerms, FORM_BG_TERMS[0]);
-  assert.equal(terms.progressTerms, FORM_BG_TERMS[4]);
-  assert.deepEqual(terms.otherTerms, [FORM_BG_TERMS[1]]);
+  assert.equal(terms.transportTerms, "custom clause");
+  assert.equal(terms.progressTerms, "custom progress");
+  assert.deepEqual(terms.otherTerms, ["custom other clause"]);
   assert.equal(terms.deposit2Percent, 30);
   assert.equal(terms.deposit3Percent, null);
   assert.throws(() => salesTermsForQuotation({ deposit1Percent: 101 }), /between 0 and 100/);

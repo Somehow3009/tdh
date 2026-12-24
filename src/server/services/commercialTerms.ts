@@ -75,32 +75,31 @@ export function salesTermsFromInput(value: unknown): SalesTerms {
 
 export function salesTermsForQuotation(value: unknown): SalesTerms {
   const parsed = salesTermsFromInput(value);
-  const paymentTermsEnabled = parsed.paymentTermsEnabled;
-  const deposit1Percent = paymentTermsEnabled ? parsed.deposit1Percent ?? SYSTEM_DEFAULT_SALES_TERMS.deposit1Percent : null;
+  const deposit1Percent = parsed.deposit1Percent ?? SYSTEM_DEFAULT_SALES_TERMS.deposit1Percent ?? 50;
   return {
-    ...copyDefaultSalesTerms(),
-    paymentTermsEnabled,
+    ...parsed,
+    paymentTermsEnabled: true,
     deposit1Percent,
-    deposit2Percent: paymentTermsEnabled && deposit1Percent !== null ? 100 - deposit1Percent : null,
+    deposit2Percent: 100 - deposit1Percent,
     deposit3Percent: null,
   };
 }
 
 export function legalTermsFromSalesTerms(terms: SalesTerms): string[] {
-  const paymentTerms = terms.paymentTermsEnabled === false
-    ? []
-    : [`${FORM_BG_TERMS[2]}\n- Tạm ứng ${terms.deposit1Percent ?? 50}% giá trị hợp đồng (không bao gồm thuế GTGT) ngay sau khi ký hợp đồng\n- Thanh toán phần giá trị còn lại trước khi giao hàng.`];
+  const paymentTerms = terms.paymentTermsEnabled
+    ? [`${terms.paymentTerms || FORM_BG_TERMS[2]}\n- Tạm ứng ${terms.deposit1Percent ?? 50}% giá trị hợp đồng (không bao gồm thuế GTGT) ngay sau khi ký hợp đồng\n- Thanh toán phần giá trị còn lại trước khi giao hàng.`]
+    : [];
   return [
-    FORM_BG_TERMS[0],
-    FORM_BG_TERMS[1],
+    terms.transportTerms || FORM_BG_TERMS[0],
+    ...(terms.otherTerms.length ? terms.otherTerms : [FORM_BG_TERMS[1]]),
     ...paymentTerms,
-    FORM_BG_TERMS[3],
-    FORM_BG_TERMS[4],
+    terms.advanceGuaranteeTerms || FORM_BG_TERMS[3],
+    terms.progressTerms || FORM_BG_TERMS[4],
   ];
 }
 
 export function requiresSalesManagerPaymentApproval(terms: SalesTerms): boolean {
-  return terms.paymentTermsEnabled && terms.deposit1Percent !== null && terms.deposit1Percent < 40;
+  return terms.paymentTermsEnabled && terms.deposit1Percent !== null && terms.deposit1Percent < 50;
 }
 
 export function applyPaymentApprovalRoute<T extends string>(approvalStatus: T, terms: SalesTerms): T | "PENDING_SALES_MGR" {
@@ -108,6 +107,24 @@ export function applyPaymentApprovalRoute<T extends string>(approvalStatus: T, t
     ? "PENDING_SALES_MGR" : approvalStatus;
 }
 
-export function salesTermsFromPreset(preset: { deposit1Percent: number | null }): SalesTerms {
-  return salesTermsForQuotation({ deposit1Percent: preset.deposit1Percent, paymentTermsEnabled: true });
+export function salesTermsFromPreset(preset: {
+  transportTerms: string | null;
+  progressTerms: string | null;
+  paymentTerms: string | null;
+  deposit1Percent: number | null;
+  quoteValidityDays: number | null;
+  advanceGuaranteeTerms: string | null;
+  otherTermsJson: string | null;
+}): SalesTerms {
+  const otherTerms: unknown = preset.otherTermsJson ? JSON.parse(preset.otherTermsJson) : undefined;
+  return salesTermsForQuotation({
+    transportTerms: preset.transportTerms,
+    progressTerms: preset.progressTerms,
+    paymentTerms: preset.paymentTerms,
+    deposit1Percent: preset.deposit1Percent,
+    quoteValidityDays: preset.quoteValidityDays ?? SYSTEM_DEFAULT_SALES_TERMS.quoteValidityDays,
+    advanceGuaranteeTerms: preset.advanceGuaranteeTerms,
+    otherTerms,
+    paymentTermsEnabled: true,
+  });
 }

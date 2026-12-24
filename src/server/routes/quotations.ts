@@ -24,7 +24,9 @@ import {
 import { isFinishingOption, isSquareMeterUnit, multiItemApprovalValueVnd, readMultiItemSnapshot, readRfqItems, singleItemUnitSummary, type RfqItem } from "../services/rfqItemSnapshot";
 import { requireAuth, salesDataMask, technicalDataMask, type AuthenticatedRequest } from "../middleware/auth";
 import { generateQuotationPdf, safePdfFilename } from "../services/pdfService";
+import { parseDraftQuotationPdfInput } from "../services/draftQuotationPdf";
 import { generateCustomerQuotationSpreadsheet, type ExportLineItem } from "../services/quotationSpreadsheetService";
+import { getProductReferenceImage } from "../services/productReferenceImages";
 import {
   legalTermsFromSalesTerms,
   salesTermsForQuotation,
@@ -58,12 +60,14 @@ import { idempotencyKey } from "../middleware/idempotency";
 import { logger } from "../utils/logger";
 import { ensureImmutableVersionSnapshot } from "../services/quotationRepository";
 import { missingNotificationCandidates, type NotificationCandidate } from "../services/notificationPersistence";
+import { enqueueSalesManagerNotificationEmail } from "../services/notificationEmailOutbox";
 import { ApprovalStatus } from "../../shared/domainEnums";
 import { parseId } from "../utils/ids";
 import { stringifyWithBigInt } from "../utils/json";
 import { canCreateQuotation, canModifyOwnQuotation, canReviseQuotationStatus, isClosedQuotationStatus, salesManagerApprovalScope, salesManagerQuotationScope } from "../services/quotationPermissions";
 import { DUPLICATE_CUSTOMER_SIMILARITY_THRESHOLD, findBestDuplicateQuotation, fuzzyStringSimilarity } from "../services/duplicateQuotationMatcher";
 import { parseLineDiscountPercent } from "../services/discountPrecision";
+import { resolveProductReferenceCode } from "../services/productReferenceImages";
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -177,28 +181,28 @@ function internalNotesFromInput(value: unknown): string | null {
 
 function discountReasonFromInput(value: unknown, hasDiscount: boolean): string | null {
   const reason = typeof value === "string" ? value.trim().slice(0, 500) : "";
-  if (hasDiscount && !reason) throw new TypeError("discountReason is required when a line or order discount is greater than 0%");
+  if (hasDiscount && !reason) throw new TypeError("discountReason is required when a line or order price adjustment is requested");
   return reason || null;
 }
 
 function paymentTermsReasonFromInput(value: unknown, requiresApproval: boolean): string | null {
   const reason = typeof value === "string" ? value.trim().slice(0, 500) : "";
   if (requiresApproval && !reason) {
-    throw new TypeError("A payment terms reason is required when the advance is below 40%");
+    throw new TypeError("A payment terms reason is required when the advance is below 50%");
   }
   return reason || null;
 }
 
 function hasQuotationDiscount(items: unknown, orderDiscountPercent: number): boolean {
-  return orderDiscountPercent > 0 || (Array.isArray(items) && items.some((item) => isRecord(item)
-    && (typeof item.lineDiscountPercent === "number" ? item.lineDiscountPercent > 0
-      : typeof item.multiplier === "number" && item.multiplier < 1)));
+  return orderDiscountPercent !== 0 || (Array.isArray(items) && items.some((item) => isRecord(item)
+    && (typeof item.lineDiscountPercent === "number" ? item.lineDiscountPercent !== 0
+      : typeof item.multiplier === "number" && item.multiplier !== 1)));
 }
 
 function orderDiscountPercentFromInput(value: unknown): number {
   const percent = value === undefined ? 0 : value;
-  if (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 99) {
-    throw new TypeError("orderDiscountPercent must be between 0 and 99");
+  if (typeof percent !== "number" || !Number.isFinite(percent) || percent >= 100) {
+    throw new TypeError("orderDiscountPercent must be less than 100 so the quoted price remains positive");
   }
   return percent;
 }
@@ -318,23 +322,39 @@ function savedSalesTermsPresetSelection(snapshotJson: string | null | undefined,
   return isRecord(metadata) && metadata.salesTermsPresetId === "CUSTOM" ? "CUSTOM" : "SYSTEM_DEFAULT";
 }
 
-function exportItemsForCustomer(items: RfqItem[], orderDiscountPercent: number): ExportLineItem[] {
-  const factor = 1 - orderDiscountPercent / 100;
-  const rows = items.map((item) => ({
-    id: item.id, productCode: item.productCode, productFamily: item.productFamily, productSpec: item.productSpec,
+async function exportItemsForCustomer(items: RfqItem[], orderDiscountPercent: number): Promise<ExportLineItem[]> {
+  const profileCodes = [...new Set(items.filter((item) => !resolveProductReferenceCode(item.productCode))
+    .map((item) => item.profileCode).filter((code): code is string => Boolean(code)))];
+  const profiles = profileCodes.length ? await prisma.productCostingProfile.findMany({
+    where: { profileCode: { in: profileCodes } },
+    select: { profileCode: true, bomJson: true },
+  }) : [];
+  const catalogCodeByProfileCode = new Map(profiles.flatMap((profile) => {
+    const code = catalogProductCodeFromProfileBom(profile.bomJson);
+    return code ? [[profile.profileCode, code] as const] : [];
+  }));
+  return items.map((item) => ({
+    id: item.id,
+    productCode: resolveProductReferenceCode(item.productCode, catalogCodeByProfileCode.get(item.profileCode ?? "")),
+    productFamily: item.productFamily, productSpec: item.productSpec,
     description: item.description, finishingOption: item.finishingOption, thicknessMm: item.thicknessMm,
     widthMm: item.widthMm, lengthMm: item.lengthMm, quantity: item.quantity, quantityUnit: item.quantityUnit,
-    baseUnitPrice: item.quotedUnitPrice, quotedUnitPrice: item.quotedUnitPrice,
-    subtotalAmountVnd: roundVND(item.subtotalAmountVnd * factor),
+    baseUnitPrice: item.baseUnitPrice, quotedUnitPrice: item.quotedUnitPrice,
+    lineDiscountPercent: item.lineDiscountPercent, lineDiscountAmountVnd: item.lineDiscountAmountVnd,
+    subtotalAmountVnd: item.subtotalAmountVnd,
     notes: item.customerNotes ?? item.notes,
   }));
-  if (rows.length) {
-    const expectedSubtotal = roundVND(items.reduce((sum, item) => sum + item.subtotalAmountVnd, 0) * factor);
-    const allocatedSubtotal = rows.reduce((sum, item) => sum + item.subtotalAmountVnd, 0);
-    rows[rows.length - 1].subtotalAmountVnd += expectedSubtotal - allocatedSubtotal;
-    for (const row of rows) row.quotedUnitPrice = row.quantity > 0 ? row.subtotalAmountVnd / row.quantity : 0;
+}
+
+function catalogProductCodeFromProfileBom(bomJson: string | null | undefined): string | undefined {
+  if (!bomJson) return undefined;
+  try {
+    const bom: unknown = JSON.parse(bomJson);
+    if (!isRecord(bom) || typeof bom.catalogProductCode !== "string") return undefined;
+    return bom.catalogProductCode.trim() || undefined;
+  } catch {
+    return undefined;
   }
-  return rows;
 }
 
 function baseTargetPriceFromSnapshot(snapshotJson: string | null | undefined): number | null {
@@ -356,10 +376,10 @@ function discountAmountVndForQuote(input: {
     const itemBaseTotal = multiItemQuote.items.reduce((sum, item) => sum + item.baseUnitPrice * item.quantity, 0);
     const baselineTotal = Number.isFinite(itemBaseTotal) && itemBaseTotal > 0 ? itemBaseTotal : baseTargetPriceVnd;
     if (typeof baselineTotal !== "number" || !Number.isFinite(baselineTotal)) return undefined;
-    return roundVND(Math.max(0, baselineTotal - multiItemQuote.subtotalVnd));
+    return roundVND(baselineTotal - multiItemQuote.subtotalVnd);
   }
   if (typeof baseTargetPriceVnd !== "number" || !Number.isFinite(baseTargetPriceVnd)) return undefined;
-  return roundVND(Math.max(0, (baseTargetPriceVnd - proposedPriceVnd) * areaSqm));
+  return roundVND((baseTargetPriceVnd - proposedPriceVnd) * areaSqm);
 }
 
 type SnapshotVersion = { key: string; label: string; version: string };
@@ -387,13 +407,17 @@ async function findDuplicateSkuWarning(customerName: string, items: readonly unk
     .map((candidate) => candidate.customerName))];
   if (candidateNames.length === 0) return null;
   const candidates: Array<{
-    id: bigint; rfqCode: string; customerName: string; costingProfileCode: string | null; costingProfileSnapshotJson: string | null;
+    id: bigint; rfqCode: string; customerName: string; dealStatus: string | null;
+    costingProfileCode: string | null; costingProfileSnapshotJson: string | null;
   }> = [];
   for (let offset = 0; offset < candidateNames.length; offset += 500) {
     candidates.push(...await prisma.rfqQuotation.findMany({
-      where: { customerName: { in: candidateNames.slice(offset, offset + 500) } },
+      where: {
+        customerName: { in: candidateNames.slice(offset, offset + 500) },
+        OR: [{ dealStatus: null }, { dealStatus: { notIn: ["WIN", "LOST"] } }],
+      },
       orderBy: { createdAt: "desc" },
-      select: { id: true, rfqCode: true, customerName: true, costingProfileCode: true, costingProfileSnapshotJson: true },
+      select: { id: true, rfqCode: true, customerName: true, dealStatus: true, costingProfileCode: true, costingProfileSnapshotJson: true },
     }));
   }
   const match = findBestDuplicateQuotation(customerName, items, candidates.map((candidate) => {
@@ -409,6 +433,7 @@ async function findDuplicateSkuWarning(customerName: string, items: readonly unk
       customerName: candidate.customerName,
       items: itemsSnapshot,
       fallbackProfileCode: candidate.costingProfileCode,
+      dealStatus: candidate.dealStatus,
     };
   }));
   return match ? { ...match, rfqId: BigInt(match.rfqId) } : null;
@@ -433,16 +458,32 @@ async function createDuplicateWarningNotifications(
   warning: NonNullable<Awaited<ReturnType<typeof findDuplicateSkuWarning>>>,
   recipients: bigint[],
   createdAt: Date,
-): Promise<void> {
+): Promise<NotificationCandidate> {
   const message = `Khách hàng “${customerName}” có tên gần giống báo giá ${warning.rfqCode} (${Math.round(warning.customerSimilarity * 100)}%); sản phẩm trùng khớp ${Math.round(warning.matchPercent * 100)}%. Vui lòng kiểm tra trước khi xử lý.`;
+  const notification: NotificationCandidate = {
+    eventKey: `duplicate:${quotation.id}:${warning.rfqId}`,
+    rfqId: quotation.id.toString(),
+    title: `Cảnh báo RFQ trùng: ${quotation.rfqCode}`,
+    message,
+    severity: "warning",
+    createdAt: createdAt.toISOString(),
+    priority: true,
+    action: "DETAIL",
+  };
   for (const recipientUserId of recipients) {
-    await tx.rfqNotification.create({ data: {
+    const persisted = await tx.rfqNotification.create({ data: {
       recipientUserId, rfqId: quotation.id,
-      eventKey: `duplicate:${quotation.id}:${warning.rfqId}`,
-      title: `Cảnh báo RFQ trùng: ${quotation.rfqCode}`,
-      message, severity: "warning", priority: true, action: "DETAIL", createdAt,
+      eventKey: notification.eventKey,
+      title: notification.title,
+      message: notification.message,
+      severity: notification.severity,
+      priority: notification.priority,
+      action: notification.action,
+      createdAt,
     } });
+    await enqueueSalesManagerNotificationEmail(tx, persisted.id, notification.eventKey);
   }
+  return notification;
 }
 
 function customerTypeFromSnapshot(snapshotJson: string | null | undefined): "INDIVIDUAL" | "COMPANY" {
@@ -643,10 +684,8 @@ export const analyticsRouter = Router();
 router.use(requireAuth);
 analyticsRouter.use(requireAuth);
 
-router.get("/notifications", asyncReadRoute(async (request, response) => {
+async function materializeNotificationsForUser(role: string, userId: bigint): Promise<void> {
   const approvalPolicy = await loadApprovalPolicy(prisma);
-  const role = request.auth!.role;
-  const userId = request.auth!.userId;
   const managerRoleByDepartment: Record<string, string> = { SALES: "SALES_MANAGER", TECHNICAL: "TECH_MANAGER", PRICING: "PRICING_MANAGER", EXECUTIVE: "EXECUTIVE" };
   const departmentByRole: Record<string, string> = {
     SALES_STAFF: "SALES", SALES_MANAGER: "SALES", TECH_STAFF: "TECHNICAL", TECH_MANAGER: "TECHNICAL",
@@ -729,13 +768,12 @@ router.get("/notifications", asyncReadRoute(async (request, response) => {
     const basePrice = baseTargetPriceFromSnapshot(quote.costingProfileSnapshotJson)
       ?? (quote.salesMultiplier > 0 ? quote.proposedPriceVnd / quote.salesMultiplier : quote.proposedPriceVnd);
     const ratio = basePrice > 0 ? quote.calculatedFactoryCost / basePrice * 100 : 0;
-    const discountPercent = roundPercent(Math.max(0, (1 - quote.salesMultiplier) * 100));
     const multiItemQuote = readMultiItemSnapshot(quote.costingProfileSnapshotJson);
     const contractValue = multiItemQuote ? multiItemApprovalValueVnd(multiItemQuote) : quote.proposedPriceVnd * quote.areaSqm;
     const trigger = explainRfqApproval(ratio / 100, quote.salesMultiplier, contractValue, approvalPolicy);
     notifications.push({ eventKey: `approval:${quote.id}:${quote.approvalStatus}`, rfqId: quote.id.toString(),
       title: `Chờ duyệt: Báo giá ${quote.rfqCode} · ${quote.createdBy.fullName}`,
-      message: `${quote.customerName} · Chiết khấu ${discountPercent.toFixed(1)}% · Giá chào ${quote.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị · ${trigger}`,
+      message: `${quote.customerName} · Hệ số giá tổng hợp ${quote.salesMultiplier.toFixed(6)}× · Giá chào ${quote.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị · ${trigger}`,
       severity: "warning", createdAt: quote.createdAt.toISOString(), priority: true, action: "APPROVAL" });
   }
   for (const log of recentLogs) {
@@ -765,7 +803,6 @@ router.get("/notifications", asyncReadRoute(async (request, response) => {
     if (belongsToCurrentDepartment || (isSalesUpdate && isSalesOwner) || isOwnerStageUpdate) {
       const actor = log.actionByUserId === null ? undefined : actors.get(log.actionByUserId);
       const executiveApproval = log.actionType === "RFQ_APPROVED" && actor?.departmentCode === "EXECUTIVE";
-      const discountPercent = roundPercent(Math.max(0, (1 - log.quotation.salesMultiplier) * 100));
       const basePriceFromNote = pricingFinancialOverride ? Number(/newBasePrice=(\d+(?:\.\d+)?)/.exec(log.actionNote ?? "")?.[1]) : undefined;
       const stageLabel = log.toDepartment === "TECHNICAL" ? "Phòng Kỹ thuật"
         : log.toDepartment === "PRICING" ? "Phòng Báo giá"
@@ -784,7 +821,7 @@ router.get("/notifications", asyncReadRoute(async (request, response) => {
           : pricingFinancialOverride ? `Phòng Báo giá đã lưu phiên bản mới. Giá niêm yết gốc: ${(Number.isFinite(basePriceFromNote) && basePriceFromNote ? roundVND(basePriceFromNote) : log.quotation.proposedPriceVnd).toLocaleString("vi-VN")} đồng/đơn vị.`
           : materialOverride ? `${log.quotation.rfqCode} · ${log.actionNote ?? "Đã cập nhật vật tư và lưu phiên bản mới."}`
             : technicalOverride ? `${log.quotation.rfqCode} · ${log.actionNote ?? "Đã cập nhật BOM và lưu phiên bản mới."}`
-              : executiveApproval ? `Người duyệt: ${actor?.fullName ?? "Executive"} · Chiết khấu ${discountPercent.toFixed(1)}% · Giá chào ${log.quotation.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị.`
+              : executiveApproval ? `Người duyệt: ${actor?.fullName ?? "Executive"} · Hệ số giá tổng hợp ${log.quotation.salesMultiplier.toFixed(6)}× · Giá chào ${log.quotation.proposedPriceVnd.toLocaleString("vi-VN")} đồng/đơn vị.`
                 : log.actionType === "STAGE_START" ? `Báo giá ${log.quotation.rfqCode} đã được chuyển đến ${stageLabel}.${log.actionNote ? ` ${log.actionNote}` : ""}`
                 : `${log.quotation.rfqCode}${log.actionNote ? ` · ${log.actionNote}` : ""}`,
         severity: log.actionType === "REJECTED" ? "danger" : "info", createdAt: log.entryTime.toISOString(), priority: false,
@@ -800,21 +837,41 @@ router.get("/notifications", asyncReadRoute(async (request, response) => {
   });
   for (const notice of missingNotificationCandidates(notifications, existing.map((notice) => notice.eventKey))) {
     try {
-      await prisma.rfqNotification.create({ data: {
-        recipientUser: { connect: { id: userId } },
-        quotation: { connect: { id: BigInt(notice.rfqId) } },
-        eventKey: notice.eventKey,
-        title: notice.title,
-        message: notice.message,
-        severity: notice.severity,
-        priority: notice.priority,
-        action: notice.action,
-        createdAt: new Date(notice.createdAt),
-      } });
+      await prisma.$transaction(async (tx) => {
+        const persisted = await tx.rfqNotification.create({ data: {
+          recipientUser: { connect: { id: userId } },
+          quotation: { connect: { id: BigInt(notice.rfqId) } },
+          eventKey: notice.eventKey,
+          title: notice.title,
+          message: notice.message,
+          severity: notice.severity,
+          priority: notice.priority,
+          action: notice.action,
+          createdAt: new Date(notice.createdAt),
+        } });
+        if (role === "SALES_MANAGER") await enqueueSalesManagerNotificationEmail(tx, persisted.id, notice.eventKey);
+      });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
     }
   }
+}
+
+export async function materializeSalesManagerNotifications(): Promise<void> {
+  const managers = await prisma.user.findMany({
+    where: { role: "SALES_MANAGER", isActive: true },
+    orderBy: { id: "asc" },
+    select: { id: true },
+  });
+  for (const manager of managers) {
+    await materializeNotificationsForUser("SALES_MANAGER", manager.id);
+  }
+}
+
+router.get("/notifications", asyncReadRoute(async (request, response) => {
+  const role = request.auth!.role;
+  const userId = request.auth!.userId;
+  await materializeNotificationsForUser(role, userId);
 
   const cursorId = typeof request.query.cursor === "string" ? parseId(request.query.cursor) : null;
   if (typeof request.query.cursor === "string" && cursorId === null) {
@@ -900,6 +957,79 @@ router.post("/notifications/:notificationId/handled", (request: AuthenticatedReq
   }).catch(next);
 });
 
+router.post("/:id/duplicate-warning/notify-owner", async (request: AuthenticatedRequest, response, next) => {
+  if (request.auth!.role !== "SALES_MANAGER") {
+    response.status(403).json({ error: "Sales Manager role required" });
+    return;
+  }
+  const id = parseId(request.params.id);
+  if (id === null) {
+    response.status(400).json({ error: "Invalid RFQ id" });
+    return;
+  }
+  try {
+    const quotation = await prisma.rfqQuotation.findUnique({
+      where: { id },
+      select: { id: true, rfqCode: true, createdByUserId: true, approvalStatus: true, dealStatus: true, costingProfileSnapshotJson: true },
+    });
+    if (!quotation) {
+      response.status(404).json({ error: "Quotation not found" });
+      return;
+    }
+    if (quotation.approvalStatus !== "AUTO_APPROVED") {
+      response.status(409).json({ error: "Creator reminders are only available for auto-approved quotations" });
+      return;
+    }
+    if (quotation.dealStatus === "WIN" || quotation.dealStatus === "LOST") {
+      response.status(409).json({ error: "Closed quotations cannot receive duplicate reminders" });
+      return;
+    }
+    const snapshot = readRfqSnapshot(quotation.costingProfileSnapshotJson);
+    const metadata = isRecord(snapshot.metadata) ? snapshot.metadata : {};
+    const warning = isRecord(metadata.duplicateWarning) ? metadata.duplicateWarning : null;
+    const matchedRfqId = typeof warning?.rfqId === "string" && parseId(warning.rfqId) !== null ? warning.rfqId : null;
+    const matchedRfqCode = typeof warning?.rfqCode === "string" ? warning.rfqCode : null;
+    if (!matchedRfqId || !matchedRfqCode) {
+      response.status(409).json({ error: "Quotation has no valid duplicate warning" });
+      return;
+    }
+    const manager = await prisma.user.findUnique({ where: { id: request.auth!.userId }, select: { fullName: true } });
+    if (!manager) {
+      response.status(401).json({ error: "Active Sales Manager not found" });
+      return;
+    }
+    const eventKey = `duplicate-owner-notice:${quotation.id}:${matchedRfqId}`;
+    const existing = await prisma.rfqNotification.findUnique({
+      where: { recipientUserId_eventKey: { recipientUserId: quotation.createdByUserId, eventKey } },
+      select: { id: true },
+    });
+    if (existing) {
+      response.json({ success: true, alreadySent: true });
+      return;
+    }
+    try {
+      await prisma.rfqNotification.create({ data: {
+        recipientUserId: quotation.createdByUserId,
+        createdByUserId: request.auth!.userId,
+        rfqId: quotation.id,
+        eventKey,
+        title: `Nhắc kiểm tra báo giá ${quotation.rfqCode}`,
+        message: `Sales Manager ${manager.fullName} nhắc kiểm tra báo giá ${quotation.rfqCode}, đã được tự động duyệt, do có cảnh báo gần trùng với ${matchedRfqCode}. Vui lòng đối chiếu khách hàng và hạng mục; thông báo này không thay đổi trạng thái duyệt.`,
+        severity: "info",
+        priority: true,
+        action: "DETAIL",
+      } });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+      response.json({ success: true, alreadySent: true });
+      return;
+    }
+    response.status(201).json({ success: true, alreadySent: false });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/currency-rate", async (_request: AuthenticatedRequest, response) => {
   const setting = await prisma.systemSetting.findUnique({ where: { settingKey: "USD_VND_RATE" }, select: { numberValue: true } });
   if (typeof setting?.numberValue !== "number" || !Number.isFinite(setting.numberValue) || setting.numberValue <= 0) {
@@ -954,6 +1084,57 @@ router.get("/product-profiles", async (request: AuthenticatedRequest, response) 
     });
   response.json({ profiles: technicalDataMask(salesDataMask(sellableProfiles, role), role) });
 });
+
+router.get("/product-profile-image", asyncReadRoute(async (request, response) => {
+  if (!["SALES_STAFF", "SALES_MANAGER", "PRICING_STAFF", "PRICING_MANAGER", "TECH_STAFF", "TECH_MANAGER", "EXECUTIVE"].includes(request.auth!.role)) {
+    response.status(403).json({ error: "Not allowed to view product images" }); return;
+  }
+  const productCode = typeof request.query.code === "string" ? request.query.code.trim() : "";
+  if (!productCode || productCode.length > 100) {
+    response.status(400).json({ error: "A valid product code is required" }); return;
+  }
+  const image = await getProductReferenceImage(productCode);
+  if (!image) {
+    response.status(404).end(); return;
+  }
+  const contentType = image.extension === "jpeg" ? "image/jpeg" : `image/${image.extension}`;
+  response.set("Cache-Control", "private, max-age=3600");
+  response.type(contentType).send(image.buffer);
+}));
+
+router.post("/draft-pdf", asyncReadRoute(async (request: AuthenticatedRequest, response) => {
+  if (!["SALES_STAFF", "SALES_MANAGER"].includes(request.auth!.role)) {
+    response.status(403).json({ error: "Only Sales roles can preview customer quotation drafts" });
+    return;
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: request.auth!.userId },
+    select: { fullName: true },
+  });
+  if (!user) {
+    response.status(404).json({ error: "Sales user was not found" });
+    return;
+  }
+
+  let pdfInput;
+  try {
+    pdfInput = parseDraftQuotationPdfInput(request.body, user.fullName);
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : "Invalid draft quotation payload" });
+    return;
+  }
+  try {
+    const pdf = await generateQuotationPdf(pdfInput);
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("Content-Type", "application/pdf");
+    response.setHeader("Content-Disposition", `inline; filename="${safePdfFilename("BAN-NHAP")}"`);
+    response.setHeader("Content-Length", pdf.length);
+    response.send(pdf);
+  } catch (error) {
+    logger.error({ event: "DRAFT_QUOTATION_PDF_PREVIEW_FAILED", userId: request.auth!.userId, error });
+    response.status(500).json({ error: "Unable to generate draft quotation PDF" });
+  }
+}));
 
 router.get("/customers", async (request: AuthenticatedRequest, response) => {
   if (!['SALES_STAFF', 'SALES_MANAGER'].includes(request.auth!.role)) { response.status(403).json({ error: "Sales role required" }); return; }
@@ -1183,7 +1364,7 @@ router.get("/terms-presets", async (request: AuthenticatedRequest, response) => 
     prisma.user.findUnique({ where: { id: request.auth!.userId }, select: { preferredSalesTermsPresetId: true } }),
   ]);
   response.json({
-    systemDefault: { id: "SYSTEM_DEFAULT", name: "Mẫu chuẩn Công ty", terms: SYSTEM_DEFAULT_SALES_TERMS },
+    systemDefault: { id: "SYSTEM_DEFAULT", name: "Mẫu chuẩn", terms: SYSTEM_DEFAULT_SALES_TERMS },
     preferredPresetId: user?.preferredSalesTermsPresetId?.toString() ?? null,
     personalPresets: presets.map((preset) => ({
       id: String(preset.id), name: preset.name, terms: salesTermsFromPreset(preset),
@@ -1198,9 +1379,10 @@ router.post("/terms-presets", idempotencyKey(), async (request: AuthenticatedReq
   }
   const name = typeof request.body?.name === "string" ? request.body.name.trim().slice(0, 100) : "";
   if (!name) { response.status(400).json({ error: "Preset name is required" }); return; }
-  const terms = salesTermsForQuotation({ ...(isRecord(request.body?.terms) ? request.body.terms : {}), paymentTermsEnabled: true });
+  const terms = salesTermsFromInput({ ...(isRecord(request.body?.terms) ? request.body.terms : {}), paymentTermsEnabled: true });
+  const templateTerms = { ...terms, deposit1Percent: null, deposit2Percent: null, deposit3Percent: null };
   const preset = await prisma.$transaction(async (tx) => {
-    const created = await tx.salesTermsPreset.create({ data: salesTermsPresetData(terms, request.auth!.userId, name) });
+    const created = await tx.salesTermsPreset.create({ data: salesTermsPresetData(templateTerms, request.auth!.userId, name) });
     const user = await tx.user.findUnique({ where: { id: request.auth!.userId }, select: { preferredSalesTermsPresetId: true } });
     const isPreferred = user?.preferredSalesTermsPresetId === null;
     if (isPreferred) {
@@ -1208,7 +1390,7 @@ router.post("/terms-presets", idempotencyKey(), async (request: AuthenticatedReq
     }
     return { ...created, isPreferred };
   });
-  response.status(201).json({ preset: { id: String(preset.id), name: preset.name, terms, isPreferred: preset.isPreferred } });
+  response.status(201).json({ preset: { id: String(preset.id), name: preset.name, terms: salesTermsFromPreset(preset), isPreferred: preset.isPreferred } });
 });
 
 router.put("/terms-presets/:id", async (request: AuthenticatedRequest, response) => {
@@ -1222,9 +1404,10 @@ router.put("/terms-presets/:id", async (request: AuthenticatedRequest, response)
     where: { id, ownerUserId: request.auth!.userId, presetType: "PERSONAL" }, select: { id: true },
   });
   if (!existing) { response.status(404).json({ error: "Sales terms preset not found" }); return; }
-  const terms = salesTermsForQuotation({ ...(isRecord(request.body?.terms) ? request.body.terms : {}), paymentTermsEnabled: true });
-  const preset = await prisma.salesTermsPreset.update({ where: { id }, data: salesTermsPresetData(terms, request.auth!.userId, name) });
-  response.json({ preset: { id: String(preset.id), name: preset.name, terms } });
+  const terms = salesTermsFromInput({ ...(isRecord(request.body?.terms) ? request.body.terms : {}), paymentTermsEnabled: true });
+  const templateTerms = { ...terms, deposit1Percent: null, deposit2Percent: null, deposit3Percent: null };
+  const preset = await prisma.salesTermsPreset.update({ where: { id }, data: salesTermsPresetData(templateTerms, request.auth!.userId, name) });
+  response.json({ preset: { id: String(preset.id), name: preset.name, terms: salesTermsFromPreset(preset) } });
 });
 
 router.post("/terms-presets/:id/prefer", async (request: AuthenticatedRequest, response) => {
@@ -1321,7 +1504,7 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
     quantity: typeof savedQuotation.quantity === "number" ? savedQuotation.quantity : quotation.quantity ?? quotation.areaSqm,
     quantityUnit: typeof savedQuotation.unit === "string" ? savedQuotation.unit : quotation.quantityUnit,
     lineDiscountPercent: typeof savedQuotation.lineDiscountPercent === "number"
-      ? savedQuotation.lineDiscountPercent : roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
+      ? savedQuotation.lineDiscountPercent : roundPercent((1 - quotation.salesMultiplier) * 100),
     multiplier: typeof savedQuotation.multiplier === "number" ? savedQuotation.multiplier : undefined,
     baseUnitPrice: typeof savedQuotation.baseTargetPriceVnd === "number" ? savedQuotation.baseTargetPriceVnd : baseTargetPriceVnd ?? quotation.proposedPriceVnd,
     quotedUnitPrice: typeof savedQuotation.lineSubtotalVnd === "number" && (typeof savedQuotation.quantity === "number" ? savedQuotation.quantity : quotation.quantity ?? quotation.areaSqm) > 0
@@ -1377,9 +1560,10 @@ router.get("/:id/costing-details", async (request: AuthenticatedRequest, respons
     proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : canViewQuoteMetrics ? multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm : undefined,
     discountAmountVnd: canViewQuoteMetrics && quotation.salesMultiplier > 0
       ? discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }) : undefined,
-    discountPercent: canViewQuoteMetrics ? roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)) : undefined,
+    discountPercent: canViewQuoteMetrics ? roundPercent((1 - quotation.salesMultiplier) * 100) : undefined,
     approvalReason: canViewApprovalMetrics && !isUnconfigured ? explainRfqApproval(baseCostPriceRatio, quotation.salesMultiplier,
-      multiItemQuote ? multiItemApprovalValueVnd(multiItemQuote) : quotation.proposedPriceVnd * quotation.areaSqm, approvalPolicy) : undefined,
+      multiItemQuote ? multiItemApprovalValueVnd(multiItemQuote) : quotation.proposedPriceVnd * quotation.areaSqm, approvalPolicy,
+      Boolean(multiItemQuote?.items.some((item) => (item.lineDiscountPercent ?? (1 - item.multiplier) * 100) > 0))) : undefined,
     costPriceRatioPercent: !isUnconfigured && (canViewFinancials || role === "EXECUTIVE") ? roundPercent(baseCostPriceRatio * 100) : undefined,
     grossMarginPercent: !isUnconfigured && (canViewFinancials || role === "EXECUTIVE") && baseTargetPriceVnd ? roundPercent((baseTargetPriceVnd - quotation.calculatedFactoryCost) / baseTargetPriceVnd * 100) : undefined,
     masterVersions,
@@ -1622,7 +1806,7 @@ router.get("/:id", async (request: AuthenticatedRequest, response) => {
     ...(manualRequestItems.length ? { items: manualRequestItems } : {}),
     proposedPriceVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : quotation.proposedPriceVnd,
     discountAmountVnd: discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }),
-    discountPercent: roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
+    discountPercent: roundPercent((1 - quotation.salesMultiplier) * 100),
     proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
     projectName: projectNameFromSnapshot(costingProfileSnapshotJson),
     customerNotes: quotation.customerNotes ?? customerNotesFromSnapshot(costingProfileSnapshotJson),
@@ -1705,7 +1889,7 @@ router.get("/:id/revision-details", async (request: AuthenticatedRequest, respon
     productFamily: item.productFamily, productSpec: item.productSpec, finishingOption: item.finishingOption,
     quantity: item.quantity, quantityUnit: item.quantityUnit, baseUnitPrice: item.baseUnitPrice,
     quotedUnitPrice: item.quotedUnitPrice, subtotalAmountVnd: item.subtotalAmountVnd,
-    lineDiscountPercent: item.lineDiscountPercent ?? Math.max(0, (1 - item.multiplier) * 100),
+    lineDiscountPercent: item.lineDiscountPercent ?? roundPercent((1 - item.multiplier) * 100),
     customerNotes: item.customerNotes ?? item.notes, internalNotes: item.internalNotes,
     profileCode: item.profileCode, productCategory: item.productCategory, woodSpecies: item.woodSpecies,
     structureType: item.structureType, coreMaterial: item.coreMaterial, customDimensions: item.customDimensions,
@@ -1853,8 +2037,8 @@ router.post("/:id/bom/recalculate", idempotencyKey(), async (request: Authentica
         projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson),
         customerType: customerTypeFromSnapshot(quotation.costingProfileSnapshotJson),
         baseTargetPriceVnd: baseTargetPrice, salesMultiplier: quotation.salesMultiplier, proposedPriceVnd: proposedPrice,
-        discountPercent: Math.max(0, (1 - quotation.salesMultiplier) * 100),
-        discountAmountVnd: Math.max(0, (baseTargetPrice - proposedPrice) * quotation.areaSqm),
+        discountPercent: (1 - quotation.salesMultiplier) * 100,
+        discountAmountVnd: (baseTargetPrice - proposedPrice) * quotation.areaSqm,
       }),
       quoteVersion: nextVersion, rejectionReason: null, pricingApprovedByUserId: null, pricingApprovedAt: null,
       executiveApprovedByUserId: null, executiveApprovedAt: null,
@@ -2017,7 +2201,7 @@ router.get("/", async (request: AuthenticatedRequest, response) => {
     ...(manualRequestItems.length ? { items: manualRequestItems } : {}),
     proposedPriceVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : quotation.proposedPriceVnd,
     proposedTotalVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : multiItemQuote?.grandTotalVnd ?? quotation.proposedPriceVnd * quotation.areaSqm,
-    discountPercent: quotation.approvalStatus === "UNCONFIGURED" ? undefined : roundPercent(Math.max(0, (1 - quotation.salesMultiplier) * 100)),
+    discountPercent: quotation.approvalStatus === "UNCONFIGURED" ? undefined : roundPercent((1 - quotation.salesMultiplier) * 100),
     discountAmountVnd: quotation.approvalStatus === "UNCONFIGURED" ? undefined : discountAmountVndForQuote({ baseTargetPriceVnd, proposedPriceVnd: quotation.proposedPriceVnd, areaSqm: quotation.areaSqm, multiItemQuote }),
     projectName: projectNameFromSnapshot(costingProfileSnapshotJson), customerType: customerTypeFromSnapshot(costingProfileSnapshotJson),
     masterVersions: await resolveMasterVersionBadges(costingProfileSnapshotJson, quotation.costingProfileCode),
@@ -2162,7 +2346,11 @@ router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) =>
   const scope: Prisma.RfqQuotationWhereInput = role === "SALES_STAFF"
     ? { id, createdByUserId: request.auth!.userId }
     : { id, ...salesManagerQuotationScope() };
-  const quotation = await prisma.rfqQuotation.findFirst({ where: scope, include: { createdBy: { select: { fullName: true } }, costBreakdown: { select: { exchangeRateUsd: true } } } });
+  const quotation = await prisma.rfqQuotation.findFirst({ where: scope, include: {
+    createdBy: { select: { fullName: true } },
+    costBreakdown: { select: { exchangeRateUsd: true } },
+    costingProfile: { select: { bomJson: true } },
+  } });
   if (!quotation) { response.status(404).json({ error: "RFQ not found" }); return; }
   try {
     const savedPresentation = quotationExportPresentationFromSnapshot(quotation.costingProfileSnapshotJson);
@@ -2192,7 +2380,9 @@ router.get("/:id/export-pdf", async (request: AuthenticatedRequest, response) =>
       projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson),
       customerNotes: quotation.customerNotes ?? customerNotesFromSnapshot(quotation.costingProfileSnapshotJson),
       vatRate: multiItemQuote?.vatRate ?? vatRateFromSnapshot(quotation.costingProfileSnapshotJson),
-      items: multiItemQuote ? exportItemsForCustomer(multiItemQuote.items, multiItemQuote.orderDiscountPercent) : undefined,
+      orderDiscountPercent: multiItemQuote?.orderDiscountPercent ?? 0,
+      productCode: multiItemQuote ? undefined : catalogProductCodeFromProfileBom(quotation.costingProfile?.bomJson),
+      items: multiItemQuote ? await exportItemsForCustomer(multiItemQuote.items, multiItemQuote.orderDiscountPercent) : undefined,
       legalTerms: legalTermsFromSnapshot(quotation.costingProfileSnapshotJson), quoteValidityDays: salesTerms.quoteValidityDays,
       approvalStatus: quotation.approvalStatus,
     });
@@ -2219,7 +2409,11 @@ router.get("/:id/export-xlsx", async (request: AuthenticatedRequest, response) =
     ? { id, createdByUserId: request.auth!.userId }
     : { id, ...salesManagerQuotationScope() };
   const quotation = await prisma.rfqQuotation.findFirst({
-    where: scope, include: { createdBy: { select: { fullName: true } }, costBreakdown: { select: { exchangeRateUsd: true } } },
+    where: scope, include: {
+      createdBy: { select: { fullName: true } },
+      costBreakdown: { select: { exchangeRateUsd: true } },
+      costingProfile: { select: { bomJson: true } },
+    },
   });
   if (!quotation) { response.status(404).json({ error: "RFQ not found" }); return; }
   try {
@@ -2248,7 +2442,9 @@ router.get("/:id/export-xlsx", async (request: AuthenticatedRequest, response) =
       freightVnd: savedPresentation.freightVnd, insuranceVnd: savedPresentation.insuranceVnd,
       otherCifFeesVnd: savedPresentation.otherCifFeesVnd,
       vatRate: multiItemQuote?.vatRate ?? vatRateFromSnapshot(quotation.costingProfileSnapshotJson),
-      items: multiItemQuote ? exportItemsForCustomer(multiItemQuote.items, multiItemQuote.orderDiscountPercent) : undefined,
+      orderDiscountPercent: multiItemQuote?.orderDiscountPercent ?? 0,
+      productCode: multiItemQuote ? undefined : catalogProductCodeFromProfileBom(quotation.costingProfile?.bomJson),
+      items: multiItemQuote ? await exportItemsForCustomer(multiItemQuote.items, multiItemQuote.orderDiscountPercent) : undefined,
       projectName: projectNameFromSnapshot(quotation.costingProfileSnapshotJson),
       customerNotes: quotation.customerNotes ?? customerNotesFromSnapshot(quotation.costingProfileSnapshotJson),
       legalTerms: legalTermsFromSnapshot(quotation.costingProfileSnapshotJson), quoteValidityDays: salesTerms.quoteValidityDays,
@@ -2304,16 +2500,16 @@ const decideQuotation = async (request: AuthenticatedRequest, response: Response
         if (!snapshot) throw Object.assign(new Error("Multi-item quotation snapshot is required to adjust discounts"), { statusCode: 409 });
         const orderDiscountPercent = changes.orderDiscountPercent;
         if (typeof orderDiscountPercent !== "number" || !Number.isFinite(orderDiscountPercent)
-          || orderDiscountPercent < 0 || orderDiscountPercent > 99 || changes.items.length !== snapshot.items.length) {
+          || orderDiscountPercent >= 100 || changes.items.length !== snapshot.items.length) {
           throw Object.assign(new Error("Invalid order discount or item discount list"), { statusCode: 400 });
         }
         const discountById = new Map<string, number>();
         for (const change of changes.items) {
           if (!isRecord(change) || typeof change.id !== "string" || typeof change.lineDiscountPercent !== "number"
-            || !Number.isFinite(change.lineDiscountPercent) || change.lineDiscountPercent < 0 || change.lineDiscountPercent > 99
+            || !Number.isFinite(change.lineDiscountPercent) || change.lineDiscountPercent >= 100
             || Math.abs(change.lineDiscountPercent - Math.round(change.lineDiscountPercent * 10) / 10) > 1e-7
             || discountById.has(change.id)) {
-            throw Object.assign(new Error("Each item discount must have a unique id and a value from 0% to 99% in 0.1% increments"), { statusCode: 400 });
+            throw Object.assign(new Error("Each item price adjustment must have a unique id and leave a positive quoted price, in 0.1% increments"), { statusCode: 400 });
           }
           discountById.set(change.id, change.lineDiscountPercent);
         }
@@ -2331,7 +2527,7 @@ const decideQuotation = async (request: AuthenticatedRequest, response: Response
         const discountReason = typeof changes.discountReason === "string" ? changes.discountReason.trim().slice(0, 500)
           : current.discountReason ?? "";
         if (hasQuotationDiscount(items, orderDiscountPercent) && !discountReason) {
-          throw Object.assign(new Error("A discount reason is required when any line or order discount is greater than 0%"), { statusCode: 400 });
+          throw Object.assign(new Error("A reason is required when any item or order price adjustment is requested"), { statusCode: 400 });
         }
         const previousSnapshot = readRfqSnapshot(current.costingProfileSnapshotJson);
         const metadata = isRecord(previousSnapshot.metadata) ? previousSnapshot.metadata : {};
@@ -2347,7 +2543,7 @@ const decideQuotation = async (request: AuthenticatedRequest, response: Response
             items, subtotalVnd: totals.subtotalVnd, vatRate: totals.vatRate, vatVnd: totals.vatVnd, grandTotalVnd: totals.grandTotalVnd },
         };
         const previousDiscounts = { orderDiscountPercent: current.orderDiscountPercent,
-          items: snapshot.items.map((item) => ({ id: item.id, lineDiscountPercent: item.lineDiscountPercent ?? Math.max(0, (1 - item.multiplier) * 100) })) };
+          items: snapshot.items.map((item) => ({ id: item.id, lineDiscountPercent: item.lineDiscountPercent ?? roundPercent((1 - item.multiplier) * 100) })) };
         const nextVersion = incrementQuoteVersion(current.quoteVersion);
         const now = new Date();
         await ensureImmutableVersionSnapshot(tx, { quotationId: id, version: current.quoteVersion,
@@ -2788,8 +2984,8 @@ async function calculateMultiItemRows(
   if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 50) throw new TypeError("items must contain between 1 and 50 products");
   const orderDiscountPercent = orderDiscountPercentValue === undefined ? 0 : orderDiscountPercentValue;
   if (typeof orderDiscountPercent !== "number" || !Number.isFinite(orderDiscountPercent)
-    || orderDiscountPercent < 0 || orderDiscountPercent > 99) {
-    throw new TypeError("orderDiscountPercent must be between 0 and 99");
+    || orderDiscountPercent >= 100) {
+    throw new TypeError("orderDiscountPercent must be less than 100 so the quoted price remains positive");
   }
   const inputs = rawItems.map((value, index) => {
     if (!isRecord(value)) throw new TypeError(`items[${index}] must be an object`);
@@ -2943,7 +3139,7 @@ async function calculateMultiItemRows(
       description: displayName, thicknessMm: dimensions?.thicknessMm ?? profile.thicknessMm, widthMm: dimensions?.widthMm ?? profile.widthMm, lengthMm: dimensions?.lengthMm ?? profile.lengthMm,
       finishingOption, quantity, quantityUnit: profile.unit ?? "m²", multiplier, lineDiscountPercent, baselineCostPriceRatio: baselineRatio,
       baseUnitPrice: roundVND(baseUnitPrice), quotedUnitPrice: roundVND(quotedUnitPrice), subtotalAmountVnd: roundVND(quotedUnitPrice * quantity),
-      lineDiscountAmountVnd: roundVND(Math.max(0, baseUnitPrice * quantity - quotedUnitPrice * quantity)),
+      lineDiscountAmountVnd: roundVND(baseUnitPrice * quantity - quotedUnitPrice * quantity),
       directMaterialCostVnd: roundVND(directMaterialCostVnd), factoryCostVnd: roundVND(factoryCostVnd),
       internalNotes: typeof source.internalNotes === "string" ? source.internalNotes.trim().slice(0, 1000) : "",
       customerNotes: typeof source.customerNotes === "string" ? source.customerNotes.trim().slice(0, 500)
@@ -3183,7 +3379,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
     || typeof multiplier !== "number" || !Number.isFinite(multiplier) || multiplier <= 0) {
     response.status(400).json({ error: "customerName, productProfileCode (or custom spec) and positive quantity and salesMultiplier are required" }); return;
   }
-  if (multiplier < 1) parseLineDiscountPercent((1 - multiplier) * 100);
+  if (multiplier !== 1) parseLineDiscountPercent((1 - multiplier) * 100);
   const profile = isCustomSpec ? customMatch?.profile ?? null
     : await prisma.productCostingProfile.findFirst({ where: { profileCode, sourceWorkbook: { in: [...TDSW_RUNTIME_WORKBOOKS] }, status: "ACTIVE", isActive: true } });
   if (!profile) {
@@ -3239,7 +3435,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
   const linePrice = quote.unitPriceVnd;
   const orderDiscountPercent = orderDiscountPercentFromInput(body.orderDiscountPercent);
   const discountReason = discountReasonFromInput(body.discountReason,
-    multiplier < 1 || orderDiscountPercent > 0);
+    multiplier !== 1 || orderDiscountPercent !== 0);
   const vatRate = normalizedVatRate(body.vatRate ?? 0.08);
   const lineSubtotalVnd = roundVND(linePrice * quantity);
   const orderDiscountAmountVnd = roundVND(lineSubtotalVnd * orderDiscountPercent / 100);
@@ -3300,9 +3496,9 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
       salesTermsPresetId: salesTermsPresetSelection(body.salesTermsPresetId, salesTermsPresetId) },
     versionSnapshots: masterVersionSnapshot,
     quotation: { profileCode: profile.profileCode, productCategory: profile.productCategory, productName: profile.productName, baseTargetPriceVnd,
-      salesMultiplier: effectiveMultiplier, proposedPriceVnd: price, discountPercent: Math.max(0, (1 - effectiveMultiplier) * 100),
-      discountAmountVnd: Math.max(0, (baseTargetPriceVnd * quantity) - totalValue),
-      lineDiscountPercent: Math.max(0, (1 - multiplier) * 100), lineSubtotalVnd, subtotalVnd: totalValue,
+      salesMultiplier: effectiveMultiplier, proposedPriceVnd: price, discountPercent: (1 - effectiveMultiplier) * 100,
+      discountAmountVnd: (baseTargetPriceVnd * quantity) - totalValue,
+      lineDiscountPercent: (1 - multiplier) * 100, lineSubtotalVnd, subtotalVnd: totalValue,
       profileVersion: profile.profileVersion, unit: profile.unit, quantity, sourceWorkbook: profile.sourceWorkbook, sourceWorksheet: profile.sourceWorksheet, sourceRow: profile.sourceRow,
       sourceCurrency: profile.sourceCurrency, sourceExchangeRate: profile.sourceExchangeRate,
       baselineCostVnd: profile.baselineCostVnd, baselineCostUsd: profile.baselineCostUsd,
@@ -3312,7 +3508,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
     profileSnapshot: { bom: JSON.parse(profile.bomJson), calculation: JSON.parse(profile.calculationJson) }, costBreakdown,
   };
   const rfqCode = `TDSW-${now.getUTCFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
-  const quotation = await prisma.$transaction(async (tx) => {
+  const { quotation, duplicateNotification } = await prisma.$transaction(async (tx) => {
     const created = await tx.rfqQuotation.create({ data: {
       rfqCode, customerName, productCategory: customInput?.productCategory ?? profile.productCategory,
       specType: customInput?.structureType ?? profile.structureType ?? profile.productCategory,
@@ -3338,8 +3534,9 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
       })), ...(customInput ? [createProductDimensionBomItem(customInput.dimensions, quantity)] : [])] },
       costBreakdown: { create: costBreakdown },
     } });
-    if (duplicateWarning) await createDuplicateWarningNotifications(
-      tx, created, customerName, duplicateWarning, duplicateWarningRecipients, now);
+    const duplicateNotification = duplicateWarning
+      ? await createDuplicateWarningNotifications(tx, created, customerName, duplicateWarning, duplicateWarningRecipients, now)
+      : null;
     await tx.rfqStatusLog.create({ data: { rfqId: created.id, fromDepartment: "SALES", toDepartment: initialStage, entryTime: now,
       actionType: "STAGE_START", actionNote: customSpecPending
         ? "CUSTOM_SPEC_PENDING: provisional price from nearest configured workbook profile; Technical BOM review required"
@@ -3351,7 +3548,7 @@ async function createFromWorkbookProfile(request: AuthenticatedRequest, response
     await tx.rfqVersionHistory.create({ data: { quotationId: created.id, version: created.quoteVersion,
       changedByUserId: request.auth!.userId, changeNote: "Workbook costing profile baseline snapshot",
       snapshotJson: stringifyWithBigInt(versionSnapshot) } });
-    return created;
+    return { quotation: created, duplicateNotification };
   });
   logger.info({ event: "RFQ_CREATED_WORKBOOK_SNAPSHOT", rfqId: quotation.id, rfqCode: quotation.rfqCode,
     profileCode: profile.profileCode, profileVersion: profile.profileVersion, sourceWorkbook: profile.sourceWorkbook,
@@ -3435,7 +3632,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         orderDiscountPercent, duplicateWarning, manualReviewRequired: true, calculated: false,
         pricingNote: "No automatic price was calculated because required master data is incomplete." },
         quotation: { items, requestedSalesMultiplier: salesMultiplier } };
-      const created = await prisma.$transaction(async (tx) => {
+      const { quotation: created, duplicateNotification } = await prisma.$transaction(async (tx) => {
         const quotation = await tx.rfqQuotation.create({ data: {
           rfqCode, customerName, productCategory: items.length === 1 ? items[0].productFamily : "MULTI_ITEM",
           specType: items.length === 1 ? items[0].productSpec : "MIXED",
@@ -3453,12 +3650,13 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
         const note = `MANUAL_REVIEW_REQUIRED: missing costing data; no price calculated; items=${items.length}`;
         await tx.rfqStatusLog.create({ data: { rfqId: quotation.id, fromDepartment: "SALES", toDepartment: "TECHNICAL", entryTime: now,
           actionType: "STAGE_START", actionNote: note, actionByUserId: request.auth!.userId } });
-        if (duplicateWarning) await createDuplicateWarningNotifications(
-          tx, quotation, customerName, duplicateWarning, duplicateWarningRecipients, now);
+        const duplicateNotification = duplicateWarning
+          ? await createDuplicateWarningNotifications(tx, quotation, customerName, duplicateWarning, duplicateWarningRecipients, now)
+          : null;
         const versionSnapshot = stringifyWithBigInt({ ...snapshot, quotation });
         await tx.rfqVersionHistory.create({ data: { quotationId: quotation.id, version: quotation.quoteVersion,
           changedByUserId: request.auth!.userId, changeNote: "Yêu cầu xử lý thủ công; chưa tính giá do thiếu dữ liệu cấu hình.", snapshotJson: versionSnapshot } });
-        return quotation;
+        return { quotation, duplicateNotification };
       });
       logger.info({ event: "RFQ_MANUAL_REVIEW_REQUEST_CREATED", rfqId: created.id, rfqCode: created.rfqCode,
         itemCount: items.length, currentStageDepartment: "TECHNICAL", assignedManagerId: technicalManagerId,
@@ -3567,7 +3765,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
           componentName: accessory.itemName, costCategory: "HARDWARE_VTP", quantityPerSqm: accessory.quantity, yieldFactor: 1,
           unitCostVnd: accessory.unitPriceVnd, totalCostVnd: accessory.totalCostVnd })),
       ];
-      const created = await prisma.$transaction(async (tx) => {
+      const { quotation: created, duplicateNotification } = await prisma.$transaction(async (tx) => {
         const quotation = await tx.rfqQuotation.create({ data: {
           rfqCode, customerName, productCategory: "MULTI_ITEM", specType: "MIXED", woodFaceType: "MULTI",
           areaSqm: 1, quantity: 1, quantityUnit: "LOT", costingProfileCode: null,
@@ -3586,8 +3784,9 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
           actionType: "STAGE_START", actionNote: `${customSpecPending ? "CUSTOM_SPEC_PENDING: " : ""}Multi-item RFQ created (${items.length} items); approval=${approvalStatus}`, actionByUserId: request.auth!.userId } });
         await tx.rfqVersionHistory.create({ data: { quotationId: quotation.id, version: quotation.quoteVersion, changedByUserId: request.auth!.userId,
           changeNote: "Initial multi-item RFQ snapshot", snapshotJson: stringifyWithBigInt({ ...versionSnapshot, quotation }) } });
-        if (duplicateWarning) await createDuplicateWarningNotifications(
-          tx, quotation, customerName, duplicateWarning, duplicateWarningRecipients, now);
+        const duplicateNotification = duplicateWarning
+          ? await createDuplicateWarningNotifications(tx, quotation, customerName, duplicateWarning, duplicateWarningRecipients, now)
+          : null;
         if (hasQuotationDiscount(items, orderDiscountPercent)) {
           await tx.rfqDiscountAudit.create({ data: { quotationId: quotation.id, actorUserId: request.auth!.userId,
             actorRole: request.auth!.role, action: "SALES_SUBMITTED",
@@ -3595,7 +3794,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
               id: item.id, lineDiscountPercent: item.lineDiscountPercent ?? 0,
             })) }), discountReason } });
         }
-        return quotation;
+        return { quotation, duplicateNotification };
       });
       logger.info({ event: "RFQ_CREATED_COSTING_SNAPSHOT", rfqId: created.id, rfqCode: created.rfqCode, itemCount: items.length,
         directMaterialCostVnd: weightedMaterialCost, factoryCostVnd: weightedCost, baseTargetPriceVnd: weightedBasePrice,
@@ -3626,7 +3825,7 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
     if (typeof multiplier !== "number" || !Number.isFinite(multiplier) || multiplier <= 0) {
       throw new TypeError("salesMultiplier must be a positive number");
     }
-    if (multiplier < 1) parseLineDiscountPercent((1 - multiplier) * 100);
+    if (multiplier !== 1) parseLineDiscountPercent((1 - multiplier) * 100);
     const createdAt = new Date();
     const estimateDeadline = estimateSlaDeadlineFrom(createdAt);
     const projectName = typeof body.projectName === "string" ? body.projectName.trim().slice(0, 200) : null;
@@ -3717,8 +3916,8 @@ router.post("/create", idempotencyKey(), async (request: AuthenticatedRequest, r
           projectName, customerType, quotationExportPresentation,
           baseTargetPriceVnd: costing.baseTargetPriceVnd,
           salesMultiplier: multiplier, proposedPriceVnd,
-          discountPercent: Math.max(0, (1 - multiplier) * 100),
-          discountAmountVnd: Math.max(0, (costing.baseTargetPriceVnd - proposedPriceVnd) * (body.areaSqm as number)),
+          discountPercent: (1 - multiplier) * 100,
+          discountAmountVnd: (costing.baseTargetPriceVnd - proposedPriceVnd) * (body.areaSqm as number),
           salesTerms, paymentTermsReason, legalTerms: legalTermsFromSalesTerms(salesTerms), discountReason,
         }, masterVersionSnapshot),
         salesMultiplier: multiplier,
@@ -4301,8 +4500,8 @@ router.post("/:id/revise", idempotencyKey(), async (request: AuthenticatedReques
             salesTerms, paymentTermsReason, legalTerms: legalTermsFromSalesTerms(salesTerms),
             baseTargetPriceVnd: costing.baseTargetPriceVnd,
             salesMultiplier: revisedSalesMultiplier, proposedPriceVnd,
-            discountPercent: Math.max(0, (1 - revisedSalesMultiplier) * 100),
-            discountAmountVnd: Math.max(0, (costing.baseTargetPriceVnd - proposedPriceVnd) * revisedAreaSqm) }, masterVersionSnapshot),
+            discountPercent: (1 - revisedSalesMultiplier) * 100,
+            discountAmountVnd: (costing.baseTargetPriceVnd - proposedPriceVnd) * revisedAreaSqm }, masterVersionSnapshot),
         woodFaceType: revisedWoodFaceType, subFramePackage: frame === "NONE" ? null : frame,
         areaSqm: revisedAreaSqm, salesMultiplier: revisedSalesMultiplier,
         calculatedFactoryCost: breakdown.factoryCostPerSqm, proposedPriceVnd, quoteVersion: nextVersion,

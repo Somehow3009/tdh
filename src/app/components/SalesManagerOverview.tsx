@@ -3,10 +3,12 @@
 import { friendlyErrorMessage } from "../lib/friendlyErrors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ActionIcon from "./ActionIcon";
+import HelpTooltip from "./HelpTooltip";
 import MoneyDisclosure from "./MoneyDisclosure";
 import { roundPercent } from "../../server/services/mathUtils";
 import { useLiveRefresh } from "../lib/liveRefresh";
 import AnalyticsCharts, { type AnalyticsData } from "./AnalyticsCharts";
+import { formatBusinessMultiplier, getMultiplierNote } from "../lib/salesMultiplier";
 
 type Summary = AnalyticsData & {
   kpiSummary: { totalRfqs: number };
@@ -75,19 +77,19 @@ export default function SalesManagerOverview({ onOpenApproval }: { onOpenApprova
     </div> : data && <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="truncate text-xs text-slate-500">Giá trị đang xử lý</p>
+          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Giá trị đang xử lý<HelpTooltip text="Tổng giá trị báo giá đang xử lý hoặc đã duyệt; chưa đồng nghĩa với doanh thu đã chốt."/></p>
           <MoneyDisclosure value={salesMetrics?.pipelineForecastVnd ?? 0} className="mt-1 text-xl font-semibold text-slate-900"/>
         </article>
         <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="truncate text-xs text-slate-500">Doanh thu đã chốt</p>
+          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Doanh thu đã chốt<HelpTooltip text="Giá trị báo giá đã có kết quả WIN."/></p>
           <MoneyDisclosure value={salesMetrics?.recognizedRevenueVnd ?? 0} className="mt-1 text-xl font-semibold text-slate-900"/>
         </article>
         <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="truncate text-xs text-slate-500">Tỷ lệ chốt</p>
+          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Tỷ lệ chốt<HelpTooltip text="Số báo giá WIN chia cho tổng WIN và LOST."/></p>
           <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{roundPercent(salesMetrics?.winRatePercent ?? 0).toFixed(2)}%</p>
         </article>
         <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="truncate text-xs text-slate-500">Tổng số báo giá</p>
+          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Tổng số báo giá<HelpTooltip text="Số báo giá được tính trong phạm vi dữ liệu của Sales."/></p>
           <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{(data?.kpiSummary.totalRfqs ?? 0).toLocaleString("vi-VN")}</p>
         </article>
       </div>
@@ -97,8 +99,7 @@ export default function SalesManagerOverview({ onOpenApproval }: { onOpenApprova
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <div>
-            <h3 className="font-semibold text-slate-900">Báo giá chờ duyệt</h3>
-            <p className="mt-1 text-xs text-slate-500">Các yêu cầu đang chờ Giám đốc Điều hành và Kinh doanh xử lý.</p>
+            <h3 className="flex items-center gap-2 font-semibold text-slate-900">Báo giá chờ duyệt<HelpTooltip text="Mở từng báo giá để xem lý do, kiểm tra hệ số kinh doanh và phê duyệt hoặc yêu cầu chỉnh sửa."/></h3>
           </div>
           <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs tabular-nums text-amber-800">{data?.discountApprovals.length ?? 0}</span>
         </header>
@@ -106,7 +107,7 @@ export default function SalesManagerOverview({ onOpenApproval }: { onOpenApprova
           {data?.discountApprovals.map((quote) => <div key={quote.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0">
               <p className="font-mono text-sm font-semibold text-slate-800">{quote.rfqCode}</p>
-              <p className="truncate text-xs text-slate-500">{quote.customerName} · ×{quote.salesMultiplier.toFixed(2)}</p>
+              <p className="truncate text-xs text-slate-500">{quote.customerName} · Hệ số {formatBusinessMultiplier(quote.salesMultiplier)} · {getMultiplierNote(quote.salesMultiplier).label}</p>
             </div>
             <div className="flex shrink-0 items-center gap-3">
               <MoneyDisclosure value={quote.proposedPriceVnd * quote.areaSqm} className="text-sm font-medium"/>

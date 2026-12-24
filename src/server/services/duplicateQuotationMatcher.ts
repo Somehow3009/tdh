@@ -8,6 +8,7 @@ export type DuplicateQuotationCandidate = {
   customerName: string;
   items: readonly unknown[];
   fallbackProfileCode?: string | null;
+  dealStatus?: string | null;
 };
 
 export type DuplicateQuotationMatch = {
@@ -15,6 +16,19 @@ export type DuplicateQuotationMatch = {
   rfqCode: string;
   matchPercent: number;
   customerSimilarity: number;
+  itemMatches: DuplicateItemComparison[];
+};
+
+export type DuplicateItemComparison = {
+  requestedProductCode: string;
+  requestedDescription: string;
+  requestedQuantity: number | null;
+  requestedQuantityUnit: string;
+  matchedProductCode?: string;
+  matchedDescription?: string;
+  matchedQuantity?: number | null;
+  matchedQuantityUnit?: string;
+  similarity?: number;
 };
 
 function normalizedText(value: string): string {
@@ -84,6 +98,10 @@ function itemIdentity(item: unknown): {
   candidates: string[];
   dimensions: [number, number, number] | null;
   hardAttributes: ProductHardAttributes;
+  productCode: string;
+  displayDescription: string;
+  quantity: number | null;
+  quantityUnit: string;
 } | null {
   if (!isRecord(item)) return null;
   const code = [item.productCode, item.profileCode, item.skuCode]
@@ -93,6 +111,7 @@ function itemIdentity(item: unknown): {
     item.finishingOption, item.structureType, item.woodSpecies,
     item.thicknessMm, item.widthMm, item.lengthMm,
   ].map(textValue).filter(Boolean).join(" ");
+  const displayDescription = [item.productSpec, item.description].map(textValue).filter(Boolean).join(" · ");
   const candidates = [code, description].filter(Boolean);
   const key = normalizedText(code || description);
   return key ? {
@@ -104,6 +123,10 @@ function itemIdentity(item: unknown): {
       finishing: normalizedText(textValue(item.finishingOption)),
       wood: normalizedText(textValue(item.woodSpecies ?? item.woodFaceType)),
     },
+    productCode: code || displayDescription,
+    displayDescription,
+    quantity: typeof item.quantity === "number" && Number.isFinite(item.quantity) ? item.quantity : null,
+    quantityUnit: textValue(item.quantityUnit),
   } : null;
 }
 
@@ -118,6 +141,7 @@ function distinctItemIdentities(items: readonly unknown[], fallbackProfileCode?:
     identities.set(normalizedText(code), {
       key: normalizedText(code), candidates: [code], dimensions: null,
       hardAttributes: { category: "", finishing: "", wood: "" },
+      productCode: code, displayDescription: "", quantity: null, quantityUnit: "",
     });
   }
   return [...identities.values()];
@@ -143,19 +167,36 @@ function itemSimilarity(
   return best;
 }
 
-function matchedItemCount(requested: ReturnType<typeof distinctItemIdentities>, existing: ReturnType<typeof distinctItemIdentities>): number {
+function matchDistinctItems(requested: ReturnType<typeof distinctItemIdentities>, existing: ReturnType<typeof distinctItemIdentities>) {
   const edges = requested.flatMap((item, requestedIndex) => existing.flatMap((candidate, existingIndex) => {
     const similarity = itemSimilarity(item, candidate);
-    return similarity >= ITEM_SIMILARITY_THRESHOLD ? [{ requestedIndex, existingIndex, similarity }] : [];
+    return similarity >= ITEM_SIMILARITY_THRESHOLD ? [{ requestedItem: item, existingItem: candidate, requestedIndex, existingIndex, similarity }] : [];
   })).sort((left, right) => right.similarity - left.similarity);
   const matchedRequested = new Set<number>();
   const matchedExisting = new Set<number>();
+  const matched = new Map<number, typeof edges[number]>();
   for (const edge of edges) {
     if (matchedRequested.has(edge.requestedIndex) || matchedExisting.has(edge.existingIndex)) continue;
     matchedRequested.add(edge.requestedIndex);
     matchedExisting.add(edge.existingIndex);
+    matched.set(edge.requestedIndex, edge);
   }
-  return matchedRequested.size;
+  return requested.map((item, requestedIndex): DuplicateItemComparison => {
+    const match = matched.get(requestedIndex);
+    return {
+      requestedProductCode: item.productCode,
+      requestedDescription: item.displayDescription,
+      requestedQuantity: item.quantity,
+      requestedQuantityUnit: item.quantityUnit,
+      ...(match ? {
+        matchedProductCode: match.existingItem.productCode,
+        matchedDescription: match.existingItem.displayDescription,
+        matchedQuantity: match.existingItem.quantity,
+        matchedQuantityUnit: match.existingItem.quantityUnit,
+        similarity: match.similarity,
+      } : {}),
+    };
+  });
 }
 
 export function findBestDuplicateQuotation(
@@ -167,15 +208,17 @@ export function findBestDuplicateQuotation(
   if (!customerName.trim() || requestedItems.length === 0) return null;
   let bestMatch: DuplicateQuotationMatch | null = null;
   for (const candidate of candidates) {
+    if (candidate.dealStatus === "WIN" || candidate.dealStatus === "LOST") continue;
     const customerSimilarity = fuzzyStringSimilarity(customerName, candidate.customerName);
     if (customerSimilarity < DUPLICATE_CUSTOMER_SIMILARITY_THRESHOLD) continue;
     const existingItems = distinctItemIdentities(candidate.items, candidate.fallbackProfileCode);
     if (existingItems.length === 0) continue;
-    const matchPercent = matchedItemCount(requestedItems, existingItems) / requestedItems.length;
+    const itemMatches = matchDistinctItems(requestedItems, existingItems);
+    const matchPercent = itemMatches.filter((item) => typeof item.similarity === "number").length / requestedItems.length;
     if (matchPercent < ITEM_COVERAGE_THRESHOLD) continue;
     if (!bestMatch || matchPercent > bestMatch.matchPercent
       || (matchPercent === bestMatch.matchPercent && customerSimilarity > bestMatch.customerSimilarity)) {
-      bestMatch = { rfqId: candidate.id, rfqCode: candidate.rfqCode, matchPercent, customerSimilarity };
+      bestMatch = { rfqId: candidate.id, rfqCode: candidate.rfqCode, matchPercent, customerSimilarity, itemMatches };
     }
   }
   return bestMatch;

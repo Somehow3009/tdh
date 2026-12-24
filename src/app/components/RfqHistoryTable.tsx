@@ -9,7 +9,7 @@ import { defaultIctDateRange, formatIctDate } from "../lib/dateTime";
 import RfqDetailShell from "./RfqDetailShell";
 import { notifyRfqUpdated, useLiveRefresh, useRfqDeepLink } from "../lib/liveRefresh";
 import type { MasterVersions } from "./MasterVersionBadges";
-import { roundPercent, roundVND } from "../../server/services/mathUtils";
+import { roundVND } from "../../server/services/mathUtils";
 import { canSalesManagerDecide } from "../../server/services/approvalPolicy";
 import { canReviseQuotationStatus, isClosedQuotationStatus } from "../../server/services/quotationPermissions";
 import { formatRfqHistoryQuantity } from "../lib/rfqHistoryFormat";
@@ -18,6 +18,7 @@ import ActionIcon from "./ActionIcon";
 import { createIdempotencyKey } from "../lib/idempotency";
 import { approvalStatusLabel, departmentLabelVi, statusBadgeClass } from "../lib/uiLabels";
 import ResponsiveColumnHeading from "./ResponsiveColumnHeading";
+import { formatBusinessMultiplier, getMultiplierNote } from "../lib/salesMultiplier";
 
 type Quotation = {
   id: string; rfqCode: string; customerName: string; customerType?: "INDIVIDUAL" | "COMPANY"; projectName?: string | null; masterVersions?: MasterVersions; costingProfileCode?: string | null; productCategory: string; specType: string;
@@ -34,6 +35,11 @@ type Quotation = {
 };
 type UserOption = { id: string; fullName: string; username: string };
 const money = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
+function priceDifferenceLabel(amount: number) {
+  if (amount > 0) return `−${money.format(roundVND(amount))} ₫`;
+  if (amount < 0) return `+${money.format(roundVND(Math.abs(amount)))} ₫`;
+  return `${money.format(0)} ₫`;
+}
 const apiHeaders = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}` });
 function rowQuantityLabel(row: Quotation): string {
   return formatRfqHistoryQuantity(row.productCategory, row.items, row.areaSqm);
@@ -51,7 +57,7 @@ function compactApprovalLabel(status: string) {
     PENDING_PRICING: "Chờ Báo giá",
     PENDING_EXEC: "Chờ Tổng Giám đốc",
     PENDING_PRICING_AND_EXEC: "Chờ nhiều cấp",
-    REJECTED: "Cần chỉnh sửa",
+    REJECTED: "Đã từ chối",
     AUTO_APPROVED: "Tự động duyệt",
     APPROVED: "Đã duyệt",
     WON: "Đã chốt",
@@ -357,7 +363,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
        return <RfqDetailShell label={`Tổng quan báo giá ${row.rfqCode}`} title={`${row.rfqCode} · Tổng quan`} subtitle={row.customerName} version={row.quoteVersion} status={row.approvalStatus} masterVersions={row.masterVersions} activeTab="overview" onTabChange={() => undefined} availableTabs={["overview"]} onClose={() => { setSummaryId(null); setSummaryDetail(null); }}
         footer={isSales ? <div className="flex flex-wrap items-center justify-end gap-2">{canExport ? <button onClick={() => setDocumentPreview({ id: row.id, code: row.rfqCode, kind: "pdf", details: { customerName: row.customerName, productCategory: row.productCategory, specType: row.specType, woodFaceType: row.woodFaceType, areaSqm: row.areaSqm, proposedPriceVnd: row.proposedPriceVnd } })} className="inline-flex items-center gap-2 rounded-lg bg-tdh-700 px-4 py-2.5 text-sm font-semibold text-white"><ActionIcon name="pdf"/>Xem PDF</button> : row.approvalStatus === "UNCONFIGURED" ? <span className="text-sm font-medium text-amber-800">Đang xử lý thủ công; chưa có giá để xuất</span> : canShowPending ? <span className="text-sm font-medium text-amber-800">Chờ hoàn tất phê duyệt để xuất Báo giá</span> : null}</div> : undefined}>
          <div className="grid gap-3 sm:grid-cols-2"><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Hạng mục</p><p className="mt-1 font-medium">{rowProductLabel(row)}</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Loại khách hàng</p><p className="mt-1 font-medium">{row.customerType === "INDIVIDUAL" ? "Cá nhân" : "Doanh nghiệp"}</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Số lượng / ĐVT</p><p className="mt-1 font-medium">{rowQuantityLabel(row)}</p></article>
-        {showFinancials && row.proposedPriceVnd !== undefined && <><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">{row.productCategory === "MULTI_ITEM" ? "Giá chào toàn đơn" : "Giá chào / m²"}</p><p className="mt-1 whitespace-nowrap font-semibold tabular-nums">{money.format(roundVND(row.proposedPriceVnd))} ₫</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">{row.productCategory === "MULTI_ITEM" ? "Giá niêm yết gốc toàn đơn" : "Giá niêm yết gốc / m²"}</p><p className="mt-1 whitespace-nowrap font-semibold tabular-nums">{money.format(roundVND(row.baseTargetPriceVnd ?? (row.salesMultiplier ? row.proposedPriceVnd / row.salesMultiplier : row.proposedPriceVnd)))} ₫</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Hệ số kinh doanh · Chiết khấu</p><p className="mt-1 font-semibold tabular-nums">×{(row.salesMultiplier ?? 1).toFixed(2)} · {roundPercent(row.discountPercent ?? Math.max(0, (1 - (row.salesMultiplier ?? 1)) * 100)).toFixed(2)}%</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Giảm giá toàn đơn · Tổng giá trị</p><p className="mt-1 whitespace-nowrap font-semibold tabular-nums">{money.format(roundVND(row.discountAmountVnd ?? 0))} ₫ · {money.format(roundVND(row.proposedTotalVnd ?? row.proposedPriceVnd * row.areaSqm))} ₫</p></article></>}
+        {showFinancials && row.proposedPriceVnd !== undefined && <><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">{row.productCategory === "MULTI_ITEM" ? "Giá chào toàn đơn" : "Giá chào / m²"}</p><p className="mt-1 whitespace-nowrap font-semibold tabular-nums">{money.format(roundVND(row.proposedPriceVnd))} ₫</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">{row.productCategory === "MULTI_ITEM" ? "Giá niêm yết gốc toàn đơn" : "Giá niêm yết gốc / m²"}</p><p className="mt-1 whitespace-nowrap font-semibold tabular-nums">{money.format(roundVND(row.baseTargetPriceVnd ?? (row.salesMultiplier ? row.proposedPriceVnd / row.salesMultiplier : row.proposedPriceVnd)))} ₫</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Hệ số kinh doanh toàn đơn</p><p className="mt-1 font-semibold tabular-nums">{formatBusinessMultiplier(row.salesMultiplier ?? 1)}</p><p className="mt-1 text-xs text-slate-500">{getMultiplierNote(row.salesMultiplier ?? 1).label}</p></article><article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Chênh lệch so với giá gốc · Tổng giá trị</p><p className="mt-1 whitespace-nowrap font-semibold tabular-nums">{priceDifferenceLabel(row.discountAmountVnd ?? 0)} · {money.format(roundVND(row.proposedTotalVnd ?? row.proposedPriceVnd * row.areaSqm))} ₫</p></article></>}
          <article className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">Đang xử lý tại</p><p className="mt-1 font-medium">{row.completedAt ? "Hoàn tất" : departmentLabelVi(row.currentStageDepartment)}</p></article>{row.rejectionReason && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800 sm:col-span-2">Lý do phản hồi: {row.rejectionReason}</p>}</div>
       </RfqDetailShell>;
     })()}

@@ -6,9 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import { roundPercent, roundVND } from "../../server/services/mathUtils";
 import CostPriceRatioBadge from "./CostPriceRatioBadge";
 import ManufacturingProcessPipeline from "./ManufacturingProcessPipeline";
+import HelpTooltip from "./HelpTooltip";
+import { readApiJson } from "../lib/apiResponse";
 import RfqVersionHistoryPanel from "./RfqVersionHistoryPanel";
 import RfqDetailShell, { RfqDetailTab } from "./RfqDetailShell";
-import { notifyRfqUpdated, useLiveRefresh } from "../lib/liveRefresh";
+import { notifyRfqUpdated, openRfqFromNotification, useLiveRefresh } from "../lib/liveRefresh";
 import { CurrencySelector, useCurrency } from "../lib/currency";
 import { confirmAction, notifyActionComplete } from "../lib/actionFeedback";
 import ActionIcon from "./ActionIcon";
@@ -16,6 +18,8 @@ import { canSalesManagerDecide } from "../../server/services/approvalPolicy";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/numberFormat";
 import { displayQuantityUnit } from "../../shared/quantityUnits";
+import { approvalStatusLabel } from "../lib/uiLabels";
+import { formatBusinessMultiplier, getMultiplierNote } from "../lib/salesMultiplier";
 
 type RatioAssessment = { ratioPercent: number; thresholdPercent: number; compliant: boolean; drivers: string[] };
 type ProcessStep = { id: string; title: string; description: string; amountVnd: number; amountKind: "stage-cost" | "cumulative-checkpoint" | "quote-price"; details: string[] };
@@ -23,6 +27,24 @@ type DiscountItem = {
   id: string; productCode: string; productSpec?: string; quantity: number; quantityUnit: string;
   lineDiscountPercent: number; multiplier?: number; baseUnitPrice?: number; quotedUnitPrice?: number;
   subtotalAmountVnd?: number; customerNotes?: string; internalNotes?: string;
+};
+type DiscountEdit = Omit<DiscountItem, "lineDiscountPercent"> & { businessMultiplier: string };
+type DuplicateWarning = {
+  rfqId?: string;
+  rfqCode?: string;
+  customerSimilarity?: number;
+  matchPercent?: number;
+  itemMatches?: Array<{
+    requestedProductCode: string;
+    requestedDescription: string;
+    requestedQuantity: number | null;
+    requestedQuantityUnit: string;
+    matchedProductCode?: string;
+    matchedDescription?: string;
+    matchedQuantity?: number | null;
+    matchedQuantityUnit?: string;
+    similarity?: number;
+  }>;
 };
 type Details = {
   id: string; rfqCode: string; customerName: string; productCategory: string; specType: string; woodFaceType: string;
@@ -34,11 +56,12 @@ type Details = {
   };
   vatRate?: 0 | 0.08 | 0.1; vatVnd?: number; grandTotalVnd?: number;
   internalNotes?: string | null; customerNotes?: string | null;
+  duplicateWarning?: DuplicateWarning;
   customerType?: "INDIVIDUAL" | "COMPANY"; projectName?: string | null; baseTargetPriceVnd?: number; proposedTotalVnd?: number; discountAmountVnd?: number; discountPercent?: number;
   costPriceRatioPercent?: number; grossMarginPercent?: number;
   approvalReason?: string;
   slaStatus: string; slaDeadline: string | null; approvalStatus: string; workflowStatus?: string; isCustomSpecPending?: boolean;
-  currentStageDepartment: string | null; completedAt: string | null;
+  currentStageDepartment: string | null; completedAt: string | null; dealStatus?: string | null;
   pricingApprovedAt?: string | null; executiveApprovedAt?: string | null;
   bomItems: Array<{ componentName: string; costCategory: string; thicknessMm: number | null; yieldFactor: number; netVolumeM3: number | null; grossVolumeM3: number | null; totalCostVnd: number }>;
   costBreakdown: Record<string, number> | null;
@@ -56,6 +79,18 @@ function detailQuantityLabel(detail: Details): string {
   return [...totals].map(([unit, quantity]) => `${formatCompactNumber(quantity, 2)} ${unit}`).join(" · ");
 }
 
+function formatPriceDifference(amount: number, formatMoney: (amount: number, exchangeRate?: number) => string, exchangeRate?: number): string {
+  if (amount > 0) return `−${formatMoney(amount, exchangeRate)}`;
+  if (amount < 0) return `+${formatMoney(Math.abs(amount), exchangeRate)}`;
+  return formatMoney(0, exchangeRate);
+}
+
+function approvalReasonLines(reason: string | undefined): string[] {
+  if (!reason?.includes(" → Cần ")) return [];
+  const triggerText = reason?.split(" → ")[0] ?? "";
+  return triggerText.split(";").map((line) => line.trim()).filter(Boolean);
+}
+
 export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quotationId: string; onClose: () => void }) {
   const { format: formatMoney } = useCurrency();
   const [detail, setDetail] = useState<Details | null>(null);
@@ -64,34 +99,37 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
   const [busy, setBusy] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
   const [tab, setTab] = useState<RfqDetailTab>("overview");
-  const [orderDiscountPercent, setOrderDiscountPercent] = useState(0);
+  const [orderBusinessMultiplier, setOrderBusinessMultiplier] = useState("1.00");
   const [discountReason, setDiscountReason] = useState("");
-  const [discountItems, setDiscountItems] = useState<DiscountItem[]>([]);
+  const [discountItems, setDiscountItems] = useState<DiscountEdit[]>([]);
   const [discountEditsDirty, setDiscountEditsDirty] = useState(false);
+  const [creatorNoticeBusy, setCreatorNoticeBusy] = useState(false);
+  const [creatorNoticeSent, setCreatorNoticeSent] = useState(false);
 
   const refresh = useCallback(async () => {
     const token = sessionStorage.getItem("tdh_access_token") ?? "";
     const response = await fetch(`/api/v1/quotations/${quotationId}/costing-details`, { headers: { Authorization: `Bearer ${token}` } });
-    const body = await response.json();
+    const body = await readApiJson<Details & { error?: string }>(response);
     if (!response.ok) throw new Error(body.error ?? "Không tải được báo giá");
     const loaded = body as Details;
     setDetail(loaded);
-    setOrderDiscountPercent(loaded.orderDiscountPercent ?? 0);
+    setOrderBusinessMultiplier(formatBusinessMultiplier(1 - (loaded.orderDiscountPercent ?? 0) / 100));
     setDiscountReason(loaded.discountReason ?? "");
     setDiscountItems((loaded.items ?? []).filter((item): item is DiscountItem => typeof item.id === "string")
-      .map((item) => ({ ...item, lineDiscountPercent: item.lineDiscountPercent ?? Math.max(0, (1 - (item.multiplier ?? 1)) * 100) })));
+      .map((item) => ({ ...item, businessMultiplier: formatBusinessMultiplier(typeof item.lineDiscountPercent === "number"
+        ? 1 - item.lineDiscountPercent / 100 : item.multiplier ?? 1) })));
     setDiscountEditsDirty(false);
     setError("");
   }, [quotationId]);
-  useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))); }, [refresh]);
-  useLiveRefresh(() => refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))));
+  useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); setCreatorNoticeSent(false); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))); }, [refresh]);
+  useLiveRefresh(() => refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))), 4_000, !discountEditsDirty);
 
   async function decide(decision: "APPROVE" | "REJECT") {
     const reason = decision === "REJECT" ? rejectionReason.trim() : undefined;
     if (decision === "REJECT" && !reason) return;
-    if (!await confirmAction(decision === "APPROVE" ? `Phê duyệt báo giá ${detail?.rfqCode ?? "này"}?` : `Gửi yêu cầu Sales chỉnh sửa ${detail?.rfqCode ?? "này"}?`, {
-      title: decision === "APPROVE" ? "Phê duyệt báo giá" : "Yêu cầu chỉnh sửa",
-      confirmLabel: decision === "APPROVE" ? "Phê duyệt" : "Gửi yêu cầu",
+    if (!await confirmAction(decision === "APPROVE" ? `Phê duyệt báo giá ${detail?.rfqCode ?? "này"}?` : `Từ chối báo giá ${detail?.rfqCode ?? "này"} và kết thúc luồng duyệt?`, {
+      title: decision === "APPROVE" ? "Phê duyệt báo giá" : "Từ chối báo giá",
+      confirmLabel: decision === "APPROVE" ? "Phê duyệt" : "Từ chối",
       danger: decision === "REJECT",
     })) return;
     const previous = detail;
@@ -103,33 +141,66 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
         ...(decision === "APPROVE" && role === "EXECUTIVE" ? { executiveApprovedAt: now } : {}),
       });
     }
+
     setBusy(true); setError("");
     try {
       const discountChanges = decision === "APPROVE" && role === "SALES_MANAGER" && discountEditsDirty
-        ? { orderDiscountPercent, discountReason, items: discountItems.map(({ id, lineDiscountPercent }) => ({ id, lineDiscountPercent })) }
+        ? { orderDiscountPercent: 100 - Number(orderBusinessMultiplier) * 100, discountReason,
+          items: discountItems.map(({ id, businessMultiplier }) => ({ id, lineDiscountPercent: 100 - Number(businessMultiplier) * 100 })) }
         : undefined;
       const response = await fetch(`/api/v1/quotations/${quotationId}/approve`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? ""}` }, body: JSON.stringify({ decision, ...(reason ? { reason } : {}), ...(discountChanges ? { discountChanges } : {}) }) });
-      const body = await response.json(); if (!response.ok) throw new Error(body.error ?? "Không cập nhật được phê duyệt");
-      notifyRfqUpdated(); notifyActionComplete(decision === "APPROVE" ? "Đã ghi nhận phê duyệt báo giá thành công." : "Đã gửi yêu cầu chỉnh sửa báo giá."); onClose();
+      const body = await readApiJson<{ error?: string }>(response); if (!response.ok) throw new Error(body.error ?? "Không cập nhật được phê duyệt");
+      notifyRfqUpdated(); notifyActionComplete(decision === "APPROVE" ? "Đã ghi nhận phê duyệt báo giá thành công." : "Đã từ chối báo giá và kết thúc luồng duyệt."); onClose();
     } catch (cause) { if (previous) setDetail(previous); setError(friendlyErrorMessage(cause, "Không cập nhật được phê duyệt")); }
     finally { setBusy(false); }
+  }
+
+  async function notifyQuotationCreator() {
+    if (!detail || role !== "SALES_MANAGER" || creatorNoticeBusy || creatorNoticeSent) return;
+    if (!await confirmAction(`Gửi thông báo mẫu tới người tạo báo giá ${detail.rfqCode}? Trạng thái duyệt sẽ không thay đổi.`, {
+      title: "Nhắc người tạo kiểm tra báo giá trùng",
+      confirmLabel: "Gửi thông báo",
+    })) return;
+    setCreatorNoticeBusy(true);
+    setError("");
+    try {
+      const token = sessionStorage.getItem("tdh_access_token") ?? "";
+      const response = await fetch(`/api/v1/quotations/${encodeURIComponent(quotationId)}/duplicate-warning/notify-owner`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = await readApiJson<{ success?: boolean; alreadySent?: boolean; error?: string }>(response);
+      if (!response.ok) throw new Error(body.error ?? "Không gửi được thông báo cho người tạo.");
+      setCreatorNoticeSent(true);
+      setError("");
+    } catch (cause) {
+      setError(friendlyErrorMessage(cause, "Không gửi được thông báo cho người tạo."));
+    } finally {
+      setCreatorNoticeBusy(false);
+    }
   }
 
   const canApprove = (role === "SALES_MANAGER" && detail !== null && !detail.completedAt
     && canSalesManagerDecide(detail.approvalStatus, detail.currentStageDepartment))
     || (role === "EXECUTIVE" && ["PENDING_PRICING_AND_EXEC", "PENDING_EXEC"].includes(detail?.approvalStatus ?? ""))
     || (role === "PRICING_MANAGER" && detail?.approvalStatus === "PENDING_PRICING_AND_EXEC");
+  const managerCanAdjustFactors = canApprove && role === "SALES_MANAGER" && detail?.isMultiItem === true
+    && (detail.items?.some((item) => typeof item.id === "string") ?? false);
   const waitingForSalesStage = role === "SALES_MANAGER" && detail?.approvalStatus === "PENDING_SALES_MGR"
     && detail.currentStageDepartment !== "SALES" && !detail.completedAt;
-  const approvalReasons = detail?.approvalReason ? [detail.approvalReason] : [];
+  const hasPendingApproval = ["PENDING_SALES_MGR", "PENDING_EXEC", "PENDING_PRICING_AND_EXEC"].includes(detail?.approvalStatus ?? "");
+  const approvalReasons = hasPendingApproval ? approvalReasonLines(detail?.approvalReason) : [];
+  const approvalDestination = detail?.approvalStatus === "PENDING_SALES_MGR" ? "Giám đốc Điều hành và Kinh doanh"
+    : detail?.approvalStatus === "PENDING_EXEC" ? "Tổng Giám đốc"
+      : detail?.approvalStatus === "PENDING_PRICING_AND_EXEC" ? "Quản lý Báo giá và Tổng Giám đốc" : null;
   const discountRows = discountItems.map((item) => {
     const baseUnitPrice = item.baseUnitPrice ?? item.quotedUnitPrice ?? 0;
     const lineBaseVnd = roundVND(baseUnitPrice * item.quantity);
-    const quotedUnitPrice = roundVND(baseUnitPrice * (1 - item.lineDiscountPercent / 100));
+    const quotedUnitPrice = roundVND(baseUnitPrice * Number(item.businessMultiplier));
     const lineSubtotalVnd = roundVND(quotedUnitPrice * item.quantity);
     return {
       ...item, baseUnitPrice, quotedUnitPrice, lineBaseVnd, lineSubtotalVnd,
-      lineDiscountAmountVnd: Math.max(0, lineBaseVnd - lineSubtotalVnd),
+      lineDiscountAmountVnd: lineBaseVnd - lineSubtotalVnd,
     };
   });
   const discountTotals = {
@@ -137,116 +208,164 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     lineDiscountAmountVnd: discountRows.reduce((sum, item) => sum + item.lineDiscountAmountVnd, 0),
     lineDiscountedSubtotalVnd: discountRows.reduce((sum, item) => sum + item.lineSubtotalVnd, 0),
   };
-  const previewOrderDiscountAmountVnd = roundVND(discountTotals.lineDiscountedSubtotalVnd * orderDiscountPercent / 100);
-  const previewSubtotalVnd = Math.max(0, discountTotals.lineDiscountedSubtotalVnd - previewOrderDiscountAmountVnd);
+  const previewOrderDiscountAmountVnd = roundVND(discountTotals.lineDiscountedSubtotalVnd * (1 - Number(orderBusinessMultiplier)));
+  const previewSubtotalVnd = discountTotals.lineDiscountedSubtotalVnd - previewOrderDiscountAmountVnd;
   const previewVatVnd = roundVND(previewSubtotalVnd * (detail?.vatRate ?? 0.08));
   const previewGrandTotalVnd = previewSubtotalVnd + previewVatVnd;
-  const approvalMetrics = detail ? [
-    { label: detail.isMultiItem ? "Giá niêm yết gốc toàn đơn" : "Giá niêm yết gốc / đơn vị", value: formatMoney(detail.baseTargetPriceVnd ?? 0, detail.costBreakdown?.exchangeRateUsd) },
-    { label: detail.isMultiItem ? "Giá chào đề xuất toàn đơn" : "Giá chào đề xuất / đơn vị", value: formatMoney(detail.proposedPriceVnd, detail.costBreakdown?.exchangeRateUsd) },
-    { label: "Tổng giá trị đề xuất", value: formatMoney(detail.proposedTotalVnd ?? detail.proposedPriceVnd * detail.areaSqm, detail.costBreakdown?.exchangeRateUsd) },
-    { label: "Hệ số kinh doanh", value: `×${detail.salesMultiplier.toFixed(2)}` },
-    ...(role === "EXECUTIVE" ? [
-      { label: "Cost/Price (Giá vốn xưởng / Giá chào)", value: `${roundPercent(detail.costPriceRatioPercent ?? 0).toFixed(2)}%` },
-      { label: "Gross Margin (Lợi nhuận gộp / Giá chào)", value: `${roundPercent(detail.grossMarginPercent ?? 0).toFixed(2)}%` },
-    ] : []),
-  ] : [];
+  const hasPriceAdjustment = discountRows.some((item) => Math.abs(Number(item.businessMultiplier) - 1) > 1e-9)
+    || Math.abs(Number(orderBusinessMultiplier) - 1) > 1e-9
+    || Boolean(discountReason.trim());
+  const showDiscountReason = Boolean(discountReason.trim())
+    || (managerCanAdjustFactors && discountEditsDirty && hasPriceAdjustment);
+  const hasPaymentTermsReason = Boolean(detail?.paymentTermsReason?.trim());
+  const isBelowPaymentApprovalThreshold = Boolean(detail?.salesTerms?.paymentTermsEnabled)
+    && detail?.salesTerms?.deposit1Percent !== null
+    && detail?.salesTerms?.deposit1Percent !== undefined
+    && detail.salesTerms.deposit1Percent < 50;
+  const showPaymentApprovalCondition = isBelowPaymentApprovalThreshold
+    && (hasPendingApproval || hasPaymentTermsReason);
+  const showApprovalSummary = approvalReasons.length > 0 || showPaymentApprovalCondition
+    || hasPaymentTermsReason || (hasPendingApproval && showDiscountReason);
+  const summaryTotal = managerCanAdjustFactors
+    ? previewGrandTotalVnd
+    : detail?.proposedTotalVnd ?? (detail?.proposedPriceVnd ?? 0) * (detail?.areaSqm ?? 0);
+  const duplicateWarning = detail?.duplicateWarning;
+  const showDuplicateWarning = Boolean(duplicateWarning && duplicateWarning.rfqCode
+    && typeof duplicateWarning.customerSimilarity === "number" && typeof duplicateWarning.matchPercent === "number");
   return <RfqDetailShell label="Chi tiết" title={`${detail?.rfqCode ?? "Đang tải báo giá"} · Chi tiết`} subtitle={detail ? `${detail.customerName} · ${detail.productCategory} / ${detail.specType} / ${detail.woodFaceType}` : "Tổng Giám đốc"}
     version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
-    footer={<div className="flex flex-wrap items-center justify-between gap-3"><CurrencySelector />{canApprove && <div className="flex flex-1 flex-wrap items-center justify-end gap-2"><input aria-label="Lý do từ chối hoặc yêu cầu chỉnh sửa" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Ghi chú khi từ chối / yêu cầu sửa" className="min-w-56 rounded-lg border px-3 py-2.5 text-sm"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 font-semibold text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white"><ActionIcon name="check"/>Phê duyệt</button></div>}</div>}>
+    footer={<div className="flex flex-wrap items-center justify-between gap-3"><CurrencySelector />{canApprove && <div className="flex flex-1 flex-wrap items-center justify-end gap-2"><input aria-label="Lý do từ chối" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Nhập lý do từ chối" className="min-w-56 rounded-lg border px-3 py-2.5 text-sm"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 font-semibold text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white"><ActionIcon name="check"/>Phê duyệt</button></div>}</div>}>
     {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}
     {!detail && !error && <p className="text-sm text-slate-500">Đang tải dữ liệu…</p>}
     {detail && tab === "overview" && <div className="space-y-5">
-      {waitingForSalesStage && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Báo giá chưa đến công đoạn Sales để Sales Manager duyệt. Thông báo sẽ xuất hiện khi các công đoạn trước hoàn tất và báo giá được chuyển sang Sales.</p>}
-      {detail.isCustomSpecPending && <section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950">⚠️ Quy cách ngoài dải tiêu chuẩn — giá tham khảo; chờ P. Kỹ thuật xác nhận BOM trước khi phát hành báo giá.</section>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Khách hàng", detail.customerName], ["Diện tích / số lượng", detailQuantityLabel(detail)], ["Giá trị báo giá", `${formatMoney(detail.proposedTotalVnd ?? detail.proposedPriceVnd * detail.areaSqm, detail.costBreakdown?.exchangeRateUsd)}`], ["Trạng thái", detail.approvalStatus.replaceAll("_", " ")]].map(([label, value]) => <article key={label} className="rounded-xl border bg-slate-50 p-4"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-semibold text-slate-900">{value}</p></article>)}</div>
-      <CostPriceRatioBadge assessment={detail.ratioAssessment} />
-      {detail.salesTerms && <section aria-label="Điều khoản thanh toán" className="rounded-xl border border-slate-200 p-4">
-        <h3 className="font-semibold text-slate-900">Điều khoản thanh toán trong báo giá</h3>
-        {detail.salesTerms.paymentTermsEnabled
-          ? <p className="mt-2 text-sm text-slate-700">Tạm ứng {detail.salesTerms.deposit1Percent ?? 50}% khi ký hợp đồng; thanh toán phần còn lại trước khi giao hàng.</p>
-          : <p className="mt-2 text-sm text-slate-700">Không áp dụng điều khoản số 3 về thanh toán.</p>}
-        {detail.paymentTermsReason?.trim() && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><strong>Lý do xin tạm ứng dưới 40%:</strong> {detail.paymentTermsReason}</p>}
-      </section>}
-      {detail.discountReason?.trim() && <section aria-label="Lý do xin chiết khấu" className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-        <h3 className="font-semibold text-amber-950">Lý do xin chiết khấu</h3>
-        <p className="mt-2 whitespace-pre-wrap text-sm text-amber-900">{detail.discountReason}</p>
-      </section>}
-      {discountRows.length > 0 && <section aria-label="Phân tích chiết khấu" className="overflow-x-auto rounded-xl border border-slate-200">
-        <div className="border-b bg-slate-50 px-4 py-3">
-          <h3 className="font-semibold text-slate-900">Chiết khấu theo hạng mục và toàn đơn</h3>
-          <p className="mt-1 text-xs text-slate-600">Chiết khấu hạng mục được trừ trước; chiết khấu tổng đơn áp dụng trên số tiền sau đó. Chưa gồm phí giao hàng/CIF.</p>
+      {waitingForSalesStage && <p role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đến lượt Sales Manager duyệt.<HelpTooltip text="Sales Manager có thể quyết định khi các công đoạn trước hoàn tất và báo giá được chuyển sang Sales."/></p>}
+      {detail.isCustomSpecPending && <section role="status" className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950">Quy cách chờ Kỹ thuật xác nhận.<HelpTooltip text="Giá hiện tại chỉ để tham khảo; cần xác nhận BOM trước khi phát hành báo giá."/></section>}
+      <section aria-label="Tóm tắt báo giá" className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-900">Tóm tắt báo giá</h3>
         </div>
-        <table className="w-full min-w-[820px] text-left text-sm">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Khách hàng / dự án", `${detail.customerName}${detail.projectName ? ` · ${detail.projectName}` : ""}`], ["Diện tích / số lượng", detailQuantityLabel(detail)], ["Giá trị báo giá", formatMoney(summaryTotal, detail.costBreakdown?.exchangeRateUsd)], ["Trạng thái", approvalStatusLabel(detail.approvalStatus)]].map(([label, value]) => <article key={label} className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 break-words font-semibold text-slate-900">{value}</p></article>)}</div>
+      </section>
+      {showDuplicateWarning && duplicateWarning && <section aria-label="Cảnh báo báo giá gần trùng" className="rounded-xl border border-orange-300 bg-orange-50 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 font-semibold text-orange-950">Cảnh báo báo giá gần trùng<HelpTooltip text="Cảnh báo dựa trên tên khách hàng tương đồng ít nhất 85%, từng hạng mục khớp ít nhất 85% và độ bao phủ hạng mục từ 80%. Đây không phải điều kiện tự động chuyển tuyến duyệt."/></h3>
+            <p className="mt-1 text-sm text-orange-900">Đang đối chiếu với báo giá <strong>{duplicateWarning.rfqCode}</strong>.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {duplicateWarning.rfqId && <button type="button" onClick={() => openRfqFromNotification(duplicateWarning.rfqId!, "DETAIL")}
+              className="rounded-lg border border-orange-300 bg-white px-3 py-2 text-sm font-medium text-orange-900 hover:bg-orange-100">Mở báo giá đối chiếu</button>}
+            {role === "SALES_MANAGER" && detail.approvalStatus === "AUTO_APPROVED"
+              && detail.dealStatus !== "WIN" && detail.dealStatus !== "LOST" && <button type="button"
+                disabled={creatorNoticeBusy || creatorNoticeSent} onClick={() => void notifyQuotationCreator()}
+                className="rounded-lg border border-orange-700 bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                {creatorNoticeBusy ? "Đang gửi…" : creatorNoticeSent ? "Đã gửi nhắc" : "Gửi nhắc người tạo"}
+              </button>}
+          </div>
+        </div>
+        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          <p className="rounded-lg bg-white/80 px-3 py-2"><span className="text-slate-600">Tên khách hàng tương đồng</span><strong className="ml-2 tabular-nums">{(duplicateWarning.customerSimilarity! * 100).toFixed(1)}%</strong></p>
+          <p className="rounded-lg bg-white/80 px-3 py-2"><span className="text-slate-600">Tỷ lệ hạng mục khớp</span><strong className="ml-2 tabular-nums">{(duplicateWarning.matchPercent! * 100).toFixed(1)}%</strong></p>
+        </div>
+        {duplicateWarning.itemMatches && duplicateWarning.itemMatches.length > 0 && <div className="mt-3 overflow-x-auto rounded-lg border border-orange-200 bg-white">
+          <table className="w-full min-w-[700px] text-left text-xs">
+            <caption className="px-3 py-2 text-left font-semibold text-orange-950">Đối chiếu hạng mục của báo giá hiện tại với báo giá trùng</caption>
+            <thead className="bg-orange-100/70 text-orange-950"><tr>
+              <th className="px-3 py-2">Báo giá hiện tại</th><th className="px-3 py-2">Báo giá đối chiếu</th><th className="px-3 py-2 text-right">Độ khớp</th>
+            </tr></thead>
+            <tbody>{duplicateWarning.itemMatches.map((item, index) => <tr key={`${item.requestedProductCode}-${index}`} className="border-t border-orange-100">
+              <td className="px-3 py-2"><strong>{item.requestedProductCode}</strong>{item.requestedDescription && <span className="block text-slate-600">{item.requestedDescription}</span>}
+                {item.requestedQuantity !== null && <span className="block text-slate-500">{formatCompactNumber(item.requestedQuantity, 2)} {displayQuantityUnit(item.requestedQuantityUnit)}</span>}</td>
+              <td className="px-3 py-2">{item.matchedProductCode
+                ? <><strong>{item.matchedProductCode}</strong>{item.matchedDescription && <span className="block text-slate-600">{item.matchedDescription}</span>}
+                  {item.matchedQuantity !== null && item.matchedQuantity !== undefined && <span className="block text-slate-500">{formatCompactNumber(item.matchedQuantity, 2)} {displayQuantityUnit(item.matchedQuantityUnit ?? "")}</span>}</>
+                : <span className="text-slate-500">Không tìm thấy hạng mục tương ứng</span>}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{typeof item.similarity === "number" ? `${(item.similarity * 100).toFixed(1)}%` : "—"}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <p className="mt-2 text-xs text-orange-900">Cảnh báo để Sales Manager kiểm tra; hệ thống không tự thay đổi trạng thái duyệt.</p>
+        {creatorNoticeSent && <p role="status" className="mt-2 text-xs font-medium text-emerald-800">Thông báo in-app đã được gửi (hoặc đã gửi trước đó) tới người tạo.</p>}
+      </section>}
+      <CostPriceRatioBadge assessment={detail.ratioAssessment} />
+      {showApprovalSummary && <section aria-label="Yêu cầu phê duyệt" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 font-semibold text-amber-950">Điều kiện và lý do duyệt<HelpTooltip text="Chỉ liệt kê điều kiện thực sự kích hoạt tuyến duyệt; cảnh báo gần trùng không tự chuyển tuyến."/></h3>
+          {approvalDestination && <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-900">Người duyệt: {approvalDestination}</span>}
+        </div>
+        {approvalReasons.length > 0 && <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-amber-900">{approvalReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
+        {hasPendingApproval && approvalReasons.length === 0 && !showPaymentApprovalCondition && !hasPaymentTermsReason
+          && <p className="mt-2 text-sm text-amber-900">Báo giá đang chờ duyệt theo trạng thái quy trình.</p>}
+        {showPaymentApprovalCondition && <p className="mt-2 text-sm text-amber-900">Tạm ứng {detail.salesTerms?.deposit1Percent ?? 0}% · dưới ngưỡng duyệt 50%.</p>}
+        {detail.paymentTermsReason?.trim() && <p className="mt-2 text-sm text-amber-900"><strong>Lý do tạm ứng:</strong> {detail.paymentTermsReason}</p>}
+        {showDiscountReason && <div className="mt-3 border-t border-amber-200 pt-3">
+          {managerCanAdjustFactors
+            ? <label className="block text-sm font-medium text-amber-950">Lý do điều chỉnh giá <span className="rounded-full bg-white px-2 py-0.5 text-xs font-normal">Có thể sửa khi duyệt</span><textarea value={discountReason}
+              onChange={(event) => { setDiscountReason(event.target.value); setDiscountEditsDirty(true); }}
+              maxLength={500} rows={2} className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-slate-900"/></label>
+            : <p className="whitespace-pre-wrap text-sm text-amber-900"><strong>Lý do điều chỉnh giá · chỉ xem:</strong> {discountReason}</p>}
+        </div>}
+      </section>}
+      {discountRows.length > 0 && <section aria-label="Phân tích hệ số kinh doanh" className="overflow-x-auto rounded-xl border border-slate-200">
+        <div className="border-b bg-slate-50 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 font-semibold text-slate-900">Chi tiết giá<HelpTooltip text="Hạng mục và số lượng do Sales nhập. Giá gốc, chênh lệch và thành tiền do hệ thống tính."/></h3>
+
+          </div>
+        </div>
+        <table className="w-full min-w-[900px] text-left text-sm">
           <thead><tr className="text-xs text-slate-500">
-            <th className="px-3 py-2">Hạng mục</th><th className="px-3 py-2 text-right">SL</th>
-            <th className="px-3 py-2 text-right">Đơn giá gốc</th><th className="px-3 py-2 text-right">CK dòng</th>
-            <th className="px-3 py-2 text-right">Tiền CK dòng</th><th className="px-3 py-2 text-right">Thành tiền sau CK dòng</th>
+            <th className="px-3 py-2">Hạng mục</th><th className="px-3 py-2 text-right">SL</th><th className="px-3 py-2">ĐVT</th>
+            <th className="px-3 py-2 text-right">Đơn giá gốc</th><th className="px-3 py-2 text-right">{managerCanAdjustFactors ? "Hệ số" : "Hệ số gửi duyệt"}</th>
+            <th className="px-3 py-2 text-right">Chênh lệch</th><th className="px-3 py-2 text-right">Thành tiền</th>
           </tr></thead>
           <tbody>{discountRows.map((item) => <tr key={item.id} className="border-t">
             <td className="px-3 py-2 font-medium">{item.productCode}{item.productSpec ? <span className="block text-xs font-normal text-slate-500">{item.productSpec}</span> : null}</td>
-            <td className="px-3 py-2 text-right">{formatCompactNumber(item.quantity, 2)} {displayQuantityUnit(item.quantityUnit)}</td>
+            <td className="px-3 py-2 text-right">{formatCompactNumber(item.quantity, 2)}</td>
+            <td className="px-3 py-2">{displayQuantityUnit(item.quantityUnit)}</td>
             <td className="px-3 py-2 text-right">{formatMoney(item.baseUnitPrice, detail.costBreakdown?.exchangeRateUsd)}</td>
-            <td className="px-3 py-2 text-right">{item.lineDiscountPercent.toFixed(2)}%</td>
-            <td className="px-3 py-2 text-right">{formatMoney(item.lineDiscountAmountVnd, detail.costBreakdown?.exchangeRateUsd)}</td>
+            <td className="px-3 py-2 text-right">{managerCanAdjustFactors
+              ? <label className="inline-grid justify-items-end gap-1"><input aria-label={`Hệ số kinh doanh ${item.productCode}`} type="number" min="0.001" step="0.001"
+                value={item.businessMultiplier} disabled={busy}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDiscountItems((items) => items.map((current) => current.id === item.id ? { ...current, businessMultiplier: value } : current));
+                  setDiscountEditsDirty(true);
+                }} className="w-20 rounded-lg border border-orange-300 bg-orange-50 px-2 py-1 text-right tabular-nums focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200"/>
+                <span className="whitespace-nowrap text-xs text-slate-500">{getMultiplierNote(item.businessMultiplier).label}</span></label>
+              : <><span className="block">{formatBusinessMultiplier(item.businessMultiplier)}</span><span className="text-xs text-slate-500">{getMultiplierNote(item.businessMultiplier).label}</span></>}</td>
+            <td className="px-3 py-2 text-right">{formatPriceDifference(item.lineDiscountAmountVnd, formatMoney, detail.costBreakdown?.exchangeRateUsd)}</td>
             <td className="px-3 py-2 text-right font-semibold">{formatMoney(item.lineSubtotalVnd, detail.costBreakdown?.exchangeRateUsd)}</td>
           </tr>)}</tbody>
         </table>
         <dl className="grid gap-3 border-t bg-white p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <div><dt className="text-xs text-slate-500">Tổng giá niêm yết</dt><dd className="mt-1 font-semibold">{formatMoney(discountTotals.listSubtotalVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
-          <div><dt className="text-xs text-slate-500">Tổng chiết khấu hạng mục</dt><dd className="mt-1 font-semibold">{formatMoney(discountTotals.lineDiscountAmountVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
-          <div><dt className="text-xs text-slate-500">Tiền hàng sau chiết khấu hạng mục</dt><dd className="mt-1 font-semibold">{formatMoney(discountTotals.lineDiscountedSubtotalVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
-          <div><dt className="text-xs text-slate-500">Chiết khấu tổng đơn</dt><dd className="mt-1 font-semibold">{orderDiscountPercent.toFixed(2)}% · {formatMoney(previewOrderDiscountAmountVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
-          <div><dt className="text-xs text-slate-500">Tiền hàng sau tất cả chiết khấu</dt><dd className="mt-1 font-semibold">{formatMoney(previewSubtotalVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
+          <div><dt className="text-xs text-slate-500">Chênh lệch các hạng mục</dt><dd className="mt-1 font-semibold">{formatPriceDifference(discountTotals.lineDiscountAmountVnd, formatMoney, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
+          <div><dt className="text-xs text-slate-500">Tiền hàng sau hệ số từng hạng mục</dt><dd className="mt-1 font-semibold">{formatMoney(discountTotals.lineDiscountedSubtotalVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
+          <div><dt className="text-xs text-slate-500">Hệ số toàn đơn</dt><div className="mt-1 flex flex-wrap items-center justify-start gap-2">
+            {managerCanAdjustFactors
+              ? <input aria-label="Hệ số kinh doanh toàn đơn" type="number" min="0.001" step="0.001" value={orderBusinessMultiplier}
+                disabled={busy} onChange={(event) => { setOrderBusinessMultiplier(event.target.value); setDiscountEditsDirty(true); }}
+                className="w-20 rounded-lg border border-orange-300 bg-orange-50 px-2 py-1 text-right tabular-nums focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200"/>
+              : <span className="font-semibold">{formatBusinessMultiplier(orderBusinessMultiplier)}</span>}
+            <span className="text-xs text-slate-500">{getMultiplierNote(orderBusinessMultiplier).label}</span>
+          </div><dd className="mt-1 font-semibold">Chênh lệch: {formatPriceDifference(previewOrderDiscountAmountVnd, formatMoney, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
+          <div><dt className="text-xs text-slate-500">Tổng tiền hàng</dt><dd className="mt-1 font-semibold">{formatMoney(previewSubtotalVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
           <div><dt className="text-xs text-slate-500">VAT ({((detail.vatRate ?? 0.08) * 100).toFixed(0)}%) · Tổng thanh toán</dt><dd className="mt-1 font-semibold">{formatMoney(previewVatVnd, detail.costBreakdown?.exchangeRateUsd)} · {formatMoney(previewGrandTotalVnd, detail.costBreakdown?.exchangeRateUsd)}</dd></div>
         </dl>
       </section>}
-      {approvalReasons.length > 0 && <section aria-label="Lý do cần phê duyệt" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
-        <h3 className="font-semibold text-amber-950">Lý do Cần Phê duyệt</h3>
-        <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-amber-900">{approvalReasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
-      </section>}
-      {detail.customerNotes?.trim() && <section className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold">Ghi chú gửi khách hàng</h3><p className="mt-2 whitespace-pre-wrap text-sm">{detail.customerNotes}</p></section>}
-      {detail.internalNotes?.trim() && <section className="rounded-xl border border-amber-200 bg-amber-50 p-4"><h3 className="font-semibold text-amber-950">Ghi chú nội bộ</h3><p className="mt-2 whitespace-pre-wrap text-sm text-amber-900">{detail.internalNotes}</p></section>}
-      {detail.items?.some((item) => item.customerNotes?.trim() || item.internalNotes?.trim()) && <section className="space-y-2 rounded-xl border border-slate-200 p-4">
-        <h3 className="font-semibold">Ghi chú theo hạng mục</h3>
-        {detail.items.filter((item) => item.customerNotes?.trim() || item.internalNotes?.trim()).map((item) => <div key={item.id} className="border-t pt-2 text-sm">
-          <p className="font-medium">{item.productCode}</p>
-          {item.customerNotes?.trim() && <p className="mt-1 whitespace-pre-wrap text-slate-700">Khách hàng: {item.customerNotes}</p>}
-          {item.internalNotes?.trim() && <p className="mt-1 whitespace-pre-wrap text-amber-800">Nội bộ: {item.internalNotes}</p>}
-        </div>)}
-      </section>}
-      {canApprove && <section aria-label="Chỉ số đề xuất phê duyệt" className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <h3 className="font-semibold text-slate-900">Thông tin phê duyệt</h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {approvalMetrics.map(({ label, value }) => <div key={label} className="rounded-lg bg-white p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-semibold">{value}</p></div>)}
-          <div className="rounded-lg bg-white p-3"><p className="text-xs text-slate-500">Khách hàng / Dự án</p><p className="mt-1 font-semibold">{detail.customerName} · {detail.customerType === "INDIVIDUAL" ? "Cá nhân" : "Doanh nghiệp"}</p><p className="text-xs text-slate-600">{detail.projectName || "Chưa có tên dự án"}</p></div>
+      {detail.customerNotes?.trim() && <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">Ghi chú gửi khách hàng</summary><p className="mt-2 whitespace-pre-wrap text-sm">{detail.customerNotes}</p></details>}
+      {detail.internalNotes?.trim() && <details className="rounded-xl border border-amber-200 bg-amber-50 p-4"><summary className="cursor-pointer font-semibold text-amber-950">Ghi chú nội bộ</summary><p className="mt-2 whitespace-pre-wrap text-sm text-amber-900">{detail.internalNotes}</p></details>}
+      {detail.items?.some((item) => item.customerNotes?.trim() || item.internalNotes?.trim()) && <details className="rounded-xl border border-slate-200 p-4">
+        <summary className="cursor-pointer font-semibold">Ghi chú theo hạng mục</summary>
+        <div className="mt-2 space-y-2">
+          {detail.items.filter((item) => item.customerNotes?.trim() || item.internalNotes?.trim()).map((item) => <div key={item.id} className="border-t pt-2 text-sm">
+            <p className="font-medium">{item.productCode}</p>
+            {item.customerNotes?.trim() && <p className="mt-1 whitespace-pre-wrap text-slate-700">Khách hàng: {item.customerNotes}</p>}
+            {item.internalNotes?.trim() && <p className="mt-1 whitespace-pre-wrap text-amber-800">Nội bộ: {item.internalNotes}</p>}
+          </div>)}
         </div>
-      </section>}
-      {canApprove && role === "SALES_MANAGER" && detail.isMultiItem && detail.items?.some((item) => typeof item.id === "string") && <section aria-label="Điều chỉnh chiết khấu" className="rounded-xl border border-slate-200 p-4">
-        <h3 className="font-semibold text-slate-900">Điều chỉnh chiết khấu khi duyệt</h3>
-        <p className="mt-1 text-sm text-slate-600">Thay đổi sẽ được tính lại và lưu vào phiên bản báo giá khi bạn phê duyệt.</p>
-        <div className="mt-3 space-y-3">
-          {discountItems.map((item) => <label key={item.id} className="grid gap-2 text-sm sm:grid-cols-[1fr_10rem] sm:items-center">
-            <span>{item.productCode} · {formatCompactNumber(item.quantity, 2)} {displayQuantityUnit(item.quantityUnit)}</span>
-            <span className="flex items-center gap-2"><input aria-label={`Chiết khấu dòng ${item.productCode}`} type="number" min="0" max="99" step="0.1" value={item.lineDiscountPercent}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setDiscountItems((items) => items.map((current) => current.id === item.id ? { ...current, lineDiscountPercent: value } : current));
-                setDiscountEditsDirty(true);
-              }} className="w-full rounded-lg border px-3 py-2 text-right"/>
-              <span>%</span></span>
-          </label>)}
-          <label className="grid gap-2 text-sm sm:grid-cols-[1fr_10rem] sm:items-center"><span>Chiết khấu tổng đơn</span>
-            <span className="flex items-center gap-2"><input aria-label="Chiết khấu tổng đơn" type="number" min="0" max="99" step="0.01" value={orderDiscountPercent}
-              onChange={(event) => { setOrderDiscountPercent(Number(event.target.value)); setDiscountEditsDirty(true); }} className="w-full rounded-lg border px-3 py-2 text-right"/><span>%</span></span>
-          </label>
-          <label className="block text-sm">Lý do xin chiết khấu
-            <textarea value={discountReason} onChange={(event) => { setDiscountReason(event.target.value); setDiscountEditsDirty(true); }}
-              maxLength={500} rows={2} className="mt-1 w-full rounded-lg border px-3 py-2"/>
-          </label>
-        </div>
-      </section>}
-      <ManufacturingProcessPipeline steps={detail.processSteps} exchangeRateUsd={detail.costBreakdown?.exchangeRateUsd} />
+      </details>}
     </div>}
     {detail && tab === "breakdown" && <div className="space-y-5">
       {detail.costBreakdown && <section className="overflow-x-auto rounded-xl border"><h3 className="border-b bg-slate-50 px-4 py-3 font-semibold">Cơ cấu chi phí & hiệu quả</h3><table className="w-full min-w-[500px] text-sm"><tbody>{[["Nguyên vật liệu trực tiếp", detail.costBreakdown.totalDirectMaterialCostVnd], ["Nhân công (7.5% trên NVL trực tiếp)", detail.costBreakdown.directLaborCostVnd], ["Sản xuất chung (3.5% trên NVL trực tiếp)", detail.costBreakdown.factoryOverheadCostVnd], ["Giá vốn xưởng", detail.costBreakdown.totalFactoryCostVnd], ["Gross Margin (lợi nhuận gộp / giá chào khách)", detail.costBreakdown.grossMarginPercent], ["EBIT (lợi nhuận trước thuế / giá chào khách)", detail.costBreakdown.ebitCostVnd]].map(([label, value]) => <tr key={String(label)} className="border-t"><td className="px-4 py-2.5">{label}</td><td className="px-4 py-2.5 text-right font-medium">{String(label).startsWith("Gross Margin") ? `${roundPercent(Number(value)).toFixed(2)}%` : formatMoney(Number(value), detail.costBreakdown?.exchangeRateUsd)}</td></tr>)}</tbody></table></section>}

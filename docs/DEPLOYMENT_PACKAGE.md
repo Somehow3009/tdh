@@ -33,6 +33,7 @@ Keep these application inputs available to the build process:
 - `src/app/`, `src/server/`, `src/shared/`, `next.config.mjs`, and the TypeScript/Tailwind/PostCSS configuration used by the build.
 - `prisma/schema.prisma` to generate the Prisma client.
 - Any application assets under `public/`, if present.
+- Keep `public/product-images/` in both the Next.js and API runtime package; quotation exports and the authenticated product-image endpoint read the bundled assets from this directory.
 - Build outputs generated in a controlled build stage: `.next/` for Next.js and `dist/` for the API.
 - Production dependencies and generated Prisma client. Development dependencies such as Playwright and `tsx` should not be needed by the running services.
 

@@ -7,10 +7,12 @@ import { roundPercent } from "../../server/services/mathUtils";
 import AnalyticsCharts, { type AnalyticsData } from "../components/AnalyticsCharts";
 import ActionIcon from "../components/ActionIcon";
 import ExecutiveRfqDetailModal from "../components/ExecutiveRfqDetailModal";
+import HelpTooltip from "../components/HelpTooltip";
 import MoneyDisclosure from "../components/MoneyDisclosure";
 import RfqHistoryTable from "../components/RfqHistoryTable";
 import RoleGate from "../components/RoleGate";
 import { EXECUTIVE_SECTION_EVENT, selectExecutiveSection, useLiveRefresh, useRfqDeepLink, type ExecutiveSection } from "../lib/liveRefresh";
+import { formatBusinessMultiplier, getMultiplierNote } from "../lib/salesMultiplier";
 
 type Dashboard = AnalyticsData & {
   kpiSummary: { totalRevenueVnd: number; pipelineForecastVnd: number; recognizedRevenueVnd: number; wonCount: number; lostCount: number; winRatePercent: number; totalRfqs: number; averageGrossMarginPercent: number; averageEbitPercent: number; totalPendingApprovals: number };
@@ -74,29 +76,28 @@ function ExecutiveDashboard() {
     {section === "overview" && dashboard && <div className="space-y-5">
       <section aria-label="Chỉ số chính" className="grid gap-3 lg:grid-cols-2">
         <article className="rounded-2xl bg-slate-800 p-5 text-white sm:p-6">
-          <p className="text-sm font-medium text-slate-300">Dự báo doanh số</p>
+          <p className="flex items-center gap-1 text-sm font-medium text-slate-300">Dự báo doanh số<HelpTooltip text="Tổng giá trị báo giá đang xử lý hoặc đã duyệt; chưa phải doanh thu đã chốt."/></p>
           <MoneyDisclosure value={dashboard.kpiSummary.pipelineForecastVnd} className="mt-3 break-words text-3xl font-semibold tracking-tight sm:text-4xl [&_button]:text-white [&_div]:text-slate-200"/>
-          <p className="mt-2 text-xs text-slate-300">Báo giá đang xử lý hoặc đã duyệt</p>
         </article>
         <article className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-          <p className="text-sm font-medium text-slate-500">Doanh thu thực tế</p>
+          <p className="flex items-center gap-1 text-sm font-medium text-slate-500">Doanh thu thực tế<HelpTooltip text="Giá trị từ các báo giá đã có kết quả WIN."/></p>
           <MoneyDisclosure value={dashboard.kpiSummary.recognizedRevenueVnd} className="mt-3 break-words text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl"/>
           <p className="mt-2 text-xs text-slate-500">{dashboard.kpiSummary.wonCount.toLocaleString("vi-VN")} hợp đồng đã chốt</p>
         </article>
       </section>
       <section aria-label="Chỉ số bổ sung" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="rounded-xl border border-slate-200 bg-white p-4" title="Lợi nhuận gộp / giá chào khách">
-          <p className="truncate text-xs font-medium text-slate-500">Biên lợi nhuận gộp</p>
+        <article className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="flex items-center gap-1 truncate text-xs font-medium text-slate-500">Biên lợi nhuận gộp<HelpTooltip text="Lợi nhuận gộp so với giá chào khách."/></p>
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">{roundPercent(dashboard.kpiSummary.averageGrossMarginPercent).toFixed(2)}%</p>
           <p className="mt-1 text-xs text-slate-500">Mục tiêu 35%</p>
         </article>
-        <article className="rounded-xl border border-slate-200 bg-white p-4" title="Lợi nhuận trước thuế / giá chào khách">
-          <p className="truncate text-xs font-medium text-slate-500">Lợi nhuận trước thuế</p>
+        <article className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="flex items-center gap-1 truncate text-xs font-medium text-slate-500">Lợi nhuận trước thuế<HelpTooltip text="EBIT so với giá chào khách."/></p>
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">{roundPercent(dashboard.kpiSummary.averageEbitPercent).toFixed(2)}%</p>
           <p className="mt-1 text-xs text-slate-500">Mục tiêu 18%</p>
         </article>
-        <article className="rounded-xl border border-slate-200 bg-white p-4" title="WON / (WON + LOST)">
-          <p className="truncate text-xs font-medium text-slate-500">Tỷ lệ chốt</p>
+        <article className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="flex items-center gap-1 truncate text-xs font-medium text-slate-500">Tỷ lệ chốt<HelpTooltip text="Số báo giá WIN chia cho tổng WIN và LOST."/></p>
           <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900">{roundPercent(dashboard.kpiSummary.winRatePercent).toFixed(2)}%</p>
           <p className="mt-1 text-xs text-slate-500">Từ các báo giá đã có kết quả</p>
         </article>
@@ -109,8 +110,7 @@ function ExecutiveDashboard() {
       <section aria-label="Hồ sơ cần xem" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-4 sm:px-5">
           <div className="min-w-0">
-            <h2 className="truncate font-semibold text-slate-900">Báo giá chờ phê duyệt</h2>
-            <p className="mt-1 text-xs text-slate-500">Có thể mở từng hồ sơ để xem thông tin và quyết định.</p>
+            <h2 className="flex items-center gap-2 truncate font-semibold text-slate-900">Báo giá chờ phê duyệt<HelpTooltip text="Mở từng báo giá để xem lý do cần duyệt, thông tin giá và quyết định."/></h2>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-700">{dashboard.executiveApprovals.length}</span>
@@ -121,7 +121,7 @@ function ExecutiveDashboard() {
           {dashboard.executiveApprovals.slice(0, 5).map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-sm font-semibold text-slate-800" title={item.rfqCode}>{item.rfqCode}</p>
-              <p className="truncate text-xs text-slate-500" title={`${item.customerName} · ×${item.salesMultiplier.toFixed(2)}`}>{item.customerName} · ×{item.salesMultiplier.toFixed(2)}</p>
+              <p className="truncate text-xs text-slate-500" title={`${item.customerName} · Hệ số kinh doanh ${formatBusinessMultiplier(item.salesMultiplier)} · ${getMultiplierNote(item.salesMultiplier).label}`}>{item.customerName} · Hệ số {formatBusinessMultiplier(item.salesMultiplier)} · {getMultiplierNote(item.salesMultiplier).label}</p>
             </div>
             <div className="flex shrink-0 items-center gap-3">
               <MoneyDisclosure value={item.proposedPriceVnd * item.areaSqm} className="text-sm font-medium text-slate-700"/>

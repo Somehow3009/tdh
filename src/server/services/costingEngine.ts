@@ -30,6 +30,7 @@ export function resolveRfqApprovalStatus(
   totalOrderValueVnd: number,
   policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY,
   factoryCostIncreasePercent = 0,
+  lineDiscountRequiresApproval = false,
 ): RfqApprovalStatus {
   if (![costPriceRatio, salesMultiplier, totalOrderValueVnd, factoryCostIncreasePercent].every(Number.isFinite)
     || costPriceRatio < 0 || salesMultiplier <= 0 || totalOrderValueVnd < 0 || factoryCostIncreasePercent < -100) {
@@ -40,22 +41,40 @@ export function resolveRfqApprovalStatus(
     || salesMultiplier < policy.executiveMinMultiplier
     || totalOrderValueVnd >= policy.executiveMinContractVnd
     || factoryCostIncreasePercent > policy.managerMaxFactoryCostIncreasePercent) return "PENDING_EXEC";
-  if (salesMultiplier < 1 || factoryCostIncreasePercent > 0) return "PENDING_SALES_MGR";
+  if (salesMultiplier < 1 || factoryCostIncreasePercent > 0 || lineDiscountRequiresApproval) return "PENDING_SALES_MGR";
   return "AUTO_APPROVED";
 }
 
 /** Explain the same baseline-price policy used to persist the approval status. */
-export function explainRfqApproval(costPriceRatio: number, salesMultiplier: number, totalOrderValueVnd: number, policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY): string {
-  const status = resolveRfqApprovalStatus(costPriceRatio, salesMultiplier, totalOrderValueVnd, policy);
-  const discountPercent = Math.max(0, (1 - salesMultiplier) * 100);
+export function explainRfqApproval(costPriceRatio: number, salesMultiplier: number, totalOrderValueVnd: number, policy: ApprovalPolicy = DEFAULT_APPROVAL_POLICY, lineDiscountRequiresApproval = false): string {
+  const status = resolveRfqApprovalStatus(costPriceRatio, salesMultiplier, totalOrderValueVnd, policy, 0, lineDiscountRequiresApproval);
   const baselineLimitPercent = (policy.maxBaselineCostPriceRatio * 100).toFixed(2).replace(/\.?0+$/, "");
   const reasons: string[] = [];
-  if (salesMultiplier < 1) reasons.push(`Chiết khấu ${discountPercent.toFixed(1)}% (Hệ số kinh doanh ${salesMultiplier.toFixed(2)})`);
-  if (costPriceRatio > policy.maxBaselineCostPriceRatio) reasons.push(`Rủi ro tài chính: Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}% > ${baselineLimitPercent}%`);
-  if (totalOrderValueVnd >= policy.executiveMinContractVnd) reasons.push(`Giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ đạt/vượt ngưỡng ${Math.round(policy.executiveMinContractVnd).toLocaleString("vi-VN")} VNĐ`);
-  if (status === "PENDING_EXEC") return `${reasons.join("; ")} → Cần Tổng Giám đốc duyệt ngoại lệ.`;
-  if (status === "PENDING_SALES_MGR") return `${reasons.join("; ")} → Cần Giám đốc Điều hành và Kinh doanh duyệt.`;
-  return `Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}%, hệ số kinh doanh ${salesMultiplier.toFixed(2)}, giá trị hợp đồng ${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ → AUTO_APPROVED.`;
+  const multiplierPercent = (salesMultiplier * 100).toFixed(4);
+  const multiplierLabel = `Hệ số tổng hợp ${salesMultiplier.toFixed(6)}× (${multiplierPercent}% giá gốc)`;
+  const contractValue = `${Math.round(totalOrderValueVnd).toLocaleString("vi-VN")} VNĐ`;
+  const executiveThreshold = `${Math.round(policy.executiveMinContractVnd).toLocaleString("vi-VN")} VNĐ`;
+
+  if (status === "PENDING_EXEC") {
+    if (salesMultiplier < policy.executiveMinMultiplier) {
+      reasons.push(`${multiplierLabel}, thấp hơn ngưỡng ${policy.executiveMinMultiplier.toFixed(2)}×`);
+    }
+    if (costPriceRatio > policy.maxBaselineCostPriceRatio) {
+      reasons.push(`Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}% vượt ngưỡng ${baselineLimitPercent}%`);
+    }
+    if (totalOrderValueVnd >= policy.executiveMinContractVnd) {
+      reasons.push(`Giá trị trước VAT ${contractValue} đạt/vượt ngưỡng ${executiveThreshold}`);
+    }
+    return `${reasons.join("; ") || "Điều kiện ngoại lệ theo chính sách duyệt"} → Cần Tổng Giám đốc duyệt.`;
+  }
+
+  if (status === "PENDING_SALES_MGR") {
+    if (salesMultiplier < 1) reasons.push(`${multiplierLabel}, thấp hơn giá gốc.`);
+    if (lineDiscountRequiresApproval) reasons.push("Có giảm giá riêng ở ít nhất một hạng mục.");
+    return `${reasons.join("; ") || "Điều kiện giá cần quản lý Kinh doanh kiểm tra"} → Cần Giám đốc Điều hành và Kinh doanh duyệt.`;
+  }
+
+  return `Cost/Price gốc ${(costPriceRatio * 100).toFixed(2)}%, ${multiplierLabel}, giá trị trước VAT ${contractValue} → Không cần duyệt bổ sung.`;
 }
 export function convertPricePerPlywoodSheetToSqm(pricePerSheetVnd: number): number {
   requireNonNegative(pricePerSheetVnd, "pricePerSheetVnd");
@@ -116,7 +135,7 @@ export interface MultiItemTotals {
   approvalStatus: RfqApprovalStatus;
 }
 
-/** Applies an order-level discount after line discounts, then calculates VAT and approval. */
+/** Applies the order-level price adjustment after item-level adjustments, then calculates VAT and approval. */
 export function calculateMultiItemTotals(
   items: readonly MultiItemQuoteInput[],
   vatRate: number,
@@ -125,16 +144,16 @@ export function calculateMultiItemTotals(
 ): MultiItemTotals {
   if (!items.length) throw new RangeError("At least one quotation item is required");
   if (vatRate !== 0 && vatRate !== 0.08 && vatRate !== 0.1) throw new RangeError("VAT rate must be 0%, 8%, or 10%");
-  if (!Number.isFinite(orderDiscountPercent) || orderDiscountPercent < 0 || orderDiscountPercent > 99) {
-    throw new RangeError("Order discount must be between 0% and 99%");
+  if (!Number.isFinite(orderDiscountPercent) || orderDiscountPercent >= 100) {
+    throw new RangeError("Order price adjustment must be less than 100% so the quoted price remains positive");
   }
   for (const [index, item] of items.entries()) {
-    const lineDiscountPercent = item.lineDiscountPercent ?? Math.max(0, (1 - item.multiplier) * 100);
+    const lineDiscountPercent = item.lineDiscountPercent ?? (1 - item.multiplier) * 100;
     if (!item.id || !item.productFamily || !item.productSpec || !item.finishingOption || !item.quantityUnit
       || ![item.baselineCostPriceRatio, item.multiplier, item.subtotalAmountVnd, item.quantity, item.baseUnitPrice, item.quotedUnitPrice].every(Number.isFinite)
       || item.baselineCostPriceRatio < 0 || item.multiplier <= 0 || item.subtotalAmountVnd < 0 || item.quantity <= 0
       || item.baseUnitPrice < 0 || item.quotedUnitPrice < 0 || !Number.isFinite(lineDiscountPercent)
-      || lineDiscountPercent < 0 || lineDiscountPercent > 99) {
+      || lineDiscountPercent >= 100) {
       throw new RangeError(`Quotation item ${index + 1} contains invalid fields`);
     }
   }
@@ -153,6 +172,8 @@ export function calculateMultiItemTotals(
     effectiveSalesMultiplier,
     subtotalExact,
     policy,
+    0,
+    items.some((item) => (item.lineDiscountPercent ?? (1 - item.multiplier) * 100) > 0),
   );
   return {
     listSubtotalVnd: roundVND(listSubtotalExact),
@@ -225,7 +246,7 @@ export function assessCostPriceRatio(input: { factoryCostVnd: number; proposedPr
   const drivers: string[] = [];
   if (input.salesMultiplier < 1) {
     const discount = Math.max(0, input.proposedPriceVnd / input.salesMultiplier - input.proposedPriceVnd);
-    drivers.push("Sales multiplier " + input.salesMultiplier.toFixed(2) + "; giảm khoảng " + Math.round(discount).toLocaleString("vi-VN") + " VND/m² so với giá chưa chiết khấu.");
+    drivers.push("Giá sau giảm còn " + (input.salesMultiplier * 100).toFixed(2) + "% giá gốc; giảm khoảng " + Math.round(discount).toLocaleString("vi-VN") + " VND/m².");
   }
   const benchmark: Record<string, number> = { WOOD_FACE: 3.2, PLYWOOD: 1.03, THERMO_CORE: 1.5 };
   for (const item of input.bomItems) {
