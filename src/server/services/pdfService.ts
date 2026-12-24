@@ -5,7 +5,7 @@ import { type ExportLineItem } from "./quotationSpreadsheetService";
 import { legalTermsFromSalesTerms, SYSTEM_DEFAULT_SALES_TERMS } from "./commercialTerms";
 import { roundVND } from "./mathUtils";
 import { displayQuantityUnit } from "../../shared/quantityUnits";
-import { getProductReferenceAssets } from "./productReferenceImages";
+import { getProductReferenceAssets, resolveProductReferenceImageCode } from "./productReferenceImages";
 import { calculateCustomerQuotationTotals } from "./customerQuotationTotals";
 
 export interface QuotationPdfData {
@@ -51,7 +51,7 @@ export async function generateQuotationPdf(data: QuotationPdfData): Promise<Buff
     if (font) doc.font(font); else doc.font("Helvetica");
     doc.on("data", (chunk: Buffer) => chunks.push(chunk)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject);
 
-    const lines = data.items?.length ? data.items : [{ id: "legacy", productFamily: productLabels[data.productCategory] ?? data.productCategory,
+    const lines = data.items?.length ? data.items : [{ id: "legacy", productFamily: data.productCategory,
       productCode: data.productCode,
       productSpec: `${data.specType} · ${data.woodFaceType}${data.subFramePackage ? ` · ${data.subFramePackage}` : ""}`,
       description: data.specType, finishingOption: "FINISHED", quantity: data.areaSqm, quantityUnit: "m²", baseUnitPrice: data.proposedPriceVnd,
@@ -158,7 +158,9 @@ export async function generateQuotationPdf(data: QuotationPdfData): Promise<Buff
       doc.strokeColor("#6b7280").lineWidth(0.35).rect(startX, y, tableWidth, rowHeight).stroke();
       cells.forEach((cell, column) => {
         const align = column >= 10 ? "right" : column >= 5 && column <= 9 ? "center" : "left";
-        const productImage = column === 2 ? assets.productsByCode.get(item.productCode?.trim().toLocaleUpperCase("en-US") ?? "") : undefined;
+        const imageCode = column === 2
+          ? resolveProductReferenceImageCode(item.productCode, item.productFamily) : undefined;
+        const productImage = imageCode ? assets.productsByCode.get(imageCode) : undefined;
         if (productImage) {
           doc.image(productImage.buffer, x + 2, y + 5, { fit: [widths[column] - 4, 25] });
         } else {

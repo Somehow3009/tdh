@@ -46,6 +46,18 @@ export function hasProductReferenceImage(productCode?: string): boolean {
     && PRODUCT_REFERENCE_IMAGE_FILES[productCode.trim().toLocaleUpperCase("en-US")]);
 }
 
+export function resolveProductReferenceImageCode(productCode?: string, productFamily?: string): string | undefined {
+  const normalizedCode = productCode?.trim().toLocaleUpperCase("en-US");
+  if (normalizedCode && PRODUCT_REFERENCE_IMAGE_FILES[normalizedCode]) return normalizedCode;
+
+  const normalizedFamily = productFamily?.trim().toLocaleUpperCase("en-US") ?? "";
+  const prefix = normalizedFamily.startsWith("INDOOR_") ? "INT_"
+    : normalizedFamily.startsWith("OUTDOOR_") ? "OUT_" : "";
+  return prefix
+    ? Object.keys(PRODUCT_REFERENCE_IMAGE_FILES).find((code) => code.startsWith(prefix))
+    : undefined;
+}
+
 export function resolveProductReferenceCode(productCode?: string, profileCatalogProductCode?: string): string | undefined {
   if (hasProductReferenceImage(productCode)) return productCode;
   if (hasProductReferenceImage(profileCatalogProductCode)) return profileCatalogProductCode;

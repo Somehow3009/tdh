@@ -51,6 +51,10 @@ export function smtpConfigurationFromEnvironment(
   };
 }
 
+export function isSmtpConfigured(): boolean {
+  return Boolean(process.env.SMTP_USER?.trim() && process.env.SMTP_PASS);
+}
+
 function smtpTransport(): { transporter: Transporter; senderEmail: string } {
   if (smtpClient) return smtpClient;
   const { senderEmail, transportOptions } = smtpConfigurationFromEnvironment();

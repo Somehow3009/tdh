@@ -8,7 +8,7 @@ import usersRouter from "./routes/users";
 import { logger } from "./utils/logger";
 import { bigintJsonReplacer } from "./utils/json";
 import { startNotificationEmailOutboxWorker } from "./services/notificationEmailOutbox";
-import { verifySmtpConnection } from "./services/notificationEmail";
+import { isSmtpConfigured, verifySmtpConnection } from "./services/notificationEmail";
 
 const app = express();
 app.set("json replacer", bigintJsonReplacer);
@@ -59,14 +59,18 @@ app.use((error: unknown, request: Request, response: Response, next: NextFunctio
 
 const port = Number(process.env.API_PORT ?? 4000);
 app.listen(port, () => {
-  startNotificationEmailOutboxWorker(materializeSalesManagerNotifications);
-  void verifySmtpConnection()
-    .then(() => logger.info({ event: "SMTP_CONNECTION_VERIFIED" }))
-    .catch((error: unknown) => {
-      const errorCode = error && typeof error === "object" && "code" in error && typeof error.code === "string"
-        ? error.code.slice(0, 100)
-        : error instanceof Error ? error.name.slice(0, 100) : "UNKNOWN";
-      logger.error({ event: "SMTP_CONNECTION_VERIFICATION_FAILED", errorCode });
-    });
+  if (isSmtpConfigured()) {
+    startNotificationEmailOutboxWorker(materializeSalesManagerNotifications);
+    void verifySmtpConnection()
+      .then(() => logger.info({ event: "SMTP_CONNECTION_VERIFIED" }))
+      .catch((error: unknown) => {
+        const errorCode = error && typeof error === "object" && "code" in error && typeof error.code === "string"
+          ? error.code.slice(0, 100)
+          : error instanceof Error ? error.name.slice(0, 100) : "UNKNOWN";
+        logger.error({ event: "SMTP_CONNECTION_VERIFICATION_FAILED", errorCode });
+      });
+  } else {
+    logger.warn({ event: "SMTP_NOT_CONFIGURED", message: "Email delivery is paused; queued notifications remain in the outbox." });
+  }
   logger.info({ event: "API_LISTENING", port });
 });
