@@ -104,7 +104,8 @@ export function requiresSalesManagerPaymentApproval(terms: SalesTerms): boolean 
 
 export function applyPaymentApprovalRoute<T extends string>(approvalStatus: T, terms: SalesTerms): T | "PENDING_SALES_MGR" {
   return requiresSalesManagerPaymentApproval(terms) && (approvalStatus === "AUTO_APPROVED" || approvalStatus === "APPROVED")
-    ? "PENDING_SALES_MGR" : approvalStatus;
+    ? "PENDING_SALES_MGR"
+    : approvalStatus;
 }
 
 export function salesTermsFromPreset(preset: {

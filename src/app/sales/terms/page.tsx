@@ -186,7 +186,7 @@ function SalesTermsManager() {
         <li>{companyTerms.advanceGuaranteeTerms}</li>
         <li>{companyTerms.progressTerms}</li>
       </ol>
-      <p className="mt-3 text-xs text-slate-500">Hiệu lực báo giá 30 ngày hiển thị ở phần đầu file xuất.</p>
+      <p className="mt-3 text-xs text-slate-500">Hiệu lực báo giá 30 ngày hiển thị ở phần đầu tệp xuất.</p>
     </section>}
 
     <section className="space-y-3">
@@ -272,5 +272,5 @@ function SalesTermsManager() {
 }
 
 export default function SalesTermsPage() {
-  return <RoleGate allowed={["SALES_STAFF", "SALES_MANAGER"]}><SalesTermsManager/></RoleGate>;
+  return <RoleGate allowed={["SALES_STAFF", "SALES_TEAM_LEAD", "SALES_DIRECTOR"]}><SalesTermsManager/></RoleGate>;
 }

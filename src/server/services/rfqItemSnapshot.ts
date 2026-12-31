@@ -17,6 +17,11 @@ export type RfqItem = MultiItemQuoteInput & {
   notes?: string;
   lineDiscountPercent?: number;
   lineDiscountAmountVnd?: number;
+  specificationCode?: string;
+  productSpecificationSnapshot?: Record<string, unknown>;
+  treatmentOption?: string;
+  surfaceFinish?: string;
+  productApplication?: string;
   profileCode?: string;
   profileVersion?: string;
   subFramePackage?: string;

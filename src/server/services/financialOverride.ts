@@ -77,7 +77,7 @@ export function resolveOverrideApprovalStatus(input: OverrideApprovalInput, poli
   }
   const increasePercent = previous !== undefined && previous > 0
     ? (input.currentFactoryCostVnd - previous) / previous * 100 : 0;
-  return resolveRfqApprovalStatus(input.baselineCostPriceRatio, input.salesMultiplier, input.totalOrderValueVnd, policy, increasePercent);
+  return resolveRfqApprovalStatus(1, input.salesMultiplier, policy);
 }
 
 export function calculateFactoryCostVariance(previousVnd: number, currentVnd: number): FactoryCostVariance {

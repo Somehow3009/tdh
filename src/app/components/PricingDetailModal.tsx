@@ -210,7 +210,7 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
             <p className="mt-2 text-xs text-slate-500">Tổng báo giá: <strong className="text-sm text-slate-800">{money(roundVND(detail.grandTotalVnd ?? detail.subtotalVnd ?? detail.proposedPriceVnd * detail.areaSqm))}</strong> · {formatCompactNumber(detail.areaSqm, 2)} m²</p>
           </article>
           <div className="grid gap-3 sm:grid-cols-2">
-            <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Giá xưởng gốc / đơn vị</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{money(roundVND(detail.baseTargetPriceVnd ?? 0))}</p><p className="mt-1 text-[11px] text-slate-500">Mỏ neo NVLVT / giá xưởng gốc</p></article>
+            <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Giá xưởng gốc / đơn vị</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{money(roundVND(detail.baseTargetPriceVnd ?? 0))}</p><p className="mt-1 text-[11px] text-slate-500">Mốc NVLVT / giá xưởng gốc</p></article>
             <article className="rounded-xl border bg-white p-4"><p className="text-xs font-medium text-slate-500">Tỷ lệ NVLVT / Giá xưởng gốc</p><p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{roundPercent((detail.baselineCostPriceRatio ?? 0.54) * 100).toFixed(2)}%</p><div className="mt-2"><CostPriceRatioBadge assessment={detail.ratioAssessment} /></div></article>
             <article className="rounded-xl border bg-white p-4 sm:col-span-2"><p className="text-xs font-medium text-slate-500">Trạng thái phê duyệt</p><p className="mt-2"><span className={`inline-flex rounded-full px-3 py-1.5 text-sm font-semibold ${approvalTone}`}>{detail.approvalStatus.replaceAll("_", " ")}</span></p></article>
           </div>
@@ -279,9 +279,9 @@ export default function PricingDetailModal({ quotationId, onClose }: { quotation
 
         {role === "PRICING_MANAGER" && detail.costBreakdown && <section className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
           <div><h3 className="font-semibold">Điều chỉnh tham số tài chính cho báo giá</h3>
-            <p className="text-xs text-slate-600">Mỏ neo = NVLVT / giá xưởng gốc. Nhân công và SXC tính theo giá xưởng gốc.</p></div>
+            <p className="text-xs text-slate-600">Mốc = NVLVT / giá xưởng gốc. Nhân công và SXC tính theo giá xưởng gốc.</p></div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            {([ ["direct", "NVLVT / đơn vị (VNĐ)"], ["ratio", "Mỏ neo NVLVT / giá xưởng (%)"], ["fx", "Tỷ giá nguồn (VNĐ/USD)"], ["labor", "Nhân công / giá xưởng (%)"], ["overhead", "SXC / giá xưởng (%)"] ] as const).map(([key, label]) =>
+            {([ ["direct", "NVLVT / đơn vị (VNĐ)"], ["ratio", "Mốc NVLVT / giá xưởng (%)"], ["fx", "Tỷ giá nguồn (VNĐ/USD)"], ["labor", "Nhân công / giá xưởng (%)"], ["overhead", "SXC / giá xưởng (%)"] ] as const).map(([key, label]) =>
               <label key={key} className="text-xs font-medium">{label}<input className="mt-1 w-full rounded border bg-white p-2 text-sm" type="number" min="0" step="any" value={form[key]}
                 onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} /></label>)}
           </div>

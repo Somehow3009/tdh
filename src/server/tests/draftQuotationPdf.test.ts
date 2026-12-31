@@ -45,7 +45,7 @@ test("draft PDF payload is safe, non-persistent customer-facing input with a dra
   const parsed = parseDraftQuotationPdfInput(draftInput, "Sales User", issuedAt);
   assert.equal(parsed.rfqCode, "BẢN NHÁP");
   assert.equal(parsed.approvalStatus, "DRAFT");
-  assert.equal(parsed.draftWatermark, "BẢN THẢO");
+  assert.equal(parsed.draftWatermark, "BẢN NHÁP");
   assert.equal(parsed.salesOwner, "Sales User");
   assert.equal(parsed.createdAt, issuedAt);
   assert.equal(parsed.items?.[0].productCode, "INT_01");

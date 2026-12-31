@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import jwt from "jsonwebtoken";
-import { SystemRole } from "../../shared/domainEnums";
+import { normalizeSystemRole, SystemRole } from "../../shared/domainEnums";
 import { parseId } from "../utils/ids";
 import { isPasswordVersionCurrent } from "../services/passwordSession";
 
@@ -12,14 +12,16 @@ export interface AuthenticatedRequest extends Request {
     userId: bigint;
     role: SystemRole;
     departmentCode?: string;
-    positionLevel?: "STAFF" | "MANAGER";
+    positionLevel?: "STAFF" | "MANAGER" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
+    identityVersion?: number;
   };
 }
 
 const roles = new Set<SystemRole>([
   "SYSTEM_ADMIN",
-  "SALES_STAFF", "SALES_MANAGER", "TECH_STAFF", "TECH_MANAGER",
-  "PRICING_STAFF", "PRICING_MANAGER", "EXECUTIVE",
+  "SALES_STAFF", "TECH_STAFF", "TECH_MANAGER",
+  "SALES_TEAM_LEAD", "SALES_DIRECTOR",
+  "PRICING_STAFF", "PRICING_MANAGER", "EXECUTIVE", "EXECUTIVE_APPROVER",
 ]);
 
 export async function requireAuth(request: AuthenticatedRequest, response: Response, next: NextFunction): Promise<void> {
@@ -38,21 +40,26 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
   try { payload = jwt.verify(token, secret); }
   catch { response.status(401).json({ error: "Invalid or expired token" }); return; }
   const userId = typeof payload === "string" ? null : parseId(payload.userId ?? payload.sub);
-  if (typeof payload === "string" || userId === null || !roles.has(payload.role as SystemRole)) {
+  const normalizedRole = typeof payload === "string" ? null : normalizeSystemRole(String(payload.role ?? ""));
+  if (typeof payload === "string" || userId === null || !normalizedRole || !roles.has(normalizedRole)) {
     response.status(401).json({ error: "Invalid token claims" });
     return;
   }
+  const payloadIdentityVersion = typeof payload.identityVersion === "number" ? payload.identityVersion : undefined;
   request.auth = {
     userId,
-    role: payload.role as SystemRole,
+    role: normalizedRole,
     departmentCode: typeof payload.departmentCode === "string" ? payload.departmentCode : undefined,
-    positionLevel: payload.positionLevel === "STAFF" || payload.positionLevel === "MANAGER" ? payload.positionLevel : undefined,
+    positionLevel: payload.positionLevel === "STAFF" || payload.positionLevel === "MANAGER"
+      || payload.positionLevel === "LEVEL_1" || payload.positionLevel === "LEVEL_2" || payload.positionLevel === "LEVEL_3"
+      ? payload.positionLevel : undefined,
+    identityVersion: payloadIdentityVersion,
   };
   try {
-    let activeUser: { isActive: boolean; role: string; departmentCode: string; positionLevel: string; mustChangePassword?: boolean; passwordChangedAt?: Date | null } | null;
+    let activeUser: { isActive: boolean; role: string; departmentCode: string; positionLevel: string; identityVersion?: number; mustChangePassword?: boolean; passwordChangedAt?: Date | null } | null;
     try {
       activeUser = await prisma.user.findUnique({ where: { id: userId }, select: {
-        isActive: true, role: true, departmentCode: true, positionLevel: true, mustChangePassword: true, passwordChangedAt: true,
+        isActive: true, role: true, departmentCode: true, positionLevel: true, identityVersion: true, mustChangePassword: true, passwordChangedAt: true,
       } });
     } catch {
       // Older local SQLite files do not yet contain password-rotation columns.
@@ -65,9 +72,16 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
       response.status(401).json({ error: "Account is inactive or no longer exists" });
       return;
     }
-    if (activeUser.role !== payload.role || activeUser.departmentCode !== payload.departmentCode
+    if (normalizeSystemRole(activeUser.role) !== normalizedRole || activeUser.departmentCode !== payload.departmentCode
       || activeUser.positionLevel !== payload.positionLevel) {
       response.status(401).json({ error: "Account permissions changed; please sign in again", code: "SESSION_ROLE_CHANGED" });
+      return;
+    }
+    const activeIdentityVersion = activeUser.identityVersion ?? 0;
+    if (payloadIdentityVersion !== undefined
+      ? activeIdentityVersion !== payloadIdentityVersion
+      : activeIdentityVersion !== 0) {
+      response.status(401).json({ error: "Thông tin đăng nhập đã thay đổi; vui lòng đăng nhập lại.", code: "SESSION_IDENTITY_CHANGED" });
       return;
     }
     if (!isPasswordVersionCurrent(payload.passwordChangedAt, activeUser.passwordChangedAt)) {
@@ -86,7 +100,7 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
 }
 
 export function salesDataMask<T>(value: T, role: SystemRole): T {
-  if (role !== "SALES_STAFF" && role !== "SALES_MANAGER") return value;
+  if (!["SALES_STAFF", "SALES_TEAM_LEAD", "SALES_DIRECTOR"].includes(role)) return value;
   const blockedKeys = new Set([
     "calculatedFactoryCost", "calculated_factory_cost", "woodYieldFactor", "wood_yield_factor",
     "yieldFactor", "yield_factor", "grossMarginPercent", "gross_margin_percent",

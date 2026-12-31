@@ -1,15 +1,23 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import test from "node:test";
-import { TDSW_LEGACY_WORKBOOKS, TDSW_RUNTIME_WORKBOOKS } from "../../shared/tdswCatalog";
+import { TDSW_3012_WORKBOOKS, TDSW_LEGACY_WORKBOOKS, TDSW_RUNTIME_WORKBOOKS } from "../../shared/tdswCatalog";
 import { profileBoardStructure, profileDisplayName } from "../../shared/productProfileMatching";
-import { calculateWorkbookProfileQuote, parseCostingWorkbooks, workbookProfileCoreMaterial, workbookProfilesForFinishing } from "../services/costingWorkbook";
-import { sourceWorkbooksDirectory } from "../services/sourceWorkbookPaths";
+import { parseCostingWorkbooks } from "../services/costingWorkbook";
+import {
+  calculateCostingProfileQuote,
+  findExactProfile,
+  profileCoreMaterialFromBom,
+  profilesForFinishing,
+  selectProfileForQuote,
+} from "../services/costingProfilePricing";
+import { isProfileEligibleForSales, parseImportEligibilityManifest } from "../services/importEligibility";
+import { sourceWorkbookPath } from "../services/sourceWorkbookPaths";
 
 const workbookNames = [...TDSW_RUNTIME_WORKBOOKS];
-const readSourceWorkbook = (filename: string) => readFile(path.join(sourceWorkbooksDirectory(), filename));
+const readSourceWorkbook = (filename: string) => readFile(sourceWorkbookPath(filename));
 
 const r1WorkbookNames = [
   "1- Van vach trong_R1.xlsx",
@@ -17,6 +25,42 @@ const r1WorkbookNames = [
   "3- Van vach ngoai_R1.xlsx",
   "4- Decking_R1.xlsx",
 ];
+
+test("exact profile lookup does not fall back to a nearby dimension", () => {
+  const profiles = [
+    { profileCode: "exact", thicknessMm: 18, widthMm: 115, lengthMm: 1200 },
+    { profileCode: "nearest", thicknessMm: 18, widthMm: 115, lengthMm: 1500 },
+  ];
+  assert.equal(findExactProfile(profiles, { thicknessMm: 18, widthMm: 115, lengthMm: 1200 })?.profileCode, "exact");
+  assert.equal(findExactProfile(profiles, { thicknessMm: 18, widthMm: 115, lengthMm: 1300 }), null);
+  assert.equal(findExactProfile([
+    ...profiles,
+    { profileCode: "duplicate", thicknessMm: 18, widthMm: 115, lengthMm: 1200 },
+  ], { thicknessMm: 18, widthMm: 115, lengthMm: 1200 }), null);
+});
+
+test("workbook quote selection never substitutes an unrequested profile", () => {
+  const profiles = [
+    { profileCode: "unfinished", finishType: "NONE", thicknessMm: 18, widthMm: 115, lengthMm: 1200 },
+    { profileCode: "finished", finishType: "FINISHED", thicknessMm: 18, widthMm: 115, lengthMm: 1200 },
+    { profileCode: "nearby", finishType: "FINISHED", thicknessMm: 18, widthMm: 115, lengthMm: 1500 },
+  ];
+  assert.equal(selectProfileForQuote(profiles, {
+    finishingOption: "FINISHED",
+  }), null);
+  assert.equal(selectProfileForQuote(profiles, {
+    profileCode: "unfinished",
+    finishingOption: "FINISHED",
+  }), null);
+  assert.equal(selectProfileForQuote(profiles, {
+    profileCode: "finished",
+    finishingOption: "FINISHED",
+  }), profiles[1]);
+  assert.equal(selectProfileForQuote(profiles, {
+    dimensions: { thicknessMm: 18, widthMm: 115, lengthMm: 1300 },
+    finishingOption: "FINISHED",
+  }), null);
+});
 
 test("parses R1 costing options, catalog dimensions and source codes without treating m² yields as board lengths", async () => {
   const files = await Promise.all(r1WorkbookNames.map(async (filename) => ({ filename, buffer: await readSourceWorkbook(filename) })));
@@ -36,6 +80,233 @@ test("parses R1 costing options, catalog dimensions and source codes without tre
     return profile.sourceWorkbook === "2- Van san trong nha_R1.xlsx" && profile.thicknessMm === 18
       && profile.widthMm === 115 && profile.lengthMm === 1200 && bom.catalogProductCode?.includes("INT_04.1");
   }));
+});
+
+test("parses the approved 3012 workbooks as the current selectable profile version", async () => {
+  const files = await Promise.all(TDSW_3012_WORKBOOKS.map(async (filename) => ({
+    filename,
+    buffer: await readSourceWorkbook(filename),
+  })));
+  const imported = await parseCostingWorkbooks(files);
+
+  assert.deepEqual(imported.warnings, []);
+  assert.ok(imported.prices.length > 0);
+  assert.ok(imported.profiles.length > 0);
+  for (const filename of TDSW_3012_WORKBOOKS) {
+    const profiles = imported.profiles.filter((profile) => profile.sourceWorkbook === filename);
+    assert.ok(profiles.length > 0, `${filename} contains parsed profiles`);
+    assert.ok(profiles.every((profile) => profile.profileVersion === "workbook_3012"));
+    assert.ok(profiles.every((profile) => {
+      const calculation = JSON.parse(profile.calculationJson) as { workbookRevision?: string };
+      return calculation.workbookRevision === "3012";
+    }));
+  }
+});
+
+test("parses only the three 1225 target workbooks with the correct product, dimensions and units", async () => {
+  const filenames = TDSW_3012_WORKBOOKS.slice(0, 3);
+  const files = await Promise.all(filenames.map(async (filename) => ({
+    filename,
+    buffer: await readSourceWorkbook(filename),
+  })));
+  const imported = await parseCostingWorkbooks(files);
+
+  assert.deepEqual(imported.warnings, []);
+  assert.deepEqual(new Set(imported.profiles.map((profile) => profile.sourceWorkbook)), new Set(filenames));
+  assert.deepEqual(new Set(imported.prices.map((price) => price.sourceWorkbook)), new Set(filenames));
+  assert.equal(imported.profiles.length, 128);
+  assert.equal(imported.prices.length, 296);
+  assert.deepEqual(filenames.map((filename) => imported.profiles.filter((profile) => profile.sourceWorkbook === filename).length), [24, 84, 20]);
+  assert.deepEqual(filenames.map((filename) => imported.prices.filter((price) => price.sourceWorkbook === filename).length), [114, 77, 105]);
+  assert.ok(imported.profiles.every((profile) => profile.unit === "M2"));
+  assert.ok(imported.profiles.every((profile) => profile.thicknessMm !== null && profile.widthMm !== null));
+  assert.equal(imported.prices.filter((price) => (price.unitPriceVnd ?? price.unitPriceUsd ?? 0) <= 0).length, 6);
+  assert.ok(imported.prices.every((price) => price.unit.trim()));
+
+  const flooringVariants = imported.profiles.filter((profile) => {
+    const bom = JSON.parse(profile.bomJson) as { catalogProductCode?: string };
+    return profile.sourceWorkbook === "2- Van san trong nha 1225.xlsx"
+      && bom.catalogProductCode === "INT_04.1"
+      && profile.productName === "Sàn Engineer Ash";
+  });
+  assert.equal(flooringVariants.length, 6);
+  assert.deepEqual([...new Set(flooringVariants.map((profile) => profile.lengthMm))].sort(), [1200, 1500, 1800]);
+  assert.deepEqual(new Set(flooringVariants.map((profile) => profile.finishType)), new Set(["FINISHED", "NONE"]));
+  assert.ok(flooringVariants.every((profile) => profile.thicknessMm === 18 && profile.widthMm === 115 && profile.unit === "M2"));
+
+  const unfinished1200 = flooringVariants.find((profile) => profile.finishType === "NONE" && profile.lengthMm === 1200);
+  const finished1200 = flooringVariants.find((profile) => profile.finishType === "FINISHED" && profile.lengthMm === 1200);
+  assert.ok(unfinished1200, "the selected 1225 product, dimension and finish resolve to a profile");
+  assert.ok(finished1200, "the finished option resolves to its own 1225 profile");
+  if (!unfinished1200 || !finished1200) return;
+  assert.equal(unfinished1200.profileVersion, "workbook_3012");
+  for (const [finishingOption, selectedProfile] of [
+    ["UNFINISHED", unfinished1200],
+    ["FINISHED", finished1200],
+  ] as const) {
+    assert.equal(selectProfileForQuote(flooringVariants, {
+      dimensions: { thicknessMm: 18, widthMm: 115, lengthMm: 1200 },
+      finishingOption,
+    }), selectedProfile);
+    const quote = calculateCostingProfileQuote({
+      baselineUnitPriceVnd: selectedProfile.baselineUnitPriceVnd,
+      baselineUnitPriceUsd: selectedProfile.baselineUnitPriceUsd,
+      baselineCostVnd: selectedProfile.baselineCostVnd,
+      baselineCostUsd: selectedProfile.baselineCostUsd,
+      sourceExchangeRate: selectedProfile.sourceExchangeRate,
+      baselineCostPriceRatio: selectedProfile.baselineCostPriceRatio,
+      salesMultiplier: 1,
+      useMasterOverrides: false,
+      masterExchangeRate: 26_100,
+      masterCostPriceRatio: 0.54,
+    });
+    assert.equal(quote.isCalculated, true);
+    if (quote.isCalculated) {
+      const sourcePriceVnd = selectedProfile.baselineUnitPriceVnd
+        ?? selectedProfile.baselineUnitPriceUsd! * selectedProfile.sourceExchangeRate!;
+      const sourceCostVnd = selectedProfile.baselineCostVnd
+        ?? selectedProfile.baselineCostUsd! * selectedProfile.sourceExchangeRate!;
+      assert.equal(quote.unitPriceVnd, Math.round(sourcePriceVnd));
+      assert.equal(quote.costBasisVnd, sourceCostVnd);
+    }
+  }
+});
+
+test("validates all 128 profile variants against Excel-derived golden prices and costs", async () => {
+  const filenames = TDSW_3012_WORKBOOKS.slice(0, 3);
+  const files = await Promise.all(filenames.map(async (filename) => ({
+    filename,
+    buffer: await readSourceWorkbook(filename),
+  })));
+  const imported = await parseCostingWorkbooks(files);
+  const eligibility = parseImportEligibilityManifest(await readFile("IMPORT_ELIGIBILITY.json", "utf8"));
+  const golden = JSON.parse(await readFile("GOLDEN_TEST_CASES.json", "utf8")) as {
+    caseCount: number;
+    mappingCombinationCount: number;
+    ambiguousMappingCount: number;
+    sourceFiles: Array<{ workbook: string; sha256: string }>;
+    cases: Array<{
+      productCode: string;
+      productName: string;
+      specification: { thicknessMm: number; widthMm: number; lengthMm: number | null };
+      finishingOption: "UNFINISHED" | "FINISHED";
+      expectedUnitPrice: number;
+      expectedFactoryCost: number;
+      expectedUnitPriceVndAtMultiplier1: number;
+      expectedFactoryCostVnd: number;
+      currency: { unitPrice: string; factoryCost: string };
+      sourceExchangeRate: number;
+      unit: string;
+      profileVersion: string;
+      profileCode: string;
+      profileStatus: string;
+      sourceWorkbook: string;
+      sourceSheet: string;
+      sourceRow: number;
+      sourceCell: string;
+      factoryCostSourceCell: string;
+      unitPriceFormula: string;
+      factoryCostFormula: string;
+    }>;
+  };
+  assert.equal(golden.caseCount, 128);
+  assert.equal(golden.mappingCombinationCount, 128);
+  assert.equal(golden.ambiguousMappingCount, 0);
+  assert.equal(golden.cases.length, imported.profiles.length);
+  const readyCases = eligibility.cases.filter((item) => item.readiness === "READY");
+  assert.equal(readyCases.length, 86);
+  for (const readyCase of readyCases) {
+    const matchingProfiles = imported.profiles.filter((profile) =>
+      profile.profileCode === readyCase.profileCode && profile.profileVersion === readyCase.profileVersion);
+    assert.equal(matchingProfiles.length, 1, `READY profile must map once: ${readyCase.profileCode}`);
+    const profile = matchingProfiles[0];
+    assert.ok(profile, `READY profile must exist in parser output: ${readyCase.profileCode}`);
+    if (!profile) continue;
+    assert.equal(isProfileEligibleForSales(profile, eligibility), true, `READY profile must be eligible: ${readyCase.profileCode}`);
+    const goldenCase = golden.cases.find((item) =>
+      item.profileCode === readyCase.profileCode && item.profileVersion === readyCase.profileVersion);
+    assert.ok(goldenCase, `READY profile must have a Golden Test: ${readyCase.profileCode}`);
+    if (!goldenCase) continue;
+    assert.equal(profile.baselineUnitPriceVnd ?? profile.baselineUnitPriceUsd, goldenCase.expectedUnitPrice);
+    assert.equal(profile.baselineCostVnd ?? profile.baselineCostUsd, goldenCase.expectedFactoryCost);
+  }
+  assert.deepEqual(golden.sourceFiles.map(({ workbook }) => {
+    const source = files.find((file) => file.filename === workbook);
+    assert.ok(source, `expected source workbook ${workbook}`);
+    return [workbook, createHash("sha256").update(source.buffer).digest("hex")];
+  }), golden.sourceFiles.map(({ workbook, sha256 }) => [workbook, sha256]));
+
+  const profileKey = (profile: typeof imported.profiles[number]) => {
+    const bom = JSON.parse(profile.bomJson) as { catalogProductCode?: string };
+    const finishingOption = profile.finishType === "NONE" ? "UNFINISHED"
+      : profile.finishType === "FINISHED" ? "FINISHED" : null;
+    return JSON.stringify([bom.catalogProductCode ?? null, profile.thicknessMm, profile.widthMm,
+      profile.lengthMm, finishingOption, profile.profileVersion]);
+  };
+  const profilesByKey = new Map<string, typeof imported.profiles>();
+  for (const profile of imported.profiles) {
+    const key = profileKey(profile);
+    profilesByKey.set(key, [...(profilesByKey.get(key) ?? []), profile]);
+  }
+
+  let unitPriceRoundThousandCount = 0;
+  let unitPriceRoundTenThousandCount = 0;
+  let factoryCostRoundCount = 0;
+  let factoryCostUnroundedCount = 0;
+  for (const testCase of golden.cases) {
+    const key = JSON.stringify([testCase.productCode, testCase.specification.thicknessMm,
+      testCase.specification.widthMm, testCase.specification.lengthMm, testCase.finishingOption, testCase.profileVersion]);
+    const matches = profilesByKey.get(key) ?? [];
+    assert.equal(matches.length, 1, `expected exactly one profile for ${key}`);
+    const profile = matches[0];
+    assert.ok(profile, `expected a profile for ${key}`);
+    if (!profile) continue;
+
+    assert.equal(profile.profileCode, testCase.profileCode);
+    assert.equal(profile.productName, testCase.productName);
+    assert.equal(profile.status, testCase.profileStatus);
+    assert.equal(profile.isActive, true);
+    assert.equal(profile.unit, testCase.unit);
+    assert.equal(profile.finishType, testCase.finishingOption === "UNFINISHED" ? "NONE" : "FINISHED");
+    assert.equal(profile.sourceWorkbook, testCase.sourceWorkbook);
+    assert.equal(profile.sourceWorksheet, testCase.sourceSheet);
+    assert.equal(profile.sourceRow, testCase.sourceRow);
+    assert.match(testCase.sourceCell, /^[A-Z]+\d+$/);
+    assert.match(testCase.factoryCostSourceCell, /^[A-Z]+\d+$/);
+    assert.equal(profile.sourceExchangeRate, testCase.sourceExchangeRate);
+    assert.equal(profile.baselineUnitPriceVnd !== null ? "VND" : "USD", testCase.currency.unitPrice);
+    assert.equal(profile.baselineCostVnd !== null ? "VND" : "USD", testCase.currency.factoryCost);
+    if (/^ROUND\(.*,-3\)$/i.test(testCase.unitPriceFormula)) unitPriceRoundThousandCount++;
+    if (/^ROUND\(.*,-4\)$/i.test(testCase.unitPriceFormula)) unitPriceRoundTenThousandCount++;
+    if (/^ROUND\(.*,-3\)$/i.test(testCase.factoryCostFormula)) factoryCostRoundCount++;
+    else factoryCostUnroundedCount++;
+    assert.equal(profile.baselineUnitPriceVnd ?? profile.baselineUnitPriceUsd, testCase.expectedUnitPrice);
+    assert.equal(profile.baselineCostVnd ?? profile.baselineCostUsd, testCase.expectedFactoryCost);
+
+    const quote = calculateCostingProfileQuote({
+      baselineUnitPriceVnd: profile.baselineUnitPriceVnd,
+      baselineUnitPriceUsd: profile.baselineUnitPriceUsd,
+      baselineCostVnd: profile.baselineCostVnd,
+      baselineCostUsd: profile.baselineCostUsd,
+      sourceExchangeRate: profile.sourceExchangeRate,
+      baselineCostPriceRatio: profile.baselineCostPriceRatio,
+      salesMultiplier: 1,
+      useMasterOverrides: false,
+      masterExchangeRate: 26_100,
+      masterCostPriceRatio: 0.54,
+    });
+    assert.equal(quote.isCalculated, true, `expected a calculated baseline quote for ${key}`);
+    if (quote.isCalculated) {
+      assert.equal(quote.unitPriceVnd, testCase.expectedUnitPriceVndAtMultiplier1);
+      assert.equal(quote.costBasisVnd, testCase.expectedFactoryCostVnd);
+    }
+  }
+  assert.equal(unitPriceRoundThousandCount, 124, "124 source selling-price cells round to the nearest 1,000 VND");
+  assert.equal(unitPriceRoundTenThousandCount, 4, "4 source selling-price cells round to the nearest 10,000 VND");
+  assert.equal(factoryCostRoundCount, 124, "124 source factory-cost cells round to the nearest 1,000 VND");
+  assert.equal(factoryCostUnroundedCount, 4, "4 source factory-cost cells preserve their SUBTOTAL result without explicit rounding");
+  assert.ok(golden.cases.filter((item) => !/^ROUND\(.*,-3\)$/i.test(item.factoryCostFormula))
+    .every((item) => /^SUBTOTAL\(9,P\d+:P\d+\)$/i.test(item.factoryCostFormula)));
 });
 
 test("keeps the Oak flooring catalog code, length and unfinished price paired for 18 mm profiles", async () => {
@@ -76,7 +347,7 @@ test("parses Ash 18x115x1200 as a 2-layer H4-backed profile", async () => {
   if (!profile) return;
   assert.deepEqual([profile.thicknessMm, profile.widthMm, profile.lengthMm], [18, 115, 1200]);
   assert.equal(profile.baselineUnitPriceVnd, 1_142_000);
-  assert.equal(workbookProfileCoreMaterial(profile.bomJson), "Ván nền H4");
+  assert.equal(profileCoreMaterialFromBom(profile.bomJson), "Ván nền H4");
   assert.equal(profileBoardStructure(profile), "2_LAYER");
 });
 
@@ -119,10 +390,10 @@ test("uses the selected source core profile baseline so a backing change changes
   const rubberCore = lookup("Sàn đế gỗ Cao su Thermo + ván lạng Ash");
   assert.ok(pineCore, "R1 source contains the pine Thermo + H3 profile");
   assert.ok(rubberCore, "R1 source contains the rubber Thermo + H3 profile");
-  assert.equal(workbookProfileCoreMaterial(pineCore.bomJson), "Đế gỗ Thông Thermo D + H3");
-  assert.equal(workbookProfileCoreMaterial(rubberCore.bomJson), "Đế gỗ Cao su Thermo D + H3");
+  assert.equal(profileCoreMaterialFromBom(pineCore.bomJson), "Đế gỗ Thông Thermo D + H3");
+  assert.equal(profileCoreMaterialFromBom(rubberCore.bomJson), "Đế gỗ Cao su Thermo D + H3");
 
-  const quote = (profile: NonNullable<typeof pineCore>) => calculateWorkbookProfileQuote({
+  const quote = (profile: NonNullable<typeof pineCore>) => calculateCostingProfileQuote({
     baselineUnitPriceVnd: profile.baselineUnitPriceVnd, baselineUnitPriceUsd: profile.baselineUnitPriceUsd,
     baselineCostVnd: profile.baselineCostVnd, baselineCostUsd: profile.baselineCostUsd,
     sourceExchangeRate: profile.sourceExchangeRate, baselineCostPriceRatio: profile.baselineCostPriceRatio,
@@ -146,15 +417,15 @@ test("matches each finishing choice to its own R1 workbook price sheet", async (
   const { profiles } = await parseCostingWorkbooks([{ filename, buffer: await readSourceWorkbook(filename) }]);
   const paired = profiles.filter((profile) => profile.productName === "Sàn đế gỗ Thông Thermo + ván lạng Ash"
     && profile.thicknessMm === 15 && profile.widthMm === 115 && profile.lengthMm === 1500);
-  const raw = workbookProfilesForFinishing(paired, "UNFINISHED");
-  const finished = workbookProfilesForFinishing(paired, "FINISHED");
+  const raw = profilesForFinishing(paired, "UNFINISHED");
+  const finished = profilesForFinishing(paired, "FINISHED");
   assert.ok(raw.length > 0, "the source has a no-paint sheet for this configuration");
   assert.ok(finished.length > 0, "the source has a finished sheet for this configuration");
   assert.ok(raw.every((profile) => profile.finishType === "NONE"));
   assert.ok(finished.every((profile) => profile.finishType === "FINISHED"));
-  assert.deepEqual(workbookProfilesForFinishing(paired, "FINISHED_WITH_ACCESSORIES"), finished);
-  assert.deepEqual(workbookProfilesForFinishing([{ finishType: null }], "UNFINISHED"), []);
-  assert.equal(workbookProfilesForFinishing([{ finishType: null }], "FINISHED").length, 1);
+  assert.deepEqual(profilesForFinishing(paired, "FINISHED_WITH_ACCESSORIES"), finished);
+  assert.deepEqual(profilesForFinishing([{ finishType: null }], "UNFINISHED"), []);
+  assert.equal(profilesForFinishing([{ finishType: null }], "FINISHED").length, 1);
 });
 
 test("parses currency-aware material prices and product profiles from every runtime workbook", async () => {
@@ -181,7 +452,7 @@ test("parses currency-aware material prices and product profiles from every runt
   const publishedProfiles = imported.profiles.filter((profile) => profile.isActive);
   assert.ok(publishedProfiles.length > 0);
   for (const profile of publishedProfiles) {
-    const quote = calculateWorkbookProfileQuote({
+    const quote = calculateCostingProfileQuote({
       baselineUnitPriceVnd: profile.baselineUnitPriceVnd,
       baselineUnitPriceUsd: profile.baselineUnitPriceUsd,
       baselineCostVnd: profile.baselineCostVnd,
@@ -216,7 +487,7 @@ test("calculates direct quotes from configured GLT and CLT workbook profiles", a
       assert.equal(mapping.directMaterialCostMapping?.worksheet, "KL");
       assert.match(mapping.directMaterialCostMapping?.sourceCell ?? "", /^BI\d+$/);
     }
-    const quote = calculateWorkbookProfileQuote({
+    const quote = calculateCostingProfileQuote({
       baselineUnitPriceVnd: profile.baselineUnitPriceVnd,
       baselineUnitPriceUsd: profile.baselineUnitPriceUsd,
       baselineCostVnd: profile.baselineCostVnd,
@@ -237,7 +508,7 @@ test("calculates direct quotes from configured GLT and CLT workbook profiles", a
 });
 
 test("uses the workbook quote baseline by default and only applies master overrides when requested", () => {
-  const baseline = calculateWorkbookProfileQuote({
+  const baseline = calculateCostingProfileQuote({
     baselineUnitPriceVnd: 1_539_000,
     baselineCostVnd: 831_000,
     baselineCostUsd: 31.54352334566085,
@@ -249,9 +520,9 @@ test("uses the workbook quote baseline by default and only applies master overri
     masterCostPriceRatio: 0.54,
   });
   assert.deepEqual(baseline, { isCalculated: true, unitPriceVnd: 1_539_000, costBasisVnd: 831_000,
-    approvalCostPriceRatio: 0.54, source: "WORKBOOK_BASELINE" });
+    approvalCostPriceRatio: 0.54, source: "DATABASE_PROFILE" });
 
-  const override = calculateWorkbookProfileQuote({
+  const override = calculateCostingProfileQuote({
     baselineUnitPriceVnd: 1_539_000,
     baselineCostVnd: 831_000,
     baselineCostUsd: 31.54352334566085,
@@ -282,16 +553,16 @@ test("preserves a Sales multiplier in workbook profile quotes while retaining th
     masterExchangeRate: 26_100,
     masterCostPriceRatio: 0.54,
   };
-  const base = calculateWorkbookProfileQuote({ ...input, salesMultiplier: 1 });
-  const discounted = calculateWorkbookProfileQuote({ ...input, salesMultiplier: 0.97 });
+  const base = calculateCostingProfileQuote({ ...input, salesMultiplier: 1 });
+  const discounted = calculateCostingProfileQuote({ ...input, salesMultiplier: 0.97 });
   assert.deepEqual(base, { isCalculated: true, unitPriceVnd: 2_000_000, costBasisVnd: 1_000_000,
-    approvalCostPriceRatio: 0.5, source: "WORKBOOK_BASELINE" });
+    approvalCostPriceRatio: 0.5, source: "DATABASE_PROFILE" });
   assert.deepEqual(discounted, { isCalculated: true, unitPriceVnd: 1_940_000, costBasisVnd: 1_000_000,
-    approvalCostPriceRatio: 0.5, source: "WORKBOOK_BASELINE" });
+    approvalCostPriceRatio: 0.5, source: "DATABASE_PROFILE" });
 });
 
 test("anchors USD workbook costs at the master ratio while using workbook FX by default", () => {
-  const quote = calculateWorkbookProfileQuote({
+  const quote = calculateCostingProfileQuote({
     baselineUnitPriceUsd: 58.4,
     baselineUnitPriceVnd: null,
     baselineCostVnd: null,
@@ -311,7 +582,7 @@ test("anchors USD workbook costs at the master ratio while using workbook FX by 
 });
 
 test("refuses to calculate from cost alone when a workbook selling price is missing", () => {
-  const quote = calculateWorkbookProfileQuote({
+  const quote = calculateCostingProfileQuote({
     baselineUnitPriceVnd: null,
     baselineUnitPriceUsd: null,
     baselineCostVnd: 1_000_000,

@@ -130,9 +130,9 @@ Excel customer-facing:
 
 ## 8. Draft PDF
 
-Nếu có tính năng xem bản thảo PDF:
+Nếu có tính năng xem bản nháp PDF:
 
-- Hiển thị watermark `BẢN THẢO`.
+- Hiển thị watermark `BẢN NHÁP`.
 - Dùng dữ liệu calculation hiện tại.
 - Không tạo quote record.
 - Chỉ cho authenticated Sales.

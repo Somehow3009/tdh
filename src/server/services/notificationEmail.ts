@@ -55,6 +55,10 @@ export function isSmtpConfigured(): boolean {
   return Boolean(process.env.SMTP_USER?.trim() && process.env.SMTP_PASS);
 }
 
+export function isRealEmailEnabled(environment: NodeJS.ProcessEnv = process.env): boolean {
+  return environment.ENABLE_REAL_EMAIL?.trim().toLowerCase() === "true";
+}
+
 function smtpTransport(): { transporter: Transporter; senderEmail: string } {
   if (smtpClient) return smtpClient;
   const { senderEmail, transportOptions } = smtpConfigurationFromEnvironment();
@@ -125,11 +129,13 @@ export async function verifySmtpConnection(): Promise<void> {
 export async function sendSalesManagerNotificationEmail(
   notification: NotificationCandidate,
   recipientEmail = SALES_MANAGER_NOTIFICATION_RECIPIENT,
+  subjectOverride?: string | null,
+  bodyHtmlOverride?: string | null,
 ): Promise<void> {
   const options = await createSalesManagerNotificationEmailOptions(notification, smtpTransport().senderEmail, recipientEmail);
   await sendEventNotification(
-    options.subject,
-    options.html,
+    subjectOverride ?? options.subject,
+    bodyHtmlOverride ?? options.html,
     recipientEmail,
     options.attachments,
     options.text,

@@ -45,21 +45,28 @@ function draftItems(value: unknown): DraftPdfItem[] {
   const finishingOptions = new Set(["UNFINISHED", "FINISHED", "FINISHED_WITH_ACCESSORIES"]);
   return value.map((entry, index) => {
     if (!isRecord(entry)) throw new TypeError(`items[${index}] must be an object`);
-    if (!finishingOptions.has(String(entry.finishingOption))) {
-      throw new TypeError(`items[${index}].finishingOption is invalid`);
-    }
+    const finishingOption = finishingOptions.has(String(entry.finishingOption))
+      ? String(entry.finishingOption)
+      : "FINISHED";
+    const productFamily = typeof entry.productFamily === "string" && entry.productFamily.trim()
+      ? entry.productFamily : "TDH";
+    const productSpec = typeof entry.productSpec === "string" && entry.productSpec.trim()
+      ? entry.productSpec : "Quy cách cần xác nhận";
+    const quantityUnit = typeof entry.quantityUnit === "string" && entry.quantityUnit.trim()
+      ? entry.quantityUnit : "m²";
     return {
       id: requiredText(entry.id, `items[${index}].id`, 100),
       productCode: optionalText(entry.productCode, `items[${index}].productCode`, 100) || undefined,
-      productFamily: requiredText(entry.productFamily, `items[${index}].productFamily`, 100),
-      productSpec: requiredText(entry.productSpec, `items[${index}].productSpec`, 500),
+      productFamily,
+      productSpec,
       description: optionalText(entry.description, `items[${index}].description`, 1000) || undefined,
-      finishingOption: String(entry.finishingOption),
+      productApplication: optionalText(entry.productApplication, `items[${index}].productApplication`, 200) || undefined,
+      finishingOption,
       thicknessMm: optionalDimension(entry.thicknessMm, `items[${index}].thicknessMm`),
       widthMm: optionalDimension(entry.widthMm, `items[${index}].widthMm`),
       lengthMm: optionalDimension(entry.lengthMm, `items[${index}].lengthMm`),
       quantity: positiveNumber(entry.quantity, `items[${index}].quantity`),
-      quantityUnit: requiredText(entry.quantityUnit, `items[${index}].quantityUnit`, 20),
+      quantityUnit,
       baseUnitPrice: positiveNumber(entry.baseUnitPrice, `items[${index}].baseUnitPrice`),
       quotedUnitPrice: positiveNumber(entry.quotedUnitPrice, `items[${index}].quotedUnitPrice`),
       subtotalAmountVnd: positiveNumber(entry.subtotalAmountVnd, `items[${index}].subtotalAmountVnd`),
@@ -103,15 +110,21 @@ export function parseDraftQuotationPdfInput(value: unknown, salesOwner: string, 
     rfqCode: "BẢN NHÁP",
     createdAt: issuedAt,
     issuedDate: issuedAt,
-    customerName: requiredText(value.customerName, "customerName", 200),
+    customerName: typeof value.customerName === "string" && value.customerName.trim()
+      ? value.customerName.trim().slice(0, 200)
+      : "Chưa nhập khách hàng",
     salesOwner,
     slaDeadline: null,
     projectName: optionalText(value.projectName, "projectName", 200),
     location: optionalText(value.location, "location", 200),
     customerNotes: optionalText(value.customerNotes, "customerNotes", 500),
-    productCategory: requiredText(value.productCategory, "productCategory", 100),
-    specType: requiredText(value.specType, "specType", 100),
-    woodFaceType: optionalText(value.woodFaceType, "woodFaceType", 100),
+    productCategory: typeof value.productCategory === "string" && value.productCategory.trim()
+      ? value.productCategory.trim().slice(0, 100)
+      : "TDH",
+    specType: typeof value.specType === "string" && value.specType.trim()
+      ? value.specType.trim().slice(0, 100)
+      : "Quy cách cần xác nhận",
+    woodFaceType: optionalText(value.woodFaceType, "woodFaceType", 100) || "Chưa chọn",
     subFramePackage: optionalText(value.subFramePackage, "subFramePackage", 50) || null,
     areaSqm: finiteNumber(value.areaSqm, "areaSqm"),
     proposedPriceVnd: positiveNumber(value.proposedPriceVnd, "proposedPriceVnd"),
@@ -128,6 +141,6 @@ export function parseDraftQuotationPdfInput(value: unknown, salesOwner: string, 
     insuranceVnd,
     otherCifFeesVnd,
     approvalStatus: "DRAFT",
-    draftWatermark: "BẢN THẢO",
+    draftWatermark: "BẢN NHÁP",
   };
 }

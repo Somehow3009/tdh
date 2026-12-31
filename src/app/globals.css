@@ -51,3 +51,134 @@
 }
 
 .app-shell { background: var(--tdh-page); }
+
+.board-ui-dashboard {
+  --board-border: rgba(226, 232, 240, 0.72);
+  --board-bg: #ffffff;
+  --board-muted: #64748b;
+}
+
+.board-ui-dashboard .board-kpi {
+  border: 1px solid var(--board-border);
+  border-radius: 14px;
+  background: var(--board-bg);
+  padding: 14px 16px;
+  box-shadow: none;
+}
+
+.board-ui-dashboard .board-kpi-value {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.board-ui-dashboard .board-card {
+  border: 1px solid var(--board-border);
+  border-radius: 14px;
+  background: var(--board-bg);
+  box-shadow: none;
+}
+
+.board-ui-dashboard table tbody tr {
+  height: 44px;
+}
+
+.board-ui-dashboard table tbody td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+.board-ui-dashboard .shadow-sm,
+.board-ui-dashboard .shadow-2xl,
+.board-ui-dashboard .shadow-md {
+  box-shadow: none;
+}
+
+.board-ui-dashboard .sales-form,
+.board-ui-dashboard .tdh-card,
+.board-ui-dashboard section.rounded-2xl,
+.board-ui-dashboard article.rounded-2xl,
+.board-ui-dashboard details.rounded-2xl {
+  border-color: rgba(226, 232, 240, 0.72);
+  box-shadow: none;
+  border-radius: 14px;
+}
+
+.board-ui-dashboard .tdh-primary-button {
+  height: 36px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 9px;
+  font-size: 0.875rem;
+}
+
+.board-ui-dashboard .tdh-secondary-button {
+  height: 36px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 9px;
+  border-color: rgba(226, 232, 240, 0.72);
+  font-size: 0.875rem;
+}
+
+.board-ui-dashboard button,
+.board-ui-dashboard input,
+.board-ui-dashboard select {
+  min-height: 32px;
+}
+
+.admin-users-page section,
+.admin-users-page .shadow-sm,
+.admin-users-page .shadow-2xl {
+  box-shadow: none;
+}
+
+.admin-users-page section.rounded-2xl,
+.admin-users-page section.rounded-xl,
+.admin-users-page div.rounded-2xl,
+.admin-users-page div.rounded-xl {
+  border-radius: 14px;
+  border-color: rgba(226, 232, 240, 0.72);
+}
+
+.admin-users-page table tbody td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+@media (max-width: 640px) {
+  body {
+    overflow-x: hidden;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+  }
+
+  .tdh-card {
+    min-width: 0;
+  }
+
+  .app-modal-header {
+    padding: 0.75rem 1rem;
+  }
+
+  .app-modal-footer {
+    padding: 0.75rem 1rem;
+  }
+
+  .app-modal-footer > button,
+  .app-modal-footer > div {
+    max-width: 100%;
+  }
+
+  .app-modal-footer > button {
+    width: 100%;
+  }
+
+  [role="dialog"] {
+    max-width: calc(100vw - 1rem);
+  }
+}

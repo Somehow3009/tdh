@@ -5,10 +5,11 @@ import authRouter from "./routes/auth";
 import mastersRouter from "./routes/masters";
 import executiveRouter from "./routes/executive";
 import usersRouter from "./routes/users";
+import salesApiRouter from "./routes/salesApi";
 import { logger } from "./utils/logger";
 import { bigintJsonReplacer } from "./utils/json";
 import { startNotificationEmailOutboxWorker } from "./services/notificationEmailOutbox";
-import { isSmtpConfigured, verifySmtpConnection } from "./services/notificationEmail";
+import { isRealEmailEnabled, isSmtpConfigured, verifySmtpConnection } from "./services/notificationEmail";
 
 const app = express();
 app.set("json replacer", bigintJsonReplacer);
@@ -27,6 +28,8 @@ function redactErrorPayload(value: unknown, key = ""): unknown {
 }
 
 app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
+app.use("/api/products", salesApiRouter);
+app.use("/api/rfq", salesApiRouter);
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/masters", mastersRouter);
 app.use("/api/v1/executive", executiveRouter);
@@ -59,7 +62,7 @@ app.use((error: unknown, request: Request, response: Response, next: NextFunctio
 
 const port = Number(process.env.API_PORT ?? 4000);
 app.listen(port, () => {
-  if (isSmtpConfigured()) {
+  if (isRealEmailEnabled() && isSmtpConfigured()) {
     startNotificationEmailOutboxWorker(materializeSalesManagerNotifications);
     void verifySmtpConnection()
       .then(() => logger.info({ event: "SMTP_CONNECTION_VERIFIED" }))

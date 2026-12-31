@@ -57,3 +57,17 @@ test("rejects a username already present in the system", () => {
   const validated = validateUserImportRows([{ __rowNumber: "3", username: "SALES_LAN", fullName: "Lan Nguyễn", role: "SALES_STAFF", departmentCode: "SALES", positionLevel: "STAFF" }], new Set(["sales_lan"]));
   assert.ok(validated.issues.some((issue) => issue.message.includes("đã tồn tại")));
 });
+
+test("requires Sales Staff imports to name the Team Lead who owns their team", () => {
+  const missingLead = validateUserImportRows([{
+    __rowNumber: "2", username: "sales_lan", fullName: "Lan Nguyễn", role: "SALES_STAFF",
+    departmentCode: "SALES", positionLevel: "STAFF",
+  }], new Set());
+  assert.ok(missingLead.issues.some((issue) => issue.message.includes("phải được gán")));
+
+  const assignedLead = validateUserImportRows([{
+    __rowNumber: "2", username: "sales_lan", fullName: "Lan Nguyễn", role: "SALES_STAFF",
+    departmentCode: "SALES", positionLevel: "STAFF", managerUsername: "lead_lam",
+  }], new Set());
+  assert.equal(assignedLead.issues.length, 0);
+});

@@ -8,7 +8,7 @@ const validUser = {
   fullName: "Sales User",
   role: "SALES_STAFF",
   departmentCode: "SALES",
-  positionLevel: "STAFF",
+  positionLevel: "LEVEL_3",
 };
 
 function createToken(exp: number): string {
@@ -88,8 +88,8 @@ test("session inspection rejects partial and role-mismatched user data", () => {
 });
 
 test("landing route rejects unknown or department-mismatched roles", () => {
-  assert.equal(destinationForRole({ role: "UNKNOWN", departmentCode: "SALES", positionLevel: "STAFF" }), "/login");
-  assert.equal(destinationForRole({ role: "SALES_STAFF", departmentCode: "TECHNICAL", positionLevel: "STAFF" }), "/login");
-  assert.equal(destinationForRole({ role: "SALES_STAFF", departmentCode: "SALES", positionLevel: "MANAGER" }), "/login");
+  assert.equal(destinationForRole({ role: "UNKNOWN", departmentCode: "SALES", positionLevel: "LEVEL_3" }), "/login");
+  assert.equal(destinationForRole({ role: "SALES_STAFF", departmentCode: "TECHNICAL", positionLevel: "LEVEL_3" }), "/login");
+  assert.equal(destinationForRole({ role: "SALES_STAFF", departmentCode: "SALES", positionLevel: "LEVEL_1" }), "/login");
   assert.equal(destinationForRole({ ...validUser, mustChangePassword: true }), "/change-password");
 });

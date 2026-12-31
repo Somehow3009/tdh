@@ -28,6 +28,8 @@ class MemoryOutboxStore implements NotificationEmailOutboxStore {
       nextAttemptAt: now,
       lockedUntil: null,
       recipientEmail: "manager@example.com",
+      subject: null,
+      bodyHtml: null,
       notification,
     };
   }

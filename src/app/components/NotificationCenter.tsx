@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { openRfqFromNotification, useLiveRefresh, type RfqNotificationAction } from "../lib/liveRefresh";
 import { formatIctDateTime } from "../lib/dateTime";
 
@@ -17,20 +17,8 @@ type Notice = {
   priority?: boolean;
   action?: RfqNotificationAction;
 };
-type Position = { x: number; y: number };
-type DragState = { pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean };
-
-const bellPositionKey = "tdh_notification_bell_position";
-const BELL_SIZE = 52;
-
-function clampPosition(position: Position): Position {
-  return {
-    x: Math.min(Math.max(8, position.x), Math.max(8, window.innerWidth - BELL_SIZE - 8)),
-    y: Math.min(Math.max(8, position.y), Math.max(8, window.innerHeight - BELL_SIZE - 8)),
-  };
-}
-
 export default function NotificationCenter() {
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [toast, setToast] = useState<Notice | null>(null);
   const [open, setOpen] = useState(false);
@@ -41,21 +29,11 @@ export default function NotificationCenter() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [position, setPosition] = useState<Position | null>(null);
   const initialized = useRef(false);
   const seen = useRef<Set<string>>(new Set());
-  const drag = useRef<DragState | null>(null);
-  const suppressClick = useRef(false);
 
   useEffect(() => {
-    try {
-      const savedPosition = JSON.parse(localStorage.getItem(bellPositionKey) ?? "null") as Position | null;
-      setPosition(savedPosition && Number.isFinite(savedPosition.x) && Number.isFinite(savedPosition.y)
-        ? clampPosition(savedPosition) : clampPosition({ x: window.innerWidth - BELL_SIZE - 20, y: 16 }));
-    } catch { setPosition(clampPosition({ x: window.innerWidth - BELL_SIZE - 20, y: 16 })); }
-    const handleResize = () => setPosition((current) => current ? clampPosition(current) : null);
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    setHeaderSlot(document.getElementById("notification-center-slot"));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -148,68 +126,26 @@ export default function NotificationCenter() {
     }
   }
 
-  function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0 || !position) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: position.x, originY: position.y, moved: false };
-  }
-
-  function moveBell(event: ReactPointerEvent<HTMLButtonElement>) {
-    const active = drag.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    const dx = event.clientX - active.startX;
-    const dy = event.clientY - active.startY;
-    if (!active.moved && Math.hypot(dx, dy) < 5) return;
-    active.moved = true;
-    setPosition(clampPosition({ x: active.originX + dx, y: active.originY + dy }));
-  }
-
-  function endDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    const active = drag.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    drag.current = null;
-    if (active.moved) {
-      suppressClick.current = true;
-      setPosition((current) => {
-        if (!current) return current;
-        const next = clampPosition(current);
-        try { localStorage.setItem(bellPositionKey, JSON.stringify(next)); } catch { /* position remains for this page session */ }
-        return next;
-      });
-    }
-  }
-
   function togglePanel() {
-    if (suppressClick.current) { suppressClick.current = false; return; }
     setOpen((value) => !value);
   }
 
   const unreadNotices = notices.filter((notice) => !notice.isRead && !notice.isResolved);
   const source = tab === "unread" ? unreadNotices : notices;
   const visibleNotices = source.slice(0, visibleCount);
-  const viewportWidth = typeof window === "undefined" ? 1024 : window.innerWidth;
-  const viewportHeight = typeof window === "undefined" ? 768 : window.innerHeight;
-  const panelLeft = position ? Math.min(Math.max(8, position.x - 300), Math.max(8, viewportWidth - 392)) : 8;
-  const panelTop = position ? (position.y > viewportHeight * 0.55
-    ? Math.max(8, position.y - Math.min(420, viewportHeight - 24))
-    : Math.max(8, Math.min(viewportHeight - 360, position.y + BELL_SIZE + 8))) : 64;
-  const toastLeft = position ? Math.min(Math.max(8, position.x - 280), Math.max(8, viewportWidth - 336)) : 8;
-  const toastTop = position ? Math.min(Math.max(8, position.y + BELL_SIZE + 8), Math.max(8, viewportHeight - 150)) : 64;
-
-  return <>
-    {position && <button type="button" aria-label={`Thông báo chưa đọc ${unreadCount}`} onClick={togglePanel}
-      onPointerDown={startDrag} onPointerMove={moveBell} onPointerUp={endDrag} onPointerCancel={endDrag}
-      className="fixed z-[70] touch-none select-none rounded-full border border-slate-200 bg-white p-3 shadow-md hover:bg-slate-50 active:cursor-grabbing cursor-grab"
-      style={{ left: position.x, top: position.y }}>
+  const bell = <button type="button" aria-label={`Thông báo chưa đọc ${unreadCount}`} onClick={togglePanel}
+      className="relative grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50">
       <span aria-hidden="true">🔔</span>
       {unreadCount > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-5 text-white">{unreadCount > 9 ? "9+" : unreadCount}</span>}
-    </button>}
+    </button>;
 
-    {toast && <button onClick={() => openNotice(toast)} className="fixed z-[71] w-80 rounded-xl border border-tdh-200 bg-white p-3 text-left text-slate-900 shadow-lg" style={{ left: toastLeft, top: toastTop }}>
+  return <>
+    {headerSlot ? createPortal(bell, headerSlot) : null}
+    {toast && <button onClick={() => openNotice(toast)} className="fixed right-5 top-[84px] z-[71] w-[calc(100vw-2rem)] max-w-80 rounded-xl border border-tdh-200 bg-white p-3 text-left text-slate-900 shadow-lg sm:w-80">
       <p className="text-sm font-semibold">{toast.title}</p><p className="mt-1 text-xs">{toast.message}</p><span className="mt-2 block text-[10px] font-semibold text-tdh-700">Mở báo giá →</span>
     </button>}
 
-    {open && position && <section aria-label="Thông báo gần đây" className="fixed z-[70] max-h-[65vh] w-[min(24rem,calc(100vw-1rem))] overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl" style={{ left: panelLeft, top: panelTop }}>
+    {open && <section aria-label="Thông báo gần đây" className="fixed right-5 top-[84px] z-[70] max-h-[65vh] w-[min(24rem,calc(100vw-1rem))] overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl">
       <header className="sticky top-0 flex items-center justify-between border-b bg-white px-4 py-3"><h2 className="text-sm font-semibold">Thông báo · {unreadCount} chưa đọc</h2><button onClick={() => setOpen(false)} className="text-xs text-slate-500">Đóng</button></header>
       <nav className="sticky top-[53px] z-10 flex flex-nowrap gap-2 overflow-x-auto border-b bg-white px-3 py-2">
         <button onClick={() => { setTab("unread"); setVisibleCount(10); }} className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${tab === "unread" ? "bg-tdh-100 text-tdh-800" : "text-slate-500"}`}>🔵 Chưa đọc ({unreadCount})</button>

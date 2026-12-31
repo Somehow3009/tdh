@@ -4,6 +4,14 @@
 
 `ProductCostingProfileAudit` stores before/after field values, import batch, backup reference, actor, and separate Technical/Pricing approvers for profile imports. The importer is dry-run by default and only writes after explicit apply flags and active-role checks. These application controls do not prevent direct SQL updates; database credentials and grants must be restricted separately by the DBA.
 
+### TD SHIELDWOOD specification catalog
+
+`ProductSpecification` stores the product catalog, dimensions, finish/treatment/surface options, source workbook/sheet/row, workbook SHA-256, and specification version. Repeated physical lengths from a workbook range are stored in `lengthOptionsJson`; a single length is also stored in `lengthMm`. Missing source dimensions remain `NULL`.
+
+`ProductSpecificationCostingProfile` maps one specification and physical length to an active `ProductCostingProfile`, finishing option, and effective profile version. Its foreign keys preserve the existing costing profiles; unique constraints prevent duplicate links while allowing the API to detect multiple distinct matching profiles. `APPROVED_LENGTH_INDEPENDENT` is allowed only for explicitly reviewed length rows such as OUT_01.1. Quotations store the selected specification, profile/version, dimensions, and calculated price in their immutable item snapshot.
+
+The additive SQL Server migration is `prisma/migrations/20261230100000_product_specifications/`. The specification importer defaults to dry-run and is idempotent and transactional. Apply normally requires the approved `DTHPortal_PricingDev` target, reviewed workbook hash, verified backup reference, and active distinct role accounts. The explicit `--approved-company-target-no-backup` fast-track is restricted to `tdhportalvm/DTHPortal`, still requires the reviewed hash and active distinct role accounts, and must only be used with explicit operator authorization. It was used for the authorized 2026-12-30 deployment.
+
 ## 1. DBML Specification
 ```dbml
 Enum DepartmentCode {
@@ -90,7 +98,9 @@ Table rfq_quotations {
 }
 ```
 
-`RfqQuotation` stores `internalNotes`, `customerNotes`, order discount, discount reason, market `dealStatus`, `lostReason`, and the selected personal terms-preset reference. `RfqBomItem` also has distinct internal/customer note fields. Multi-item quotation snapshots preserve per-line notes and discounts for version history. `User.preferredSalesTermsPresetId` stores each Sales user's single preferred personal terms preset; the company standard remains application-provided. `RfqNotification.createdByUserId` records the actor for manager-sent in-app reminders. `NotificationEmailOutbox` stores one durable delivery row per event for the fixed recipient, including retry state, attempt count, lease, and safe last-error code. Its unique event key prevents duplicate email rows when the same notice is visible to multiple Managers. The unapplied SQL Server migration is under `prisma/migrations/20261222000000_notification_email_outbox/`; it must be reviewed and applied separately before deploying code that reads/writes the new fields and table.
+`RfqQuotation` stores `internalNotes`, `customerNotes`, order discount, discount reason, market `dealStatus`, `lostReason`, and the selected personal terms-preset reference. `RfqBomItem` also has distinct internal/customer note fields. Multi-item quotation snapshots preserve per-line notes and discounts for version history. `User.preferredSalesTermsPresetId` stores each Sales user's single preferred personal terms preset; the company standard remains application-provided. `RfqNotification.createdByUserId` records the actor for manager-sent in-app reminders. `NotificationEmailOutbox` stores one durable delivery row per event for the fixed recipient, including retry state, attempt count, lease, and safe last-error code. Its unique event key prevents duplicate email rows when the same notice is visible to multiple Managers. The SQL Server outbox migration is tracked at `prisma/migrations/20261222000000_notification_email_outbox/` and is applied in the current `DTHPortal` test database; verify `npx prisma migrate status` separately for each other environment.
+
+For the full, current SQL Server table inventory and relationships, see `docs/refactor/DATABASE_SCHEMA_GUIDE.md`. The DBML and PostgreSQL DDL in this document are historical design references, not the current physical schema.
 
 ## 2. PostgreSQL DDL SQL Schema
 ```sql

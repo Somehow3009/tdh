@@ -1,0 +1,4896 @@
+{
+  "schemaVersion": 1,
+  "sourcePolicy": "Expected unit prices and factory costs come from the source workbook cells/cached formulas. The base-VND quote oracle is independently derived from those Excel values and workbook FX; the Pricing Engine is not used to create expected values.",
+  "sourceFiles": [
+    {
+      "workbook": "1- Van vach trong 1225.xlsx",
+      "sha256": "9df67a3051c1501530a87bbc57ac840e52c35e537812f07fde75ee21008721a3",
+      "bytes": 466411
+    },
+    {
+      "workbook": "2- Van san trong nha 1225.xlsx",
+      "sha256": "887c976af71a2534cfbd4bfcf5fe1700a660f453c802033bb1b125e8d9569507",
+      "bytes": 512839
+    },
+    {
+      "workbook": "3- Van vach ngoai 1225.xlsx",
+      "sha256": "4c4c417a1ddbc85b09dd8f832e3fe5b5d3f5976b473ab20eae9e19c61b57e384",
+      "bytes": 338696
+    }
+  ],
+  "caseCount": 128,
+  "mappingCombinationCount": 128,
+  "ambiguousMappingCount": 0,
+  "sourceFormulaRounding": {
+    "unitPriceNearest1000Vnd": 124,
+    "unitPriceNearest10000Vnd": 4,
+    "factoryCostNearest1000Vnd": 124,
+    "factoryCostWithoutExplicitRound": 4
+  },
+  "cases": [
+    {
+      "productCode": "INT_01",
+      "productName": "Ván vách/ trần trong nhà guyên mặt rộng ghép thanh dài, xử lý mối mọt",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 97,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 575000,
+      "expectedFactoryCost": 308000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 575000,
+      "expectedFactoryCostVnd": 308000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-956F7770C1343549",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 5,
+      "sourceCell": "S5",
+      "factoryCostSourceCell": "P5",
+      "unitPriceFormula": "ROUND(R5*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O5*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F5",
+        "rawValue": 10869.565217391304,
+        "formula": "1000000/(E5-5)"
+      }
+    },
+    {
+      "productCode": "INT_02.1",
+      "productName": "Ván vách/ trần gỗ Thông dán Veneer Ash",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 783000,
+      "expectedFactoryCost": 419000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 783000,
+      "expectedFactoryCostVnd": 419000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-38CD3F04D07EEA2D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 7,
+      "sourceCell": "S7",
+      "factoryCostSourceCell": "P7",
+      "unitPriceFormula": "ROUND(R7*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P8:P11),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F7",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.2",
+      "productName": "Ván vách/ trần gỗ Thông dán Veneer Oak",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 882000,
+      "expectedFactoryCost": 472000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 882000,
+      "expectedFactoryCostVnd": 472000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E3BA93FA3FCCA08A",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 12,
+      "sourceCell": "S12",
+      "factoryCostSourceCell": "P12",
+      "unitPriceFormula": "ROUND(R12*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P13:P16),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F12",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.3",
+      "productName": "Ván vách/ trần gỗ Thông dán Veneer Walnut",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 921000,
+      "expectedFactoryCost": 493000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 921000,
+      "expectedFactoryCostVnd": 493000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-BEA8E8232F75C7F1",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 17,
+      "sourceCell": "S17",
+      "factoryCostSourceCell": "P17",
+      "unitPriceFormula": "ROUND(R17*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P18:P21),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F17",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.4",
+      "productName": "Ván vách/ trần gỗ Thông dán ván lạng Ash 1.5mm thermo S",
+      "specification": {
+        "thicknessMm": 10.5,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 964000,
+      "expectedFactoryCost": 516000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 964000,
+      "expectedFactoryCostVnd": 516000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-B48EB08E15DBADB5",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 22,
+      "sourceCell": "S22",
+      "factoryCostSourceCell": "P22",
+      "unitPriceFormula": "ROUND(R22*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P23:P25),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F22",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.5",
+      "productName": "Ván vách/ trần gỗ Thông dán ván lạng Ash 2mm thermo S",
+      "specification": {
+        "thicknessMm": 11,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1030000,
+      "expectedFactoryCost": 551000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1030000,
+      "expectedFactoryCostVnd": 551000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-6C1D3FBC7A944118",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 26,
+      "sourceCell": "S26",
+      "factoryCostSourceCell": "P26",
+      "unitPriceFormula": "ROUND(R26*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P27:P29),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F26",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.1",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Ash",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 145,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 806000,
+      "expectedFactoryCost": 431000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 806000,
+      "expectedFactoryCostVnd": 431000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-A756673C0A8BF895",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 31,
+      "sourceCell": "S31",
+      "factoryCostSourceCell": "P31",
+      "unitPriceFormula": "ROUND(R31*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P32:P37),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F31",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.3",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Oak",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 145,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 905000,
+      "expectedFactoryCost": 484000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 905000,
+      "expectedFactoryCostVnd": 484000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-5C56937E93BE87BE",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 38,
+      "sourceCell": "S38",
+      "factoryCostSourceCell": "P38",
+      "unitPriceFormula": "ROUND(R38*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P39:P44),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F38",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.5",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Walnut",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 145,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 944000,
+      "expectedFactoryCost": 505000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 944000,
+      "expectedFactoryCostVnd": 505000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-BA7BB791CE6C8C1E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 45,
+      "sourceCell": "S45",
+      "factoryCostSourceCell": "P45",
+      "unitPriceFormula": "ROUND(R45*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P46:P51),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F45",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.2",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Ash",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 815000,
+      "expectedFactoryCost": 436000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 815000,
+      "expectedFactoryCostVnd": 436000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-FC51357989163E59",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 53,
+      "sourceCell": "S53",
+      "factoryCostSourceCell": "P53",
+      "unitPriceFormula": "ROUND(R53*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P54:P59),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F53",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.4",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Oak",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 927000,
+      "expectedFactoryCost": 496000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 927000,
+      "expectedFactoryCostVnd": 496000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-CAC534A460D551E6",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 60,
+      "sourceCell": "S60",
+      "factoryCostSourceCell": "P60",
+      "unitPriceFormula": "ROUND(R60*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P61:P66),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F60",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.6",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Walnut",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 970000,
+      "expectedFactoryCost": 519000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 970000,
+      "expectedFactoryCostVnd": 519000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-FC1E38463DA828F3",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 67,
+      "sourceCell": "S67",
+      "factoryCostSourceCell": "P67",
+      "unitPriceFormula": "ROUND(R67*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P68:P73),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F67",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_01",
+      "productName": "Ván vách/ trần trong nhà guyên mặt rộng ghép thanh dài, xử lý mối mọt",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 97,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 284000,
+      "expectedFactoryCost": 152000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 284000,
+      "expectedFactoryCostVnd": 152000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-8E8DF1348D8EE9F9",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 5,
+      "sourceCell": "S5",
+      "factoryCostSourceCell": "P5",
+      "unitPriceFormula": "ROUND(R5*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O5*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F5",
+        "rawValue": 10869.565217391304,
+        "formula": "1000000/(E5-5)"
+      }
+    },
+    {
+      "productCode": "INT_02.1",
+      "productName": "Ván vách/ trần gỗ Thông dán Veneer Ash",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 501000,
+      "expectedFactoryCost": 268000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 501000,
+      "expectedFactoryCostVnd": 268000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-8C1782F0A0AEC95F",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 7,
+      "sourceCell": "S7",
+      "factoryCostSourceCell": "P7",
+      "unitPriceFormula": "ROUND(R7*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P8:P11),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F7",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.2",
+      "productName": "Ván vách/ trần gỗ Thông dán Veneer Oak",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 600000,
+      "expectedFactoryCost": 321000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 600000,
+      "expectedFactoryCostVnd": 321000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-43C30FE87E9F149E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 12,
+      "sourceCell": "S12",
+      "factoryCostSourceCell": "P12",
+      "unitPriceFormula": "ROUND(R12*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P13:P16),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F12",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.3",
+      "productName": "Ván vách/ trần gỗ Thông dán Veneer Walnut",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 639000,
+      "expectedFactoryCost": 342000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 639000,
+      "expectedFactoryCostVnd": 342000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-F5A5CC6B39E80442",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 17,
+      "sourceCell": "S17",
+      "factoryCostSourceCell": "P17",
+      "unitPriceFormula": "ROUND(R17*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P18:P21),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F17",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.4",
+      "productName": "Ván vách/ trần gỗ Thông dán ván lạng Ash 1.5mm thermo S",
+      "specification": {
+        "thicknessMm": 10.5,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 682000,
+      "expectedFactoryCost": 365000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 682000,
+      "expectedFactoryCostVnd": 365000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-9E1572823C9B52C8",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 22,
+      "sourceCell": "S22",
+      "factoryCostSourceCell": "P22",
+      "unitPriceFormula": "ROUND(R22*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P23:P25),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F22",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_02.5",
+      "productName": "Ván vách/ trần gỗ Thông dán ván lạng Ash 2mm thermo S",
+      "specification": {
+        "thicknessMm": 11,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 748000,
+      "expectedFactoryCost": 400000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 748000,
+      "expectedFactoryCostVnd": 400000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-757E5ABFFB2079EA",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 26,
+      "sourceCell": "S26",
+      "factoryCostSourceCell": "P26",
+      "unitPriceFormula": "ROUND(R26*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P27:P29),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F26",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.1",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Ash",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 145,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 529000,
+      "expectedFactoryCost": 283000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 529000,
+      "expectedFactoryCostVnd": 283000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-BD3C8D0494258858",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 31,
+      "sourceCell": "S31",
+      "factoryCostSourceCell": "P31",
+      "unitPriceFormula": "ROUND(R31*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P32:P37),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F31",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.3",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Oak",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 145,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 628000,
+      "expectedFactoryCost": 336000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 628000,
+      "expectedFactoryCostVnd": 336000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-0BBFEDE28788556C",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 38,
+      "sourceCell": "S38",
+      "factoryCostSourceCell": "P38",
+      "unitPriceFormula": "ROUND(R38*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P39:P44),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F38",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.5",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Walnut",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 145,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 667000,
+      "expectedFactoryCost": 357000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 667000,
+      "expectedFactoryCostVnd": 357000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4626C916771D0C13",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 45,
+      "sourceCell": "S45",
+      "factoryCostSourceCell": "P45",
+      "unitPriceFormula": "ROUND(R45*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P46:P51),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F45",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.2",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Ash",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 544000,
+      "expectedFactoryCost": 291000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 544000,
+      "expectedFactoryCostVnd": 291000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-A57D298E1D2E878D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 53,
+      "sourceCell": "S53",
+      "factoryCostSourceCell": "P53",
+      "unitPriceFormula": "ROUND(R53*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P54:P59),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F53",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.4",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Oak",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 656000,
+      "expectedFactoryCost": 351000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 656000,
+      "expectedFactoryCostVnd": 351000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-6E7B380F579D4577",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 60,
+      "sourceCell": "S60",
+      "factoryCostSourceCell": "P60",
+      "unitPriceFormula": "ROUND(R60*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P61:P66),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F60",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_03.6",
+      "productName": "Ván vách/ trần ván ép cốt thông dán Veneer Walnut",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 699000,
+      "expectedFactoryCost": 374000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 699000,
+      "expectedFactoryCostVnd": 374000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-322535C49890691D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "1- Van vach trong 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 67,
+      "sourceCell": "S67",
+      "factoryCostSourceCell": "P67",
+      "unitPriceFormula": "ROUND(R67*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P68:P73),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "sl/m2",
+        "cell": "F67",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.1",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1473000,
+      "expectedFactoryCost": 788000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1473000,
+      "expectedFactoryCostVnd": 788000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4C318D2F18BAACF1",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 6,
+      "sourceCell": "S6",
+      "factoryCostSourceCell": "P6",
+      "unitPriceFormula": "ROUND(R6*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P7:P10),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F6",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.1",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1525000,
+      "expectedFactoryCost": 816000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1525000,
+      "expectedFactoryCostVnd": 816000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-EEF76975D38EC73D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 11,
+      "sourceCell": "S11",
+      "factoryCostSourceCell": "P11",
+      "unitPriceFormula": "ROUND(R11*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P12:P15),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F11",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.1",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1576000,
+      "expectedFactoryCost": 843000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1576000,
+      "expectedFactoryCostVnd": 843000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-460C9A6F49963CE1",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 16,
+      "sourceCell": "S16",
+      "factoryCostSourceCell": "P16",
+      "unitPriceFormula": "ROUND(R16*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P17:P20),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F16",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.2",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1525000,
+      "expectedFactoryCost": 816000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1525000,
+      "expectedFactoryCostVnd": 816000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4615BA9DB1B85C97",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 21,
+      "sourceCell": "S21",
+      "factoryCostSourceCell": "P21",
+      "unitPriceFormula": "ROUND(R21*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P22:P25),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F21",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.2",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1579000,
+      "expectedFactoryCost": 845000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1579000,
+      "expectedFactoryCostVnd": 845000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-957460F326C51A37",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 26,
+      "sourceCell": "S26",
+      "factoryCostSourceCell": "P26",
+      "unitPriceFormula": "ROUND(R26*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P27:P30),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F26",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.2",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1660000,
+      "expectedFactoryCost": 888000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1660000,
+      "expectedFactoryCostVnd": 888000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-9EBEFE14BC5FBE1D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 31,
+      "sourceCell": "S31",
+      "factoryCostSourceCell": "P31",
+      "unitPriceFormula": "ROUND(R31*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P32:P35),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F31",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.3",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1615000,
+      "expectedFactoryCost": 864000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1615000,
+      "expectedFactoryCostVnd": 864000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-3E41254586E7F01F",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 36,
+      "sourceCell": "S36",
+      "factoryCostSourceCell": "P36",
+      "unitPriceFormula": "ROUND(R36*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P37:P40),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F36",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.3",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1703000,
+      "expectedFactoryCost": 911000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1703000,
+      "expectedFactoryCostVnd": 911000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4903FA6A3817E9FA",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 41,
+      "sourceCell": "S41",
+      "factoryCostSourceCell": "P41",
+      "unitPriceFormula": "ROUND(R41*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P42:P45),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F41",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.3",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1849000,
+      "expectedFactoryCost": 989000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1849000,
+      "expectedFactoryCostVnd": 989000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-2E4BA7E9790B39EA",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 46,
+      "sourceCell": "S46",
+      "factoryCostSourceCell": "P46",
+      "unitPriceFormula": "ROUND(R46*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P47:P50),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F46",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.4",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1665000,
+      "expectedFactoryCost": 891000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1665000,
+      "expectedFactoryCostVnd": 891000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-96B541D0D1FEBD8B",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 52,
+      "sourceCell": "S52",
+      "factoryCostSourceCell": "P52",
+      "unitPriceFormula": "ROUND(R52*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P53:P56),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F52",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.4",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1738000,
+      "expectedFactoryCost": 930000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1738000,
+      "expectedFactoryCostVnd": 930000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-2D535A0C7D3774E4",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 57,
+      "sourceCell": "S57",
+      "factoryCostSourceCell": "P57",
+      "unitPriceFormula": "ROUND(R57*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P58:P61),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F57",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.4",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1811000,
+      "expectedFactoryCost": 969000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1811000,
+      "expectedFactoryCostVnd": 969000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-C5E50C57A73393AA",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 62,
+      "sourceCell": "S62",
+      "factoryCostSourceCell": "P62",
+      "unitPriceFormula": "ROUND(R62*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P63:P66),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F62",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.5",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1710000,
+      "expectedFactoryCost": 915000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1710000,
+      "expectedFactoryCostVnd": 915000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-8791CD2C83F89A91",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 67,
+      "sourceCell": "S67",
+      "factoryCostSourceCell": "P67",
+      "unitPriceFormula": "ROUND(R67*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P68:P71),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F67",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.5",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1783000,
+      "expectedFactoryCost": 954000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1783000,
+      "expectedFactoryCostVnd": 954000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-B93E3CA2F750F513",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 72,
+      "sourceCell": "S72",
+      "factoryCostSourceCell": "P72",
+      "unitPriceFormula": "ROUND(R72*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P73:P76),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F72",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.5",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1892000,
+      "expectedFactoryCost": 1012000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1892000,
+      "expectedFactoryCostVnd": 1012000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-0E0B159F8A0354EB",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 77,
+      "sourceCell": "S77",
+      "factoryCostSourceCell": "P77",
+      "unitPriceFormula": "ROUND(R77*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P78:P81),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F77",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.6",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1757000,
+      "expectedFactoryCost": 940000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1757000,
+      "expectedFactoryCostVnd": 940000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E9069561A6515C44",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 82,
+      "sourceCell": "S82",
+      "factoryCostSourceCell": "P82",
+      "unitPriceFormula": "ROUND(R82*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P83:P86),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F82",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.6",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1865000,
+      "expectedFactoryCost": 998000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1865000,
+      "expectedFactoryCostVnd": 998000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-2FA8719BCDE3B913",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 87,
+      "sourceCell": "S87",
+      "factoryCostSourceCell": "P87",
+      "unitPriceFormula": "ROUND(R87*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P88:P91),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F87",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.6",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 2045000,
+      "expectedFactoryCost": 1094000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 2045000,
+      "expectedFactoryCostVnd": 1094000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-D4E30699408524F6",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 92,
+      "sourceCell": "S92",
+      "factoryCostSourceCell": "P92",
+      "unitPriceFormula": "ROUND(R92*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P93:P96),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F92",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.7",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1591000,
+      "expectedFactoryCost": 851000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1591000,
+      "expectedFactoryCostVnd": 851000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-8047012E6719336E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 98,
+      "sourceCell": "S98",
+      "factoryCostSourceCell": "P98",
+      "unitPriceFormula": "ROUND(R98*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P99:P102),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F98",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.7",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1656000,
+      "expectedFactoryCost": 886000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1656000,
+      "expectedFactoryCostVnd": 886000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E2259E970FA0D3BA",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 103,
+      "sourceCell": "S103",
+      "factoryCostSourceCell": "P103",
+      "unitPriceFormula": "ROUND(R103*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P104:P107),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F103",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.7",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1720000,
+      "expectedFactoryCost": 920000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1720000,
+      "expectedFactoryCostVnd": 920000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-69CC4AE6B1C97F18",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 108,
+      "sourceCell": "S108",
+      "factoryCostSourceCell": "P108",
+      "unitPriceFormula": "ROUND(R108*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P109:P112),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F108",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.8",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1656000,
+      "expectedFactoryCost": 886000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1656000,
+      "expectedFactoryCostVnd": 886000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-519C717A63A63586",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 113,
+      "sourceCell": "S113",
+      "factoryCostSourceCell": "P113",
+      "unitPriceFormula": "ROUND(R113*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P114:P117),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F113",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.8",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1723000,
+      "expectedFactoryCost": 922000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1723000,
+      "expectedFactoryCostVnd": 922000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4B90AC9654CAC597",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 118,
+      "sourceCell": "S118",
+      "factoryCostSourceCell": "P118",
+      "unitPriceFormula": "ROUND(R118*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P119:P122),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F118",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.8",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1824000,
+      "expectedFactoryCost": 976000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1824000,
+      "expectedFactoryCostVnd": 976000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-618FA314DD8FCF47",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 123,
+      "sourceCell": "S123",
+      "factoryCostSourceCell": "P123",
+      "unitPriceFormula": "ROUND(R123*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P124:P127),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F123",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.9",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1761000,
+      "expectedFactoryCost": 942000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1761000,
+      "expectedFactoryCostVnd": 942000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E89B3AF7A4BF158C",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 128,
+      "sourceCell": "S128",
+      "factoryCostSourceCell": "P128",
+      "unitPriceFormula": "ROUND(R128*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P129:P132),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F128",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.9",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1869000,
+      "expectedFactoryCost": 1000000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1869000,
+      "expectedFactoryCostVnd": 1000000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-B1FC1347C833B4BE",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 133,
+      "sourceCell": "S133",
+      "factoryCostSourceCell": "P133",
+      "unitPriceFormula": "ROUND(R133*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P134:P137),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F133",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.9",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 2050000,
+      "expectedFactoryCost": 1097000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 2050000,
+      "expectedFactoryCostVnd": 1097000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-43F8A8D8173A9AC6",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 138,
+      "sourceCell": "S138",
+      "factoryCostSourceCell": "P138",
+      "unitPriceFormula": "ROUND(R138*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P139:P142),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F138",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.1",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1490000,
+      "expectedFactoryCost": 797000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1490000,
+      "expectedFactoryCostVnd": 797000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4C39B58A074147F5",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 144,
+      "sourceCell": "S144",
+      "factoryCostSourceCell": "P144",
+      "unitPriceFormula": "ROUND(R144*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P145:P148),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F144",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.1",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1542000,
+      "expectedFactoryCost": 825000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1542000,
+      "expectedFactoryCostVnd": 825000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-454BBA794BB20B9B",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 149,
+      "sourceCell": "S149",
+      "factoryCostSourceCell": "P149",
+      "unitPriceFormula": "ROUND(R149*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P150:P153),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F149",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.1",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1593000,
+      "expectedFactoryCost": 852000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1593000,
+      "expectedFactoryCostVnd": 852000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-04BE07067B352753",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 154,
+      "sourceCell": "S154",
+      "factoryCostSourceCell": "P154",
+      "unitPriceFormula": "ROUND(R154*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P155:P158),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F154",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.2",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1540000,
+      "expectedFactoryCost": 824000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1540000,
+      "expectedFactoryCostVnd": 824000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-9031B478B13ABD43",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 159,
+      "sourceCell": "S159",
+      "factoryCostSourceCell": "P159",
+      "unitPriceFormula": "ROUND(R159*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P160:P163),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F159",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.2",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1594000,
+      "expectedFactoryCost": 853000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1594000,
+      "expectedFactoryCostVnd": 853000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-96CAEF989081D62B",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 164,
+      "sourceCell": "S164",
+      "factoryCostSourceCell": "P164",
+      "unitPriceFormula": "ROUND(R164*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P165:P168),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F164",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.2",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1675000,
+      "expectedFactoryCost": 896000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1675000,
+      "expectedFactoryCostVnd": 896000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E0D4A18568904B2B",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 169,
+      "sourceCell": "S169",
+      "factoryCostSourceCell": "P169",
+      "unitPriceFormula": "ROUND(R169*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P170:P173),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F169",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.4",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1607000,
+      "expectedFactoryCost": 860000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1607000,
+      "expectedFactoryCostVnd": 860000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-D424991C586E8E15",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 174,
+      "sourceCell": "S174",
+      "factoryCostSourceCell": "P174",
+      "unitPriceFormula": "ROUND(R174*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P175:P178),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F174",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.4",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1673000,
+      "expectedFactoryCost": 895000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1673000,
+      "expectedFactoryCostVnd": 895000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-BB6E3DFB5F5B5D07",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 179,
+      "sourceCell": "S179",
+      "factoryCostSourceCell": "P179",
+      "unitPriceFormula": "ROUND(R179*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P180:P183),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F179",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.4",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1736000,
+      "expectedFactoryCost": 929000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1736000,
+      "expectedFactoryCostVnd": 929000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-A59CCDBE3E691A6F",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 184,
+      "sourceCell": "S184",
+      "factoryCostSourceCell": "P184",
+      "unitPriceFormula": "ROUND(R184*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P185:P188),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F184",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.5",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1671000,
+      "expectedFactoryCost": 894000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1671000,
+      "expectedFactoryCostVnd": 894000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-81F4C289E5CAAF85",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 189,
+      "sourceCell": "S189",
+      "factoryCostSourceCell": "P189",
+      "unitPriceFormula": "ROUND(R189*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P190:P193),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F189",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.5",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1738000,
+      "expectedFactoryCost": 930000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1738000,
+      "expectedFactoryCostVnd": 930000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-7ABAC52F574DB1C5",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 194,
+      "sourceCell": "S194",
+      "factoryCostSourceCell": "P194",
+      "unitPriceFormula": "ROUND(R194*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P195:P198),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F194",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.5",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1839000,
+      "expectedFactoryCost": 984000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1839000,
+      "expectedFactoryCostVnd": 984000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-5EFADF9AB54DD11A",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 199,
+      "sourceCell": "S199",
+      "factoryCostSourceCell": "P199",
+      "unitPriceFormula": "ROUND(R199*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P200:P203),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F199",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_06.1",
+      "productName": "Ván sàn solid Ash Thermo",
+      "specification": {
+        "thicknessMm": 12,
+        "widthMm": 92,
+        "lengthMm": 1200
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1357000,
+      "expectedFactoryCost": 726000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1357000,
+      "expectedFactoryCostVnd": 726000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-ED83BCE6DF0716D0",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 204,
+      "sourceCell": "S204",
+      "factoryCostSourceCell": "P204",
+      "unitPriceFormula": "ROUND(R204*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P205:P205),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F204",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_06.2",
+      "productName": "Ván sàn solid Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1679000,
+      "expectedFactoryCost": 898000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1679000,
+      "expectedFactoryCostVnd": 898000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-B1A7EDC870E5D073",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 206,
+      "sourceCell": "S206",
+      "factoryCostSourceCell": "P206",
+      "unitPriceFormula": "ROUND(R206*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P207:P207),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F206",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_06.3",
+      "productName": "Ván sàn solid Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1733000,
+      "expectedFactoryCost": 927000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1733000,
+      "expectedFactoryCostVnd": 927000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-C9D2147D38A9899D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 208,
+      "sourceCell": "S208",
+      "factoryCostSourceCell": "P208",
+      "unitPriceFormula": "ROUND(R208*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P209:P209),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F208",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.1",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1129000,
+      "expectedFactoryCost": 604000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1129000,
+      "expectedFactoryCostVnd": 604000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-7899118CF46B9950",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 6,
+      "sourceCell": "S6",
+      "factoryCostSourceCell": "P6",
+      "unitPriceFormula": "ROUND(R6*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P7:P10),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F6",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.1",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1181000,
+      "expectedFactoryCost": 632000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1181000,
+      "expectedFactoryCostVnd": 632000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-C216EE379368BF04",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 11,
+      "sourceCell": "S11",
+      "factoryCostSourceCell": "P11",
+      "unitPriceFormula": "ROUND(R11*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P12:P15),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F11",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.1",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1232000,
+      "expectedFactoryCost": 659000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1232000,
+      "expectedFactoryCostVnd": 659000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-87DAAD7CFA076A3E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 16,
+      "sourceCell": "S16",
+      "factoryCostSourceCell": "P16",
+      "unitPriceFormula": "ROUND(R16*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P17:P20),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F16",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.2",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1198000,
+      "expectedFactoryCost": 641000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1198000,
+      "expectedFactoryCostVnd": 641000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-30C8CAB2997A4CC2",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 21,
+      "sourceCell": "S21",
+      "factoryCostSourceCell": "P21",
+      "unitPriceFormula": "ROUND(R21*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P22:P25),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F21",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.2",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1252000,
+      "expectedFactoryCost": 670000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1252000,
+      "expectedFactoryCostVnd": 670000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-690040D1A4406E48",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 26,
+      "sourceCell": "S26",
+      "factoryCostSourceCell": "P26",
+      "unitPriceFormula": "ROUND(R26*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P27:P30),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F26",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.2",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1333000,
+      "expectedFactoryCost": 713000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1333000,
+      "expectedFactoryCostVnd": 713000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-BC112F665AE6AF59",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 31,
+      "sourceCell": "S31",
+      "factoryCostSourceCell": "P31",
+      "unitPriceFormula": "ROUND(R31*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P32:P35),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F31",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.3",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1303000,
+      "expectedFactoryCost": 697000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1303000,
+      "expectedFactoryCostVnd": 697000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-A0523038CA8BEF17",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 36,
+      "sourceCell": "S36",
+      "factoryCostSourceCell": "P36",
+      "unitPriceFormula": "ROUND(R36*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P37:P40),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F36",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.3",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1391000,
+      "expectedFactoryCost": 744000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1391000,
+      "expectedFactoryCostVnd": 744000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-9638E0DBEDF98E77",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 41,
+      "sourceCell": "S41",
+      "factoryCostSourceCell": "P41",
+      "unitPriceFormula": "ROUND(R41*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P42:P45),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F41",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.3",
+      "productName": "Sàn Engineer Ash",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1536000,
+      "expectedFactoryCost": 822000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1536000,
+      "expectedFactoryCostVnd": 822000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-87E9109BC8B1CAFB",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 46,
+      "sourceCell": "S46",
+      "factoryCostSourceCell": "P46",
+      "unitPriceFormula": "ROUND(R46*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P47:P50),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F46",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.4",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1321000,
+      "expectedFactoryCost": 707000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1321000,
+      "expectedFactoryCostVnd": 707000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E6441547BCAD751F",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 52,
+      "sourceCell": "S52",
+      "factoryCostSourceCell": "P52",
+      "unitPriceFormula": "ROUND(R52*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P53:P56),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F52",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.4",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1394000,
+      "expectedFactoryCost": 746000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1394000,
+      "expectedFactoryCostVnd": 746000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-2D11D69FF9E9FD0E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 57,
+      "sourceCell": "S57",
+      "factoryCostSourceCell": "P57",
+      "unitPriceFormula": "ROUND(R57*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P58:P61),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F57",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.4",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1467000,
+      "expectedFactoryCost": 785000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1467000,
+      "expectedFactoryCostVnd": 785000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-A1EFC9B453DD4DDF",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 62,
+      "sourceCell": "S62",
+      "factoryCostSourceCell": "P62",
+      "unitPriceFormula": "ROUND(R62*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P63:P66),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F62",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.5",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1383000,
+      "expectedFactoryCost": 740000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1383000,
+      "expectedFactoryCostVnd": 740000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-DBC570A40137198D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 67,
+      "sourceCell": "S67",
+      "factoryCostSourceCell": "P67",
+      "unitPriceFormula": "ROUND(R67*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P68:P71),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F67",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.5",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1456000,
+      "expectedFactoryCost": 779000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1456000,
+      "expectedFactoryCostVnd": 779000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-64C0186CC6CE72AD",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 72,
+      "sourceCell": "S72",
+      "factoryCostSourceCell": "P72",
+      "unitPriceFormula": "ROUND(R72*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P73:P76),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F72",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.5",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1564000,
+      "expectedFactoryCost": 837000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1564000,
+      "expectedFactoryCostVnd": 837000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-DC42A48D05F1BE55",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 77,
+      "sourceCell": "S77",
+      "factoryCostSourceCell": "P77",
+      "unitPriceFormula": "ROUND(R77*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P78:P81),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F77",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.6",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1445000,
+      "expectedFactoryCost": 773000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1445000,
+      "expectedFactoryCostVnd": 773000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-E861FA598C330E28",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 82,
+      "sourceCell": "S82",
+      "factoryCostSourceCell": "P82",
+      "unitPriceFormula": "ROUND(R82*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P83:P86),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F82",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.6",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1553000,
+      "expectedFactoryCost": 831000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1553000,
+      "expectedFactoryCostVnd": 831000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-A387170460270A7A",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 87,
+      "sourceCell": "S87",
+      "factoryCostSourceCell": "P87",
+      "unitPriceFormula": "ROUND(R87*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P88:P91),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F87",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.6",
+      "productName": "Sàn Engineer Oak",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1733000,
+      "expectedFactoryCost": 927000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1733000,
+      "expectedFactoryCostVnd": 927000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-0BB13E8B9CAB7F20",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 92,
+      "sourceCell": "S92",
+      "factoryCostSourceCell": "P92",
+      "unitPriceFormula": "ROUND(R92*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P93:P96),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F92",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.7",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1247000,
+      "expectedFactoryCost": 667000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1247000,
+      "expectedFactoryCostVnd": 667000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-8D9AEA3A1D44BF37",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 98,
+      "sourceCell": "S98",
+      "factoryCostSourceCell": "P98",
+      "unitPriceFormula": "ROUND(R98*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P99:P102),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F98",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.7",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1312000,
+      "expectedFactoryCost": 702000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1312000,
+      "expectedFactoryCostVnd": 702000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-C044E3406ACD842D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 103,
+      "sourceCell": "S103",
+      "factoryCostSourceCell": "P103",
+      "unitPriceFormula": "ROUND(R103*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P104:P107),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F103",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.7",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1376000,
+      "expectedFactoryCost": 736000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1376000,
+      "expectedFactoryCostVnd": 736000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-2E6BA90919E917A8",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 108,
+      "sourceCell": "S108",
+      "factoryCostSourceCell": "P108",
+      "unitPriceFormula": "ROUND(R108*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P109:P112),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F108",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.8",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1329000,
+      "expectedFactoryCost": 711000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1329000,
+      "expectedFactoryCostVnd": 711000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-806B28245562AF12",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 113,
+      "sourceCell": "S113",
+      "factoryCostSourceCell": "P113",
+      "unitPriceFormula": "ROUND(R113*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P114:P117),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F113",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.8",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1396000,
+      "expectedFactoryCost": 747000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1396000,
+      "expectedFactoryCostVnd": 747000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-82EB2983EC2791A1",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 118,
+      "sourceCell": "S118",
+      "factoryCostSourceCell": "P118",
+      "unitPriceFormula": "ROUND(R118*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P119:P122),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F118",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.8",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1497000,
+      "expectedFactoryCost": 801000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1497000,
+      "expectedFactoryCostVnd": 801000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-11C3518E20156743",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 123,
+      "sourceCell": "S123",
+      "factoryCostSourceCell": "P123",
+      "unitPriceFormula": "ROUND(R123*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P124:P127),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F123",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.9",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1449000,
+      "expectedFactoryCost": 775000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1449000,
+      "expectedFactoryCostVnd": 775000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-94AC2656B823FEEE",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 128,
+      "sourceCell": "S128",
+      "factoryCostSourceCell": "P128",
+      "unitPriceFormula": "ROUND(R128*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P129:P132),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F128",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.9",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1557000,
+      "expectedFactoryCost": 833000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1557000,
+      "expectedFactoryCostVnd": 833000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-1047FCF9C1EE7968",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 133,
+      "sourceCell": "S133",
+      "factoryCostSourceCell": "P133",
+      "unitPriceFormula": "ROUND(R133*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P134:P137),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F133",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_04.9",
+      "productName": "Sàn Engineer Ash Thermo",
+      "specification": {
+        "thicknessMm": 18,
+        "widthMm": 195,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1738000,
+      "expectedFactoryCost": 930000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1738000,
+      "expectedFactoryCostVnd": 930000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-EC8C88128D619A99",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 138,
+      "sourceCell": "S138",
+      "factoryCostSourceCell": "P138",
+      "unitPriceFormula": "ROUND(R138*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P139:P142),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F138",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.1",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1146000,
+      "expectedFactoryCost": 613000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1146000,
+      "expectedFactoryCostVnd": 613000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-DF985900038FFA0B",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 144,
+      "sourceCell": "S144",
+      "factoryCostSourceCell": "P144",
+      "unitPriceFormula": "ROUND(R144*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P145:P148),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F144",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.1",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1198000,
+      "expectedFactoryCost": 641000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1198000,
+      "expectedFactoryCostVnd": 641000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-88EA953C4967C441",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 149,
+      "sourceCell": "S149",
+      "factoryCostSourceCell": "P149",
+      "unitPriceFormula": "ROUND(R149*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P150:P153),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F149",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.1",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1249000,
+      "expectedFactoryCost": 668000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1249000,
+      "expectedFactoryCostVnd": 668000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-EA37ECFE580AF747",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 154,
+      "sourceCell": "S154",
+      "factoryCostSourceCell": "P154",
+      "unitPriceFormula": "ROUND(R154*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P155:P158),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F154",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.2",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1213000,
+      "expectedFactoryCost": 649000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1213000,
+      "expectedFactoryCostVnd": 649000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-FCE138C280AC483B",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 159,
+      "sourceCell": "S159",
+      "factoryCostSourceCell": "P159",
+      "unitPriceFormula": "ROUND(R159*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P160:P163),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F159",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.2",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1267000,
+      "expectedFactoryCost": 678000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1267000,
+      "expectedFactoryCostVnd": 678000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-90495389249DA374",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 164,
+      "sourceCell": "S164",
+      "factoryCostSourceCell": "P164",
+      "unitPriceFormula": "ROUND(R164*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P165:P168),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F164",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.2",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1348000,
+      "expectedFactoryCost": 721000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1348000,
+      "expectedFactoryCostVnd": 721000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-6C8E2FCA064C68B1",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 169,
+      "sourceCell": "S169",
+      "factoryCostSourceCell": "P169",
+      "unitPriceFormula": "ROUND(R169*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P170:P173),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F169",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.4",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1264000,
+      "expectedFactoryCost": 676000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1264000,
+      "expectedFactoryCostVnd": 676000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-BDD90B07A2E0381A",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 174,
+      "sourceCell": "S174",
+      "factoryCostSourceCell": "P174",
+      "unitPriceFormula": "ROUND(R174*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P175:P178),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F174",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.4",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1329000,
+      "expectedFactoryCost": 711000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1329000,
+      "expectedFactoryCostVnd": 711000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4C5054E395428ECA",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 179,
+      "sourceCell": "S179",
+      "factoryCostSourceCell": "P179",
+      "unitPriceFormula": "ROUND(R179*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P180:P183),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F179",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.4",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1393000,
+      "expectedFactoryCost": 745000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1393000,
+      "expectedFactoryCostVnd": 745000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-0D7838D6F05B007E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 184,
+      "sourceCell": "S184",
+      "factoryCostSourceCell": "P184",
+      "unitPriceFormula": "ROUND(R184*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P185:P188),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F184",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.5",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1344000,
+      "expectedFactoryCost": 719000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1344000,
+      "expectedFactoryCostVnd": 719000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-65B6CF84430AD2DE",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 189,
+      "sourceCell": "S189",
+      "factoryCostSourceCell": "P189",
+      "unitPriceFormula": "ROUND(R189*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P190:P193),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F189",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.5",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1411000,
+      "expectedFactoryCost": 755000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1411000,
+      "expectedFactoryCostVnd": 755000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-860E07F620C58E6E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 194,
+      "sourceCell": "S194",
+      "factoryCostSourceCell": "P194",
+      "unitPriceFormula": "ROUND(R194*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P195:P198),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F194",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_05.5",
+      "productName": "Sàn đế gỗ Thông Thermo + ván lạng Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1800
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1512000,
+      "expectedFactoryCost": 809000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1512000,
+      "expectedFactoryCostVnd": 809000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-3E5D8DB6829F9730",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 199,
+      "sourceCell": "S199",
+      "factoryCostSourceCell": "P199",
+      "unitPriceFormula": "ROUND(R199*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P200:P203),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F199",
+        "rawValue": 1800,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_06.1",
+      "productName": "Ván sàn solid Ash Thermo",
+      "specification": {
+        "thicknessMm": 12,
+        "widthMm": 92,
+        "lengthMm": 1200
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 993000,
+      "expectedFactoryCost": 531000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 993000,
+      "expectedFactoryCostVnd": 531000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-60FDEF40BA56FCA3",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 204,
+      "sourceCell": "S204",
+      "factoryCostSourceCell": "P204",
+      "unitPriceFormula": "ROUND(R204*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P205:P205),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F204",
+        "rawValue": 1200,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_06.2",
+      "productName": "Ván sàn solid Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 115,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1305000,
+      "expectedFactoryCost": 698000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1305000,
+      "expectedFactoryCostVnd": 698000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-199C150226B881F8",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 206,
+      "sourceCell": "S206",
+      "factoryCostSourceCell": "P206",
+      "unitPriceFormula": "ROUND(R206*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P207:P207),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F206",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "INT_06.3",
+      "productName": "Ván sàn solid Ash Thermo",
+      "specification": {
+        "thicknessMm": 15,
+        "widthMm": 145,
+        "lengthMm": 1500
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1370000,
+      "expectedFactoryCost": 733000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1370000,
+      "expectedFactoryCostVnd": 733000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4337E0E6D3F6AC9D",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "2- Van san trong nha 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 208,
+      "sourceCell": "S208",
+      "factoryCostSourceCell": "P208",
+      "unitPriceFormula": "ROUND(R208*$P$1,-3)",
+      "factoryCostFormula": "ROUND(SUM(P209:P209),-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F208",
+        "rawValue": 1500,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "OUT_01.1",
+      "productName": "Ván Thông Thermo S nguyên mặt rộng ghép dài",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 92,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 726000,
+      "expectedFactoryCost": 389000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 726000,
+      "expectedFactoryCostVnd": 389000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-2580E94098893CB5",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 5,
+      "sourceCell": "S5",
+      "factoryCostSourceCell": "P5",
+      "unitPriceFormula": "ROUND(R5*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O5*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F5",
+        "rawValue": 10869.565217391304,
+        "formula": "1000000/(E5)"
+      }
+    },
+    {
+      "productCode": "OUT_01.2",
+      "productName": "Ván Ash Thermo S nguyên thanh",
+      "specification": {
+        "thicknessMm": 12,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1357000,
+      "expectedFactoryCost": 726000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1357000,
+      "expectedFactoryCostVnd": 726000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-35A358F04F6966B9",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 6,
+      "sourceCell": "S6",
+      "factoryCostSourceCell": "P6",
+      "unitPriceFormula": "ROUND(R6*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O6*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F6",
+        "rawValue": 8695.652173913044,
+        "formula": "1000000/(E6)"
+      }
+    },
+    {
+      "productCode": "OUT_02.1",
+      "productName": "Ván Thông Thermo S ghép mặt rộng cán vân",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 165,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 816000,
+      "expectedFactoryCost": 436413.3333333334,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 816000,
+      "expectedFactoryCostVnd": 436413.3333333334,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-B6F29D397F09B736",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 7,
+      "sourceCell": "S7",
+      "factoryCostSourceCell": "P7",
+      "unitPriceFormula": "ROUND(R7*$P$1,-3)",
+      "factoryCostFormula": "SUBTOTAL(9,P8:P11)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F7",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "OUT_02.2",
+      "productName": "Ván Thông Thermo S ghép mặt rộng cán vân",
+      "specification": {
+        "thicknessMm": 12,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 941000,
+      "expectedFactoryCost": 503413.3333333334,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 941000,
+      "expectedFactoryCostVnd": 503413.3333333334,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-04C546998D0312A6",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 12,
+      "sourceCell": "S12",
+      "factoryCostSourceCell": "P12",
+      "unitPriceFormula": "ROUND(R12*$P$1,-3)",
+      "factoryCostFormula": "SUBTOTAL(9,P13:P16)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F12",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "OUT_03.1",
+      "productName": "Ván Thông Thermo S nguyên mặt rộng, ghép chiều dài",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 140,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 920000,
+      "expectedFactoryCost": 491000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 920000,
+      "expectedFactoryCostVnd": 491000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-6AE36E162B9E6923",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 18,
+      "sourceCell": "S18",
+      "factoryCostSourceCell": "P18",
+      "unitPriceFormula": "ROUND(R18*$P$1,-4)",
+      "factoryCostFormula": "ROUND(O18*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F18",
+        "rawValue": 7142.857142857143,
+        "formula": "1000000/(E18)"
+      }
+    },
+    {
+      "productCode": "OUT_03.2",
+      "productName": "Ván Ash Thermo S nguyên thanh",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 120,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1601000,
+      "expectedFactoryCost": 857000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1601000,
+      "expectedFactoryCostVnd": 857000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-B220B84ADBD6C2C2",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 19,
+      "sourceCell": "S19",
+      "factoryCostSourceCell": "P19",
+      "unitPriceFormula": "ROUND(R19*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O19*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F19",
+        "rawValue": 8333.333333333334,
+        "formula": "1000000/(E19)"
+      }
+    },
+    {
+      "productCode": "OUT_04.1",
+      "productName": "Ván Thông Thermo S ghép mặt rộng",
+      "specification": {
+        "thicknessMm": 16,
+        "widthMm": 155,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1099000,
+      "expectedFactoryCost": 588000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1099000,
+      "expectedFactoryCostVnd": 588000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-6049045753E06BF2",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 20,
+      "sourceCell": "S20",
+      "factoryCostSourceCell": "P20",
+      "unitPriceFormula": "ROUND(R20*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O20*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F20",
+        "rawValue": 6451.612903225807,
+        "formula": "1000000/(E20)"
+      }
+    },
+    {
+      "productCode": "OUT_05.1",
+      "productName": "Ván Thông Thermo D nguyên mặt rộng, ghép chiều dài",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 140,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 930000,
+      "expectedFactoryCost": 496000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 930000,
+      "expectedFactoryCostVnd": 496000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-CD540DD92E8418C7",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 22,
+      "sourceCell": "S22",
+      "factoryCostSourceCell": "P22",
+      "unitPriceFormula": "ROUND(R22*$P$1,-4)",
+      "factoryCostFormula": "ROUND(O22*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F22",
+        "rawValue": 7142.857142857143,
+        "formula": "1000000/(E22)"
+      }
+    },
+    {
+      "productCode": "OUT_05.2",
+      "productName": "Ván Ash Thermo D nguyên thanh",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 120,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1622000,
+      "expectedFactoryCost": 868000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1622000,
+      "expectedFactoryCostVnd": 868000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-4E20A989BFEB05AB",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 23,
+      "sourceCell": "S23",
+      "factoryCostSourceCell": "P23",
+      "unitPriceFormula": "ROUND(R23*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O23*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F23",
+        "rawValue": 8333.333333333334,
+        "formula": "1000000/(E23)"
+      }
+    },
+    {
+      "productCode": "OUT_06.1",
+      "productName": "Ván Thông Thermo D ghép mặt rộng",
+      "specification": {
+        "thicknessMm": 16,
+        "widthMm": 155,
+        "lengthMm": null
+      },
+      "finishingOption": "FINISHED",
+      "expectedUnitPrice": 1111000,
+      "expectedFactoryCost": 594000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1111000,
+      "expectedFactoryCostVnd": 594000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-F336F8EBB3935746",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Sơn HT",
+      "sourceRow": 24,
+      "sourceCell": "S24",
+      "factoryCostSourceCell": "P24",
+      "unitPriceFormula": "ROUND(R24*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O24*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F24",
+        "rawValue": 6451.612903225807,
+        "formula": "1000000/(E24)"
+      }
+    },
+    {
+      "productCode": "OUT_01.1",
+      "productName": "Ván Thông Thermo S nguyên mặt rộng ghép dài",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 92,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 412000,
+      "expectedFactoryCost": 220000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 412000,
+      "expectedFactoryCostVnd": 220000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-0506ACCA187D58D0",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 5,
+      "sourceCell": "S5",
+      "factoryCostSourceCell": "P5",
+      "unitPriceFormula": "ROUND(R5*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O5*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F5",
+        "rawValue": 10869.565217391304,
+        "formula": "1000000/(E5)"
+      }
+    },
+    {
+      "productCode": "OUT_01.2",
+      "productName": "Ván Ash Thermo S nguyên thanh",
+      "specification": {
+        "thicknessMm": 12,
+        "widthMm": 115,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1026000,
+      "expectedFactoryCost": 549000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1026000,
+      "expectedFactoryCostVnd": 549000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-62BDB3F2761E985F",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 6,
+      "sourceCell": "S6",
+      "factoryCostSourceCell": "P6",
+      "unitPriceFormula": "ROUND(R6*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O6*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F6",
+        "rawValue": 8695.652173913044,
+        "formula": "1000000/(E6)"
+      }
+    },
+    {
+      "productCode": "OUT_02.1",
+      "productName": "Ván Thông Thermo S ghép mặt rộng cán vân",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 165,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 511000,
+      "expectedFactoryCost": 273413.3333333333,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 511000,
+      "expectedFactoryCostVnd": 273413.3333333333,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-CC3827379BBF5781",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 7,
+      "sourceCell": "S7",
+      "factoryCostSourceCell": "P7",
+      "unitPriceFormula": "ROUND(R7*$P$1,-3)",
+      "factoryCostFormula": "SUBTOTAL(9,P8:P11)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F7",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "OUT_02.2",
+      "productName": "Ván Thông Thermo S ghép mặt rộng cán vân",
+      "specification": {
+        "thicknessMm": 9,
+        "widthMm": 195,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 619000,
+      "expectedFactoryCost": 331413.3333333333,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 619000,
+      "expectedFactoryCostVnd": 331413.3333333333,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-FAA13F2DCAFFA7D3",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 12,
+      "sourceCell": "S12",
+      "factoryCostSourceCell": "P12",
+      "unitPriceFormula": "ROUND(R12*$P$1,-3)",
+      "factoryCostFormula": "SUBTOTAL(9,P13:P16)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F12",
+        "rawValue": null,
+        "formula": null
+      }
+    },
+    {
+      "productCode": "OUT_03.1",
+      "productName": "Ván Thông Thermo S nguyên mặt rộng, ghép chiều dài",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 140,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 580000,
+      "expectedFactoryCost": 310000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 580000,
+      "expectedFactoryCostVnd": 310000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-69BEBB404CAC535E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 18,
+      "sourceCell": "S18",
+      "factoryCostSourceCell": "P18",
+      "unitPriceFormula": "ROUND(R18*$P$1,-4)",
+      "factoryCostFormula": "ROUND(O18*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F18",
+        "rawValue": 7142.857142857143,
+        "formula": "1000000/(E18)"
+      }
+    },
+    {
+      "productCode": "OUT_03.2",
+      "productName": "Ván Ash Thermo S nguyên thanh",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 120,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1262000,
+      "expectedFactoryCost": 675000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1262000,
+      "expectedFactoryCostVnd": 675000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-10A457197A9298B0",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 19,
+      "sourceCell": "S19",
+      "factoryCostSourceCell": "P19",
+      "unitPriceFormula": "ROUND(R19*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O19*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F19",
+        "rawValue": 8333.333333333334,
+        "formula": "1000000/(E19)"
+      }
+    },
+    {
+      "productCode": "OUT_04.1",
+      "productName": "Ván Thông Thermo S ghép mặt rộng",
+      "specification": {
+        "thicknessMm": 16,
+        "widthMm": 155,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 756000,
+      "expectedFactoryCost": 404000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 756000,
+      "expectedFactoryCostVnd": 404000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-6A778E734A8F44F8",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 20,
+      "sourceCell": "S20",
+      "factoryCostSourceCell": "P20",
+      "unitPriceFormula": "ROUND(R20*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O20*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F20",
+        "rawValue": 6451.612903225807,
+        "formula": "1000000/(E20)"
+      }
+    },
+    {
+      "productCode": "OUT_05.1",
+      "productName": "Ván Thông Thermo D nguyên mặt rộng, ghép chiều dài",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 140,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 590000,
+      "expectedFactoryCost": 315000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 590000,
+      "expectedFactoryCostVnd": 315000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-78A983127768501E",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 22,
+      "sourceCell": "S22",
+      "factoryCostSourceCell": "P22",
+      "unitPriceFormula": "ROUND(R22*$P$1,-4)",
+      "factoryCostFormula": "ROUND(O22*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F22",
+        "rawValue": 7142.857142857143,
+        "formula": "1000000/(E22)"
+      }
+    },
+    {
+      "productCode": "OUT_05.2",
+      "productName": "Ván Ash Thermo D nguyên thanh",
+      "specification": {
+        "thicknessMm": 14,
+        "widthMm": 120,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 1283000,
+      "expectedFactoryCost": 686000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 1283000,
+      "expectedFactoryCostVnd": 686000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-7A0EEFAC5AD187BF",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 23,
+      "sourceCell": "S23",
+      "factoryCostSourceCell": "P23",
+      "unitPriceFormula": "ROUND(R23*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O23*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F23",
+        "rawValue": 8333.333333333334,
+        "formula": "1000000/(E23)"
+      }
+    },
+    {
+      "productCode": "OUT_06.1",
+      "productName": "Ván Thông Thermo D ghép mặt rộng",
+      "specification": {
+        "thicknessMm": 16,
+        "widthMm": 155,
+        "lengthMm": null
+      },
+      "finishingOption": "UNFINISHED",
+      "expectedUnitPrice": 768000,
+      "expectedFactoryCost": 411000,
+      "currency": {
+        "unitPrice": "VND",
+        "factoryCost": "VND"
+      },
+      "sourceExchangeRate": 26000,
+      "expectedUnitPriceVndAtMultiplier1": 768000,
+      "expectedFactoryCostVnd": 411000,
+      "unit": "M2",
+      "profileVersion": "workbook_3012",
+      "profileCode": "WB-C222C26476107430",
+      "profileStatus": "ACTIVE",
+      "sourceWorkbook": "3- Van vach ngoai 1225.xlsx",
+      "sourceSheet": "Bảng tính_Không sơn",
+      "sourceRow": 24,
+      "sourceCell": "S24",
+      "factoryCostSourceCell": "P24",
+      "unitPriceFormula": "ROUND(R24*$P$1,-3)",
+      "factoryCostFormula": "ROUND(O24*$P$1,-3)",
+      "unitPriceNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "factoryCostNumberFormat": "_(* #,##0_);_(* (#,##0);_(* \"-\"??_);_(@_)",
+      "lengthSource": {
+        "header": "dai/m2",
+        "cell": "F24",
+        "rawValue": 6451.612903225807,
+        "formula": "1000000/(E24)"
+      }
+    }
+  ]
+}

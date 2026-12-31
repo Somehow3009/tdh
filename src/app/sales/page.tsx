@@ -2,10 +2,20 @@
 
 import { friendlyErrorMessage } from "../lib/friendlyErrors";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { legalTermsFromSalesTerms, salesTermsForQuotation } from "../../server/services/commercialTerms";
 import { roundPercent, roundVND } from "../../server/services/mathUtils";
-import { TDSW_RUNTIME_CATEGORY_LABELS, TDSW_SALES_SELECTABLE_WORKBOOKS } from "../../shared/tdswCatalog";
+import { TDSW_RUNTIME_CATEGORY_LABELS } from "../../shared/tdswCatalog";
+import {
+  costingProfileMatchesSpecification,
+  normalizeTdswSourceLabel,
+  tdswSpecificationImageKey,
+  tdswSpecificationLengthChoices,
+  tdswTreatmentDisplayLabel,
+  tdswSupportedTreatments,
+  uniqueTdswProductSpecifications,
+  type TdswProductSpecification,
+} from "../../shared/tdswProductSpecifications";
 import {
   profileBoardStructure,
   profileConstructionVariant,
@@ -37,6 +47,7 @@ import ResponsiveColumnHeading from "../components/ResponsiveColumnHeading";
 import { approvalStatusLabel, finishingOptionLabel } from "../lib/uiLabels";
 import { useEscapeKey } from "../lib/useEscapeKey";
 import { readApiJson } from "../lib/apiResponse";
+import { readSessionUser } from "../lib/authSession";
 import {
   blankWidthReference,
   formatTdswSalesQuantity,
@@ -47,6 +58,8 @@ import {
   salesQuantityPresentationForTdswProduct,
   salesUnitForTdswProduct,
 } from "../lib/salesProductPresentation";
+import { DEMO_BASE_UNIT_PRICE_VND, type DemoQuotation, type DemoQuotationItem } from "../lib/demoQuotationWorkflow";
+import { saveDemoQuotation } from "../lib/demoQuotationStorage";
 
 function SalesMultiplierBadge({ value }: { value: string | number }) {
   const note = getMultiplierNote(value);
@@ -63,29 +76,29 @@ function RequiredMark() {
   return <><span aria-hidden="true" className="ml-1 text-rose-600">*</span><span className="sr-only"> trường bắt buộc</span></>;
 }
 
-function OptionalNoteToggle({ id, label, value, expanded, onToggle }: {
-  id: string;
-  label: string;
-  value: string;
-  expanded: boolean;
-  onToggle: () => void;
+function SpecificationProfilePhoto({ specification, compact = false }: {
+  specification: TdswProductSpecification;
+  compact?: boolean;
 }) {
-  const hasValue = Boolean(value.trim());
-  return <button type="button" aria-controls={id} aria-expanded={expanded} onClick={onToggle}
-    className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left text-sm font-medium text-tdh-800 hover:bg-tdh-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tdh-500">
-    <span className="min-w-0 flex-1">{expanded ? `Ẩn ${label}` : hasValue ? `Sửa ${label}` : `Thêm ${label}`}</span>
-    {!expanded && <span className="shrink-0 whitespace-nowrap text-xs font-normal text-slate-500">{hasValue ? "Đã có ghi chú" : ""}</span>}
-  </button>;
+  return <figure className={`shrink-0 ${compact ? "w-14" : "w-24"}`}>
+    <div className={`grid place-items-center overflow-hidden rounded-lg border border-slate-200 bg-white text-center text-xs text-slate-500 ${compact ? "h-14" : "h-24"}`}>
+      {specification.imageSrc ? <img src={specification.imageSrc} alt={`Profile ${specification.productCode}`} className="h-full w-full object-contain"/> : "Chưa có ảnh"}
+    </div>
+    {!compact && <figcaption className="mt-1 text-center text-xs text-slate-600">{specification.productCode}</figcaption>}
+  </figure>;
 }
 
 type QuoteResult = {
   proposedPriceVnd?: number;
   baseTargetPriceVnd?: number;
+  vatVnd?: number;
+  grandTotalVnd?: number;
   baselineCostPriceRatio?: number;
-  approvalLevelPreview?: "AUTO_APPROVED" | "SALES_MANAGER" | "EXECUTIVE";
+  approvalLevelPreview?: "AUTO_APPROVED" | "SALES_DIRECTOR" | "EXECUTIVE";
   approvalReasonPreview?: string;
   salesMultiplier?: number;
   isCalculated?: boolean;
+  isDemo?: boolean;
   status?: string;
   message?: string;
   error?: string;
@@ -105,12 +118,14 @@ type QuoteResult = {
     widthMm: { min: number; max: number; values: number[]; steps: number[] } | null;
     lengthMm: { min: number; max: number; values: number[]; steps: number[] } | null;
   };
-  items?: Array<{ id: string; productFamily: string; productSpec: string; profileCode?: string; productCode?: string; thicknessMm?: number | null; widthMm?: number | null; lengthMm?: number | null; finishingOption: string; quantity: number; quantityUnit: string; baseUnitPrice: number; quotedUnitPrice: number; subtotalAmountVnd: number; lineDiscountPercent?: number; lineDiscountAmountVnd?: number; customerNotes?: string; notes?: string; customSpecPending?: boolean }>;
+  items?: Array<{ id: string; productFamily: string; productSpec: string; profileCode?: string; productCode?: string;
+    specificationCode?: string; treatmentOption?: string; surfaceFinish?: string; thicknessMm?: number | null;
+    widthMm?: number | null; lengthMm?: number | null; finishingOption: string; quantity: number; quantityUnit: string;
+    baseUnitPrice: number; quotedUnitPrice: number; subtotalAmountVnd: number; lineDiscountPercent?: number;
+    lineDiscountAmountVnd?: number; customerNotes?: string; notes?: string; customSpecPending?: boolean }>;
   subtotalVnd?: number;
   vatRate?: 0 | 0.08 | 0.1;
   estimateSlaDeadline?: string | null;
-  vatVnd?: number;
-  grandTotalVnd?: number;
 };
 
 type SalesTerms = {
@@ -137,10 +152,46 @@ type QuotationExportPresentation = {
 };
 type SalesTermsPreset = { id: string; name: string; terms: SalesTerms; isPreferred?: boolean };
 
-type AdditionalQuoteItem = { id: string; profileCode: string; productCategory: string; woodSpecies: string; structureType: string; coreMaterial: string; thermalProcess?: string; constructionVariant?: ProfileConstructionVariant; customDimensions: boolean; thicknessMm: string; widthMm: string; lengthMm: string; quantity: string; finishingOption: "UNFINISHED" | "FINISHED" | "FINISHED_WITH_ACCESSORIES"; subFramePackage: string; accessories?: Array<{ skuCode: string; quantity: number }>; businessMultiplier: string; notes?: string; internalNotes?: string; coastalEnvironment?: boolean; collapsed?: boolean };
+type AdditionalQuoteItem = { id: string; profileCode: string; profileVersion?: string; productDirection?: string; specificationCode?: string; specificationProductName?: string; specificationFinishedWidthMm?: string; treatmentOption?: string; surfaceFinish?: string; productApplication?: string; mockupTreatments?: string[]; mockupSurfaces?: string[]; mockupApplications?: string[]; productCategory: string; woodSpecies: string; structureType: string; coreMaterial: string; thermalProcess?: string; constructionVariant?: ProfileConstructionVariant; customDimensions: boolean; thicknessMm: string; widthMm: string; lengthMm: string; quantity: string; quantityUnit: string; finishingOption: "UNFINISHED" | "FINISHED" | "FINISHED_WITH_ACCESSORIES"; subFramePackage: string; accessories?: Array<{ skuCode: string; quantity: number }>; businessMultiplier: string; notes?: string; internalNotes?: string; coastalEnvironment?: boolean; collapsed?: boolean };
 type AdditionalQuoteItemDraft = Omit<AdditionalQuoteItem, "finishingOption"> & {
   finishingOption: AdditionalQuoteItem["finishingOption"] | "";
 };
+
+const MOCK_QUANTITY_UNITS = ["m²", "thanh", "tấm"] as const;
+
+function QuantityInputGroup({ quantity, unit, units, step, unitDisabled, onQuantityChange, onUnitChange }: {
+  quantity: string;
+  unit: string;
+  units: readonly string[];
+  step: number;
+  unitDisabled: boolean;
+  onQuantityChange: (value: string) => void;
+  onUnitChange: (value: string) => void;
+}) {
+  return <span className="mt-2 flex h-11 w-[190px] overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-orange-200">
+    <input required min="0" step={step} type="number" value={quantity} onChange={(event) => onQuantityChange(event.target.value)}
+      className="h-full w-[60%] min-w-0 border-0 bg-transparent px-3 text-right tabular-nums outline-none focus:ring-0"/>
+    <span className="relative flex w-[40%] items-center border-l border-slate-300 bg-slate-50">
+      <select aria-label="Đơn vị tính số lượng" value={unit} disabled={unitDisabled}
+        onChange={(event) => {
+          const selectedUnit = units.find((option) => option === event.target.value);
+          if (selectedUnit) onUnitChange(selectedUnit);
+        }}
+        className="h-full w-full appearance-none bg-transparent pl-2 pr-7 text-center text-sm text-slate-700 disabled:cursor-default">
+        {units.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="pointer-events-none absolute right-2 h-4 w-4 text-slate-500">
+        <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    </span>
+  </span>;
+}
+
+function formatQuantityWithUnit(quantity: number, unit: string): string {
+  const formatted = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(quantity);
+  const displayUnit = salesQuantityUnitLabel(unit) || unit;
+  return displayUnit ? `${formatted} ${displayUnit}` : formatted;
+}
 
 type QuotePreviewItem = NonNullable<QuoteResult["items"]>[number];
 
@@ -168,10 +219,6 @@ function QuoteLinePriceTable({ items, getBusinessMultiplier, onMultiplierChange,
           <td className="whitespace-normal px-3 py-3 font-medium">
             <span>{salesDisplayCategory(item.productFamily)} · {item.productSpec}</span>
             <span className="mt-1 block text-xs font-normal text-slate-600">{finishingOptionLabel(item.finishingOption)}</span>
-            {item.notes?.trim() && <details className="mt-1 text-xs font-normal text-slate-600">
-              <summary className="cursor-pointer">Xem ghi chú khách</summary>
-              <span className="mt-1 block whitespace-pre-wrap">{item.notes}</span>
-            </details>}
           </td>
           <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatCompactNumber(item.quantity, 2)}</td>
           <td className="whitespace-nowrap px-3 py-3 text-center">{salesQuantityUnitLabel(item.quantityUnit)}</td>
@@ -212,10 +259,6 @@ function QuoteLinePriceCards({ items, getBusinessMultiplier, onMultiplierChange,
           <div className="min-w-0">
             <p className="font-semibold">{index + 1}. {salesDisplayCategory(item.productFamily)} · {item.productSpec}</p>
             <p className="mt-1 text-xs text-slate-500">{finishingOptionLabel(item.finishingOption)} · {formatCompactNumber(item.quantity, 2)} {salesQuantityUnitLabel(item.quantityUnit)}</p>
-            {item.notes?.trim() && <details className="mt-1 text-xs text-slate-600">
-              <summary className="cursor-pointer">Xem ghi chú khách</summary>
-              <p className="mt-1 whitespace-pre-wrap">{item.notes}</p>
-            </details>}
           </div>
           <p className="whitespace-nowrap text-right text-sm font-semibold tabular-nums">{formatMoney(item.subtotalAmountVnd)}</p>
         </div>
@@ -270,7 +313,7 @@ function QuotePriceSummary({ listSubtotalVnd, lineDiscountAmountVnd, lineDiscoun
       <div className="flex justify-between gap-3"><dt>Tiền hàng sau hệ số từng hạng mục</dt><dd className="whitespace-nowrap font-medium tabular-nums">{formatMoney(lineDiscountedSubtotalVnd)}</dd></div>
       <div className="grid gap-3 rounded-lg bg-white p-3 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div>
-          <label htmlFor="order-business-multiplier" className="flex items-center gap-1 font-medium">Hệ số kinh doanh toàn đơn<HelpTooltip text="1.00 giữ nguyên tổng tiền sau khi áp dụng hệ số từng hạng mục. Dưới 1.00 là giảm giá; trên 1.00 là tăng giá."/></label>
+          <label htmlFor="order-business-multiplier" className="flex items-center gap-1 font-medium">Hệ số kinh doanh toàn đơn<HelpTooltip text="Mặc định 1.05 để áp dụng +5% trên tổng đơn. Dưới 1.05 là giảm so với mức mặc định; 1.05 trở lên là Sales xuất ngay."/></label>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <input id="order-business-multiplier" aria-label="Hệ số kinh doanh toàn đơn" type="number" min="0.001" step="0.001"
               value={orderBusinessMultiplier} onChange={(event) => onMultiplierChange(event.target.value)}
@@ -283,8 +326,8 @@ function QuotePriceSummary({ listSubtotalVnd, lineDiscountAmountVnd, lineDiscoun
           <strong className="mt-1 block whitespace-nowrap tabular-nums">{formatSignedPriceDifference(orderDiscountAmountVnd, formatMoney)}</strong>
         </div>
       </div>
-      <div className="flex justify-between gap-3"><dt>Tổng tiền hàng</dt><dd className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(subtotalVnd)}</dd></div>
-      {deliveryFeesVnd > 0 && <div className="flex justify-between gap-3"><dt>Phí giao hàng / CIF</dt><dd className="whitespace-nowrap font-medium tabular-nums">{formatMoney(deliveryFeesVnd)}</dd></div>}
+      {deliveryFeesVnd > 0 && <div className="flex justify-between gap-3"><dt>Phụ phí (tạm tính) sau hệ số toàn đơn</dt><dd className="whitespace-nowrap font-medium tabular-nums">{formatMoney(roundVND(deliveryFeesVnd * Number(orderBusinessMultiplier)))}</dd></div>}
+      <div className="flex justify-between gap-3"><dt>Tổng hàng và phụ phí sau hệ số toàn đơn</dt><dd className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(subtotalVnd)}</dd></div>
       <div className="flex justify-between gap-3"><dt>Thuế GTGT ({roundPercent(vatRate * 100)}%)</dt><dd className="whitespace-nowrap font-medium tabular-nums">{formatMoney(vatVnd)}</dd></div>
       <div className="flex justify-between gap-3 border-t border-tdh-100 pt-2 text-base sm:col-span-2"><dt className="font-semibold">Tổng thanh toán</dt><dd className="whitespace-nowrap font-bold tabular-nums">{formatMoney(grandTotalVnd)}</dd></div>
     </dl>
@@ -302,13 +345,20 @@ function formatSignedPriceDifference(amount: number, formatMoney: (amountVnd: nu
   return formatMoney(0);
 }
 
+function orderDiscountPercentForRequest(multiplier: string | number): number {
+  const numericMultiplier = Number(multiplier);
+  if (!Number.isFinite(numericMultiplier) || numericMultiplier <= 0) return 0;
+  return Math.round((100 - numericMultiplier * 100) * 10) / 10;
+}
+
 function additionalItemPricingInput(item: AdditionalQuoteItem) {
   return {
-    profileCode: item.profileCode, productCategory: item.productCategory, woodSpecies: item.woodSpecies,
+    profileCode: item.profileCode, profileVersion: item.profileVersion, specificationCode: item.specificationCode, productCategory: item.productCategory, woodSpecies: item.woodSpecies,
+    treatmentOption: item.treatmentOption, surfaceFinish: item.surfaceFinish,
     structureType: item.structureType, coreMaterial: item.coreMaterial, thermalProcess: item.thermalProcess,
     constructionVariant: item.constructionVariant, customDimensions: item.customDimensions,
     thicknessMm: item.thicknessMm, widthMm: item.widthMm, lengthMm: item.lengthMm,
-    quantity: item.quantity, finishingOption: item.finishingOption, subFramePackage: item.subFramePackage,
+    quantity: item.quantity, quantityUnit: item.quantityUnit, finishingOption: item.finishingOption, subFramePackage: item.subFramePackage,
     accessories: item.accessories, businessMultiplier: item.businessMultiplier,
   };
 }
@@ -316,6 +366,7 @@ function additionalItemPricingInput(item: AdditionalQuoteItem) {
 type ProductProfileOption = {
   id: string;
   profileCode: string;
+  profileVersion?: string;
   productCategory: string;
   productName: string;
   coreMaterial: string;
@@ -356,7 +407,8 @@ type RevisionInfo = {
   currentQuantityUnit: string;
   currentTotalVnd: number;
   quotationExportPresentation?: QuotationExportPresentation;
-  items: Array<{ id: string; productCode?: string; profileCode?: string; productFamily: string; productCategory?: string;
+  items: Array<{ id: string; productCode?: string; profileCode?: string; specificationCode?: string;
+    treatmentOption?: string; surfaceFinish?: string; productApplication?: string; productFamily: string; productCategory?: string;
     productSpec: string; finishingOption: "UNFINISHED" | "FINISHED" | "FINISHED_WITH_ACCESSORIES"; woodSpecies?: string;
     structureType?: string; coreMaterial?: string; customDimensions?: { thicknessMm: number; widthMm: number; lengthMm: number };
     thicknessMm?: number; widthMm?: number; lengthMm?: number; subFramePackage?: string; quantity: number; quantityUnit: string;
@@ -411,7 +463,6 @@ function revisionStatusLabel(status: string) {
 
 type ProfileDimensionGroup = { key: string; profiles: ProductProfileOption[] };
 
-const salesSelectableWorkbooks = new Set<string>(TDSW_SALES_SELECTABLE_WORKBOOKS);
 const VTP_OPTIONS = [
   ["VTP1", "Khung xương Thông H3 23 × 42 mm · pát/vít mạ kẽm"],
   ["VTP2", "Khung xương Thông H3 23 × 42 mm · pát/vít Inox 304"],
@@ -516,7 +567,7 @@ function profileVariantBaseLabel(profile: ProductProfileOption) {
 function profileThermalLabel(value: string) {
   if (value === "THERMO_S") return "Thermo S";
   if (value === "THERMO_D") return "Thermo D";
-  return "Tài liệu chưa ghi rõ S/D";
+  return "Nguồn dữ liệu chưa ghi rõ S/D";
 }
 
 function profileThermalSummary(profile: ProductProfileOption) {
@@ -593,7 +644,181 @@ function profileDimensionSummary(profile: ProductProfileOption) {
   return `${dimensions} × ${formatDimensionMm(profile.lengthMm)} mm`;
 }
 
+function specificationLengthLabel(specification: TdswProductSpecification) {
+  const length = specification.lengthSpecification.trim();
+  if (/^OUT_(?:11|12|13|14|15)$/.test(specification.productCode) && /^(?:300|500)$/.test(length)) {
+    return `${length} mm`;
+  }
+  return /^(?:\d+(?:[.,]\d+)?)(?:\s*[•·]\s*\d+(?:[.,]\d+)?)*$/.test(length) ? `${length} m` : length;
+}
+
+function specificationLengthChoiceLabel(lengthMm: number, specification: TdswProductSpecification) {
+  if (/^OUT_(?:11|12|13|14|15)$/.test(specification.productCode)) return `${lengthMm} mm`;
+  return `${(lengthMm / 1_000).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 3 })} m`;
+}
+
+function specificationImageLabel(specification: TdswProductSpecification) {
+  return specification.imageCode ?? specification.productCode;
+}
+
+function specificationDimensionLabel(specification: TdswProductSpecification, selectedLengthMm?: number) {
+  const dimensions: string[] = [];
+  if (specification.thicknessMm !== null) dimensions.push(`Dày ${formatDimensionMm(specification.thicknessMm)} mm`);
+  if (specification.finishedWidthMm !== null && specification.overallWidthMm !== null
+    && specification.finishedWidthMm !== specification.overallWidthMm) {
+    dimensions.push(`Rộng hoàn thiện ${formatDimensionMm(specification.finishedWidthMm)} mm · tổng thể ${formatDimensionMm(specification.overallWidthMm)} mm`);
+  } else {
+    const width = specification.finishedWidthMm ?? specification.overallWidthMm;
+    if (width !== null) dimensions.push(`Rộng ${formatDimensionMm(width)} mm`);
+  }
+  const length = selectedLengthMm === undefined
+    ? specificationLengthLabel(specification)
+    : specificationLengthChoiceLabel(selectedLengthMm, specification);
+  if (length) dimensions.push(`Dài ${length}`);
+  return dimensions.join(" · ") || `Chưa khai báo kích thước · ${specification.productCode}`;
+}
+
+function SingleChoiceValue({ value }: { value: string }) {
+  return <span className="mt-1.5 flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800">{value || "—"}</span>;
+}
+
+function SpecificationChoiceField({ label, options, value, placeholder, onChange }: {
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+}) {
+  if (options.length === 0) return null;
+  return <label className="text-sm font-medium">{label}<RequiredMark/>
+    {options.length === 1
+      ? <SingleChoiceValue value={options[0].label}/>
+      : <select value={value} onChange={(event) => onChange(event.target.value)}
+          className="mt-1.5 h-10 w-full rounded-lg border border-slate-200/70 bg-white px-3 text-sm text-slate-900">
+          <option value="" disabled hidden>{placeholder ?? ""}</option>
+          {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>}
+  </label>;
+}
+
+const TDSW_MOCK_TREATMENT_CHOICES = [
+  "H3 · Chống mối mọt",
+  "Thermo S · Chống cong vênh",
+  "Thermo D · Chống cong vênh",
+] as const;
+
+const TDSW_MOCK_SURFACE_CHOICES = ["Tự nhiên", "Cào cước", "Cưa mặt", "Bắn cát"] as const;
+
+const TDSW_MOCK_APPLICATION_CHOICES = [
+  "Sản phẩm sử dụng trong điều kiện không trực tiếp với nắng mưa",
+  "Độ bền bề mặt phù hợp với khu vực sử dụng mật độ cao",
+  "Sản phẩm sử dụng trong điều kiện trực tiếp với nắng mưa",
+  "Khả năng kháng ẩm tốt phù hợp với khu vực có độ ẩm cao",
+] as const;
+
+function toggleMockupChoice(selected: string[], choice: string): string[] {
+  return selected.includes(choice)
+    ? selected.filter((item) => item !== choice)
+    : [...selected, choice];
+}
+
+function GroupedMultiSelectPopover({
+  treatments,
+  surfaces,
+  applications,
+  selectedTreatments,
+  selectedSurfaces,
+  selectedApplications,
+  onToggleTreatment,
+  onToggleSurface,
+  onToggleApplication,
+  onClear,
+}: {
+  treatments: readonly string[];
+  surfaces: readonly string[];
+  applications: readonly string[];
+  selectedTreatments: string[];
+  selectedSurfaces: string[];
+  selectedApplications: string[];
+  onToggleTreatment: (choice: string) => void;
+  onToggleSurface: (choice: string) => void;
+  onToggleApplication: (choice: string) => void;
+  onClear: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverId = useId();
+  const selectedCount = selectedTreatments.length + selectedSurfaces.length + selectedApplications.length;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) setIsOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isOpen]);
+
+  function renderGroup(title: string, choices: readonly string[], selected: string[], onToggle: (choice: string) => void,
+    dividerClassName = "") {
+    return <fieldset className={`min-w-0 px-5 py-3 ${dividerClassName}`}>
+      <legend className="mb-2 text-sm font-semibold text-slate-800">{title}</legend>
+      <div className="space-y-2">
+        {choices.map((choice) => {
+          return <label key={choice} className="flex cursor-pointer items-start gap-2 rounded-md py-1 text-sm text-slate-700 hover:bg-slate-50">
+            <input type="checkbox" checked={selected.includes(choice)} onChange={() => onToggle(choice)} className="mt-0.5 shrink-0 accent-tdh-700"/>
+            <span className="min-w-0 break-words">{choice}</span>
+          </label>;
+        })}
+      </div>
+    </fieldset>;
+  }
+
+  return <div ref={containerRef} className="relative w-fit max-w-full">
+    <button ref={triggerRef} type="button" aria-expanded={isOpen} aria-haspopup="dialog" aria-controls={popoverId}
+      onClick={() => setIsOpen((open) => !open)}
+      className={`inline-flex min-h-11 w-fit items-center justify-between gap-3 rounded-xl border bg-white px-3 py-2.5 text-sm font-semibold ${isOpen ? "border-tdh-500 ring-2 ring-tdh-100" : "border-slate-300 hover:bg-slate-50"}`}>
+      <span>Hoàn thiện{selectedCount > 0 ? ` (${selectedCount})` : ""}</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
+        strokeLinecap="round" strokeLinejoin="round"
+        className={`h-4 w-4 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}>
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
+    </button>
+    {isOpen && <div id={popoverId} role="dialog" aria-label="Tiêu chí hoàn thiện"
+      className="absolute left-0 top-full z-50 mt-2 flex max-h-[min(70vh,36rem)] w-[min(820px,calc(100vw-2rem))] min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+      <div className="grid min-h-0 grid-cols-1 gap-0 overflow-y-auto md:grid-cols-[210px_180px_minmax(0,1fr)]">
+        {renderGroup("Công nghệ xử lý", treatments, selectedTreatments, onToggleTreatment,
+          "border-b border-slate-300 md:col-span-1 md:border-b-0 md:border-r")}
+        {renderGroup("Bề mặt hoàn thiện", surfaces, selectedSurfaces, onToggleSurface,
+          "border-b border-slate-300 md:col-span-1 md:border-b-0 md:border-r")}
+        {renderGroup("Ứng dụng sản phẩm", applications, selectedApplications, onToggleApplication, "md:col-span-1")}
+      </div>
+      <footer className="flex min-h-16 shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 leading-6">
+        <span aria-live="polite" className="whitespace-nowrap text-sm leading-6 text-slate-600">{selectedCount} tiêu chí đã chọn</span>
+        <button type="button" disabled={selectedCount === 0} onClick={onClear}
+          className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold leading-5 text-tdh-700 hover:bg-tdh-50 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent">
+          Xóa tất cả
+        </button>
+      </footer>
+    </div>}
+  </div>;
+}
+
 const NO_SEPARATE_CORE_PREFIX = "Không tách cốt trong dòng BOM nguồn";
+const WORKBOOK_SPECIFICATION_CATEGORIES = new Set([
+  "INDOOR_FLOORING", "INDOOR_WALL_CEILING", "OUTDOOR_DECKING", "OUTDOOR_WALL",
+]);
 
 function coreMaterialLabel(coreMaterial: string) {
   return coreMaterial.startsWith(NO_SEPARATE_CORE_PREFIX)
@@ -615,25 +840,156 @@ function unspecifiedWoodNote(profile: ProductProfileOption | undefined) {
 type ItemDetailModalProps = {
   itemNumber: number;
   profiles: ProductProfileOption[];
+  specifications: TdswProductSpecification[];
   apiToken: string;
   initialItem: AdditionalQuoteItem | null;
+  defaultItem: AdditionalQuoteItemDraft | null;
   onSave: (item: AdditionalQuoteItem) => void;
   onClose: () => void;
 };
 
-function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, onClose }: ItemDetailModalProps) {
+function ItemDetailModal({ itemNumber, profiles, specifications, apiToken, initialItem, defaultItem, onSave, onClose }: ItemDetailModalProps) {
   const categoryOptions = [...new Set(profiles.map((profile) => profile.productCategory))];
-  const [draft, setDraft] = useState<AdditionalQuoteItemDraft>(() => initialItem ?? {
-    id: `item-${Date.now()}`, profileCode: "", productCategory: uniqueOptionDefault(categoryOptions, ""), woodSpecies: "", structureType: "", coreMaterial: "",
-    customDimensions: false, thicknessMm: "", widthMm: "", lengthMm: "", quantity: "1",
-    finishingOption: "", subFramePackage: "NONE", businessMultiplier: "1.00", notes: "", internalNotes: "", coastalEnvironment: false,
+  const sourceItem = initialItem ?? defaultItem;
+  const initialProfile = profiles.find((profile) => profile.profileCode === sourceItem?.profileCode);
+  const inferredSpecifications = initialProfile ? specifications.filter((specification) =>
+    specification.productCategory === initialProfile.productCategory
+      && costingProfileMatchesSpecification(initialProfile, specification)) : [];
+  const inferredSourceSpecifications = inferredSpecifications.filter((specification) =>
+    specification.productCode === sourceItem?.specificationCode);
+  const initialSpecification = sourceItem?.specificationCode
+    ? specifications.find((specification) =>
+      specification.productCode === sourceItem.specificationCode
+      && specification.productCategory === sourceItem.productCategory
+      && specification.thicknessMm === Number(sourceItem.thicknessMm)
+      && specification.finishedWidthMm === Number(sourceItem.specificationFinishedWidthMm)
+      && specification.overallWidthMm === Number(sourceItem.widthMm)
+      && tdswSpecificationLengthChoices(specification).includes(Number(sourceItem.lengthMm)))
+      ?? (inferredSourceSpecifications.length === 1 ? inferredSourceSpecifications[0] : undefined)
+    : inferredSpecifications.length === 1 ? inferredSpecifications[0] : undefined;
+  const [draft, setDraft] = useState<AdditionalQuoteItemDraft>(() => sourceItem ? {
+    ...sourceItem,
+    productDirection: sourceItem.productDirection ?? (sourceItem.productCategory.startsWith("INDOOR_") ? "INDOOR"
+      : sourceItem.productCategory.startsWith("OUTDOOR_") ? "OUTDOOR" : "STRUCTURAL"),
+    specificationCode: sourceItem.specificationCode ?? initialSpecification?.productCode,
+    specificationProductName: sourceItem.specificationProductName ?? initialSpecification?.productName,
+    specificationFinishedWidthMm: sourceItem.specificationFinishedWidthMm
+      ?? (initialSpecification ? String(initialSpecification.finishedWidthMm ?? "") : ""),
+    productApplication: sourceItem.productApplication ?? "",
+  } : {
+    id: `item-${Date.now()}`, profileCode: "", productDirection: "", productCategory: "", woodSpecies: "", structureType: "", coreMaterial: "",
+    specificationCode: initialSpecification?.productCode ?? "",
+    specificationProductName: initialSpecification?.productName ?? "",
+    specificationFinishedWidthMm: "",
+    productApplication: "", customDimensions: false, thicknessMm: "", widthMm: "", lengthMm: "", quantity: "1", quantityUnit: "m²",
+    finishingOption: "FINISHED", subFramePackage: "NONE", businessMultiplier: "1.00", notes: "", internalNotes: "", coastalEnvironment: false,
   });
-  const [customerNoteExpanded, setCustomerNoteExpanded] = useState(() => Boolean(initialItem?.notes?.trim()));
-  const [internalNoteExpanded, setInternalNoteExpanded] = useState(() => Boolean(initialItem?.internalNotes?.trim()));
+  const [selectedSourceWoodMaterial, setSelectedSourceWoodMaterial] = useState(() =>
+    initialSpecification ? normalizeTdswSourceLabel(initialSpecification.woodMaterial) : "");
+  const [selectedSourceFinishLayer, setSelectedSourceFinishLayer] = useState(() =>
+    initialSpecification ? normalizeTdswSourceLabel(initialSpecification.finishLayer) : "");
   useEscapeKey(onClose);
 
-  const categoryProfiles = profiles.filter((profile) => profile.productCategory === draft.productCategory);
+  const isTdswDirection = draft.productDirection === "INDOOR" || draft.productDirection === "OUTDOOR";
+  const categorySpecifications = specifications.filter((specification) => isTdswDirection
+    ? specification.productCategory.startsWith(`${draft.productDirection}_`)
+    : specification.productCategory === draft.productCategory);
+  const specificationNames = [...new Set(categorySpecifications.map((specification) => specification.productName))];
+  const effectiveSpecificationProductName = uniqueOptionDefault(specificationNames, draft.specificationProductName) ?? "";
+  const productSpecificationProfiles = categorySpecifications.filter((specification) =>
+    specification.productName === effectiveSpecificationProductName);
+  const specificationCodeProfiles = uniqueTdswProductSpecifications(productSpecificationProfiles);
+  const effectiveSpecificationCode = uniqueOptionDefault(
+    specificationCodeProfiles.map((specification) => specification.productCode),
+    draft.specificationCode ?? "",
+  ) ?? "";
+  const selectedSpecificationAnchor = productSpecificationProfiles.find((specification) =>
+    specification.productCode === effectiveSpecificationCode);
+  const allCategoryProfiles = profiles.filter((profile) => profile.productCategory ===
+    (isTdswDirection ? selectedSpecificationAnchor?.productCategory ?? draft.productCategory : draft.productCategory));
+  const selectedSpecificationImageProfiles = selectedSpecificationAnchor
+    ? productSpecificationProfiles.filter((specification) =>
+      specification.productCode === selectedSpecificationAnchor.productCode)
+    : [];
+  const sourceWoodMaterials = [...new Set(selectedSpecificationImageProfiles
+    .map((specification) => normalizeTdswSourceLabel(specification.woodMaterial)).filter(Boolean))];
+  const effectiveSourceWoodMaterial = uniqueOptionDefault(sourceWoodMaterials, selectedSourceWoodMaterial);
+  const sourceFinishLayers = [...new Set(selectedSpecificationImageProfiles
+    .filter((specification) => !effectiveSourceWoodMaterial
+      || normalizeTdswSourceLabel(specification.woodMaterial) === effectiveSourceWoodMaterial)
+    .map((specification) => normalizeTdswSourceLabel(specification.finishLayer)).filter(Boolean))];
+  const effectiveSourceFinishLayer = uniqueOptionDefault(sourceFinishLayers, selectedSourceFinishLayer);
+  const sourceVariantProfiles = selectedSpecificationImageProfiles.filter((specification) =>
+    (!effectiveSourceWoodMaterial || normalizeTdswSourceLabel(specification.woodMaterial) === effectiveSourceWoodMaterial)
+    && (!effectiveSourceFinishLayer || normalizeTdswSourceLabel(specification.finishLayer) === effectiveSourceFinishLayer));
+  const selectedTreatmentOptions = [...new Set(sourceVariantProfiles.flatMap(tdswSupportedTreatments))];
+  const effectiveTreatment = uniqueOptionDefault(selectedTreatmentOptions, draft.treatmentOption ?? "");
+  const sourceThicknessOptions = [...new Set(sourceVariantProfiles.flatMap((specification) =>
+    specification.thicknessMm === null ? [] : [String(specification.thicknessMm)]))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSourceThickness = uniqueOptionDefault(sourceThicknessOptions,
+    draft.thicknessMm && sourceThicknessOptions.includes(draft.thicknessMm) ? draft.thicknessMm : "");
+  const sourceProfilesAfterThickness = effectiveSourceThickness
+    ? sourceVariantProfiles.filter((specification) => String(specification.thicknessMm) === effectiveSourceThickness)
+    : [];
+  const sourceFinishedWidthOptions = [...new Set(sourceProfilesAfterThickness.flatMap((specification) =>
+    specification.finishedWidthMm === null ? [] : [String(specification.finishedWidthMm)]))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSourceFinishedWidth = uniqueOptionDefault(sourceFinishedWidthOptions,
+    draft.specificationFinishedWidthMm && sourceFinishedWidthOptions.includes(draft.specificationFinishedWidthMm)
+      ? draft.specificationFinishedWidthMm : "");
+  const sourceProfilesAfterFinishedWidth = effectiveSourceFinishedWidth
+    ? sourceProfilesAfterThickness.filter((specification) => String(specification.finishedWidthMm) === effectiveSourceFinishedWidth)
+    : [];
+  const sourceOverallWidthOptions = [...new Set(sourceProfilesAfterFinishedWidth.flatMap((specification) =>
+    specification.overallWidthMm === null ? [] : [String(specification.overallWidthMm)]))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSourceOverallWidth = uniqueOptionDefault(sourceOverallWidthOptions,
+    draft.widthMm && sourceOverallWidthOptions.includes(draft.widthMm) ? draft.widthMm : "");
+  const sourceProfilesAfterOverallWidth = effectiveSourceOverallWidth
+    ? sourceProfilesAfterFinishedWidth.filter((specification) => String(specification.overallWidthMm) === effectiveSourceOverallWidth)
+    : [];
+  const sourceLengthOptions = [...new Set(sourceProfilesAfterOverallWidth.flatMap((specification) =>
+    tdswSpecificationLengthChoices(specification).map(String)))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSourceLength = uniqueOptionDefault(sourceLengthOptions,
+    draft.lengthMm && sourceLengthOptions.includes(draft.lengthMm) ? draft.lengthMm : "");
+  const resolvedDimensionProfiles = effectiveSourceLength
+    ? sourceProfilesAfterOverallWidth.filter((specification) =>
+      tdswSpecificationLengthChoices(specification).includes(Number(effectiveSourceLength)))
+    : [];
+  const selectedSurfaceOptions = [...new Set(resolvedDimensionProfiles.flatMap((specification) =>
+    specification.surfaceOptions.map(normalizeTdswSourceLabel)).filter(Boolean))];
+  const effectiveSurfaceFinish = uniqueOptionDefault(selectedSurfaceOptions, draft.surfaceFinish ?? "");
+  const resolvedSourceProfiles = resolvedDimensionProfiles;
+  const databaseFinishingOptions = [...new Set(resolvedDimensionProfiles.flatMap((specification) =>
+    (specification.costingProfiles ?? [])
+      .filter((mapping) => mapping.mappedLengthMm === Number(effectiveSourceLength))
+      .map((mapping) => mapping.finishingOption)))];
+  const requestedDatabaseFinishing = draft.finishingOption === "UNFINISHED" ? "UNFINISHED"
+    : draft.finishingOption ? "FINISHED" : "";
+  const effectiveDatabaseFinishing = uniqueOptionDefault(databaseFinishingOptions, requestedDatabaseFinishing);
+  const mappedSpecificationProfiles = allCategoryProfiles.filter((profile) =>
+    resolvedDimensionProfiles.some((specification) => (specification.costingProfiles ?? []).some((mapping) =>
+      mapping.profileCode === profile.profileCode
+      && mapping.profileVersion === profile.profileVersion
+      && mapping.mappedLengthMm === Number(effectiveSourceLength)
+      && mapping.finishingOption === effectiveDatabaseFinishing)));
+  const selectedCostingProfile = profiles.find((profile) => profile.profileCode === draft.profileCode);
+  const selectedSpecification = resolvedSourceProfiles.find((specification) =>
+    selectedCostingProfile && costingProfileMatchesSpecification(selectedCostingProfile, specification))
+    ?? resolvedSourceProfiles.find((specification) => specification.productCode === effectiveSpecificationCode)
+    ?? (resolvedSourceProfiles.length === 1 ? resolvedSourceProfiles[0] : undefined);
+  const categoryProfiles = isTdswDirection
+    ? mappedSpecificationProfiles
+    : selectedSpecificationImageProfiles.length
+      ? allCategoryProfiles.filter((profile) => resolvedSourceProfiles.some((specification) =>
+        costingProfileMatchesSpecification(profile, specification)))
+      : allCategoryProfiles;
   const selectedProfile = profiles.find((profile) => profile.profileCode === draft.profileCode);
+  const unchangedUnmappedLegacyItem = Boolean(initialItem && !draft.specificationCode
+    && draft.profileCode === initialItem.profileCode && draft.productCategory === initialItem.productCategory);
+  const requiresTdswSourceSelection = isTdswDirection && !unchangedUnmappedLegacyItem;
   const representativeProfile = resolveRepresentativeProfileCode({
     selectedProfile,
     productProfiles: categoryProfiles,
@@ -641,8 +997,12 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
     woodSpecies: draft.woodSpecies,
     structureType: draft.structureType,
   });
-  const quantityProfile = selectedProfile ?? categoryProfiles[0];
+  const quantityProfile = selectedProfile ?? categoryProfiles[0] ?? null;
   const quantityPresentation = salesQuantityPresentationForTdswProduct(quantityProfile);
+  const quantityUnit = isTdswDirection
+    ? selectedProfile?.unit ?? categoryProfiles[0]?.unit ?? ""
+    : salesUnitForTdswProduct(quantityProfile) || "m²";
+  const quantityUnitOptions = [quantityUnit];
   const woodOptions = profileWoodChoices(categoryProfiles);
   const selectedWoodChoice = selectedProfile ? profileWoodChoiceKey(selectedProfile)
     : uniqueOptionDefault(woodOptions.map((option) => option.value), draft.woodSpecies);
@@ -699,12 +1059,39 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
       && profile.widthMm === Number(draft.widthMm)
       && profile.lengthMm === (draft.lengthMm === "__PER_UNIT__" ? null : Number(draft.lengthMm)))
     : dimensionsProfiles;
+  const supportedFinishingOptions = isTdswDirection
+    ? databaseFinishingOptions.flatMap((option) => option === "FINISHED"
+      ? ["FINISHED", "FINISHED_WITH_ACCESSORIES"] as const
+      : ["UNFINISHED"] as const)
+    : availableFinishingOptions(dimensionFinishScope);
   const itemLengthHint = salesLengthStepHint(selectedProfile ?? dimensionFinishScope[0] ?? quantityProfile);
 
-  function useProfile(profile: ProductProfileOption, finishingOption?: AdditionalQuoteItem["finishingOption"]) {
+  useEffect(() => {
+    if (!requiresTdswSourceSelection) return;
+    const configuredProfiles = categoryProfiles.filter((profile) => profile.isConfigured);
+    if (configuredProfiles.length === 1) {
+      const profile = configuredProfiles[0];
+      if (draft.profileCode !== profile.profileCode || draft.profileVersion !== profile.profileVersion) {
+        setDraft((item) => ({
+          ...item,
+          profileCode: profile.profileCode,
+          profileVersion: profile.profileVersion,
+          specificationFinishedWidthMm: effectiveSourceFinishedWidth,
+          quantityUnit: profile.unit ?? "",
+        }));
+      }
+    }
+  }, [requiresTdswSourceSelection, draft.profileCode, draft.profileVersion, categoryProfiles.map((profile) =>
+    `${profile.profileCode}@${profile.profileVersion}`).join("|"), effectiveSourceFinishedWidth]);
+
+  function useProfile(profile: ProductProfileOption, finishingOption?: AdditionalQuoteItem["finishingOption"],
+    sourceSpecifications = resolvedSourceProfiles) {
+    const sourceSpecification = sourceSpecifications.find((specification) =>
+      costingProfileMatchesSpecification(profile, specification));
     setDraft((item) => ({
       ...item,
       profileCode: profile.profileCode,
+      ...(sourceSpecification ? { specificationCode: sourceSpecification.productCode } : {}),
       productCategory: profile.productCategory,
       woodSpecies: profileWoodOption(profile),
       structureType: profileStructureOption(profile),
@@ -715,6 +1102,7 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
       widthMm: String(profile.widthMm ?? ""),
       lengthMm: String(profile.lengthMm ?? ""),
       customDimensions: false,
+      quantityUnit: salesUnitForTdswProduct(profile) || item.quantityUnit || "m²",
       ...(finishingOption ? { finishingOption }
         : profile.finishType === "NONE" ? { finishingOption: "UNFINISHED" as const }
           : profile.finishType === "FINISHED" ? { finishingOption: "FINISHED" as const } : {}),
@@ -723,7 +1111,42 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
     }));
   }
 
+  function chooseSpecification(productCode: string) {
+    const specification = specificationCodeProfiles.find((entry) => entry.productCode === productCode);
+    if (!specification) return;
+    const sourceProfiles = productSpecificationProfiles.filter((entry) =>
+      entry.productCode === productCode);
+    const sourceTreatments = [...new Set(sourceProfiles.flatMap(tdswSupportedTreatments))];
+    const sourceSurfaces = [...new Set(sourceProfiles.flatMap((entry) =>
+      entry.surfaceOptions.map(normalizeTdswSourceLabel)).filter(Boolean))];
+    setDraft((item) => ({
+      ...item,
+      specificationCode: specification.productCode,
+      specificationProductName: specification.productName,
+      productApplication: "",
+      productCategory: specification.productCategory,
+      profileCode: "",
+      treatmentOption: uniqueOptionDefault(sourceTreatments, item.treatmentOption ?? ""),
+      surfaceFinish: uniqueOptionDefault(sourceSurfaces, item.surfaceFinish ?? ""),
+      thicknessMm: "",
+      widthMm: "",
+      specificationFinishedWidthMm: "",
+      lengthMm: "",
+      finishingOption: "",
+      subFramePackage: "NONE",
+    }));
+    setSelectedSourceWoodMaterial("");
+    setSelectedSourceFinishLayer("");
+  }
+
   function changeFinishing(option: AdditionalQuoteItem["finishingOption"]) {
+    if (isTdswDirection) {
+      const databaseOption = option === "UNFINISHED" ? "UNFINISHED" : "FINISHED";
+      if (!databaseFinishingOptions.includes(databaseOption)) return;
+      setDraft((item) => ({ ...item, finishingOption: option,
+        subFramePackage: option === "FINISHED_WITH_ACCESSORIES" ? item.subFramePackage : "NONE" }));
+      return;
+    }
     const candidates = dimensionFinishScope;
     const matching = matchingFinishProfiles(candidates, option);
     if (matching.length === 0) return;
@@ -741,9 +1164,22 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
   function changeCategory(category: string) {
     const nextProfiles = profiles.filter((profile) => profile.productCategory === category);
     if (!nextProfiles.length) return;
-    setDraft((item) => ({ ...item, profileCode: "", productCategory: category, woodSpecies: "", structureType: "", coreMaterial: "", thermalProcess: "",
+    setSelectedSourceWoodMaterial("");
+    setSelectedSourceFinishLayer("");
+    setDraft((item) => ({ ...item, productDirection: "STRUCTURAL", profileCode: "", specificationCode: "", specificationProductName: "", productApplication: "", productCategory: category, woodSpecies: "", structureType: "", coreMaterial: "", thermalProcess: "",
       thicknessMm: "", widthMm: "", lengthMm: "", customDimensions: false,
+      specificationFinishedWidthMm: "",
       constructionVariant: undefined,
+      finishingOption: "", subFramePackage: "NONE", coastalEnvironment: false }));
+  }
+
+  function changeDirection(direction: string) {
+    setSelectedSourceWoodMaterial("");
+    setSelectedSourceFinishLayer("");
+    setDraft((item) => ({ ...item, productDirection: direction, productCategory: "", specificationCode: "", specificationProductName: "", productApplication: "",
+      treatmentOption: "", surfaceFinish: "", profileCode: "", woodSpecies: "", structureType: "", coreMaterial: "", thermalProcess: "",
+      thicknessMm: "", widthMm: "", lengthMm: "", customDimensions: false, constructionVariant: undefined,
+      specificationFinishedWidthMm: "",
       finishingOption: "", subFramePackage: "NONE", coastalEnvironment: false }));
   }
 
@@ -779,6 +1215,27 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
   const widthOptionsKey = JSON.stringify(widthOptions);
   const lengthOptionsKey = JSON.stringify(lengthOptionValues);
   useEffect(() => {
+    if (!isTdswDirection) return;
+    const selectedProductStillValid = specificationNames.includes(draft.specificationProductName ?? "");
+    if (!selectedProductStillValid && specificationNames.length === 1) {
+      setDraft((item) => ({ ...item, specificationProductName: specificationNames[0], specificationCode: "" }));
+      return;
+    }
+    if (draft.specificationProductName && !selectedProductStillValid) {
+      setDraft((item) => ({ ...item, specificationProductName: "", specificationCode: "", profileCode: "" }));
+      return;
+    }
+    const codes = productSpecificationProfiles.map((specification) => specification.productCode);
+    if (!codes.includes(draft.specificationCode ?? "") && specificationCodeProfiles.length === 1) {
+      chooseSpecification(specificationCodeProfiles[0].productCode);
+    } else if (draft.specificationCode && !codes.includes(draft.specificationCode)) {
+      setDraft((item) => ({ ...item, specificationCode: "", profileCode: "" }));
+    }
+  }, [isTdswDirection, draft.productCategory, draft.productDirection, draft.specificationProductName, draft.specificationCode,
+    specificationNames.join("|"), productSpecificationProfiles.map((specification) => specification.productCode).join("|"),
+    specificationCodeProfiles.map((specification) => specification.productCode).join("|")]);
+
+  useEffect(() => {
     if (draft.customDimensions || selectedProfile) return;
 
     const nextThickness = uniqueValueDefault(thicknessOptions, selectedThickness);
@@ -798,12 +1255,46 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
   }, [draft.customDimensions, draft.thicknessMm, draft.widthMm, draft.lengthMm, draft.finishingOption,
     selectedProfile?.profileCode, selectedThickness, selectedWidth, thicknessOptionsKey, widthOptionsKey, lengthOptionsKey]);
 
+  useEffect(() => {
+    if (draft.finishingOption && supportedFinishingOptions.includes(draft.finishingOption)) return;
+    if (supportedFinishingOptions.length === 1) changeFinishing(supportedFinishingOptions[0]);
+  }, [draft.finishingOption, draft.thicknessMm, draft.widthMm, draft.lengthMm, draft.customDimensions,
+    supportedFinishingOptions.join("|")]);
+
+  useEffect(() => {
+    const treatmentOption = uniqueOptionDefault(selectedTreatmentOptions, draft.treatmentOption ?? "") ?? "";
+    const surfaceFinish = uniqueOptionDefault(selectedSurfaceOptions, draft.surfaceFinish ?? "") ?? "";
+    if (treatmentOption !== (draft.treatmentOption ?? "") || surfaceFinish !== (draft.surfaceFinish ?? "")) {
+      setDraft((item) => ({ ...item, treatmentOption, surfaceFinish }));
+    }
+  }, [selectedTreatmentOptions.join("|"), selectedSurfaceOptions.join("|"), draft.treatmentOption, draft.surfaceFinish]);
+
   function save() {
-    const finishingOption = draft.finishingOption;
-    if (!draft.profileCode || !finishingOption || !isValidTdswSalesQuantity(Number(draft.quantity), selectedProfile)) return;
+    const finishingOption = draft.finishingOption || effectiveDatabaseFinishing || "FINISHED";
+    const resolvedProfile = selectedProfile
+      ?? (mappedSpecificationProfiles.filter((profile) => profile.isConfigured).length === 1
+        ? mappedSpecificationProfiles.find((profile) => profile.isConfigured)
+        : undefined);
+    if (!resolvedProfile?.profileCode && !draft.profileCode) return;
+    if (!isValidTdswSalesQuantity(Number(draft.quantity), quantityProfile ?? resolvedProfile)) return;
+    if (requiresTdswSourceSelection && (!selectedSpecification || !effectiveDatabaseFinishing
+      || (selectedTreatmentOptions.length > 0 && !selectedTreatmentOptions.includes(effectiveTreatment)))) return;
+    if (WORKBOOK_SPECIFICATION_CATEGORIES.has(draft.productCategory) && !draft.specificationCode && !unchangedUnmappedLegacyItem) return;
     if (draft.finishingOption === "FINISHED_WITH_ACCESSORIES" && draft.subFramePackage === "NONE") return;
     if (draft.customDimensions && [draft.thicknessMm, draft.widthMm, draft.lengthMm].some((value) => !Number.isFinite(Number(value)) || Number(value) <= 0)) return;
-    onSave({ ...draft, notes: draft.notes?.trim() ?? "", internalNotes: draft.internalNotes?.trim() ?? "", finishingOption });
+    onSave({ ...draft,
+      profileCode: resolvedProfile?.profileCode || draft.profileCode,
+      profileVersion: resolvedProfile?.profileVersion,
+      productCategory: selectedSpecification?.productCategory ?? draft.productCategory,
+      specificationProductName: selectedSpecification?.productName ?? draft.specificationProductName,
+      specificationCode: selectedSpecification?.productCode ?? draft.specificationCode,
+      specificationFinishedWidthMm: requiresTdswSourceSelection
+        ? effectiveSourceFinishedWidth : draft.specificationFinishedWidthMm,
+      productApplication: undefined,
+      treatmentOption: requiresTdswSourceSelection ? effectiveTreatment : draft.treatmentOption,
+      surfaceFinish: requiresTdswSourceSelection ? effectiveSurfaceFinish : draft.surfaceFinish,
+      quantityUnit,
+      notes: draft.notes?.trim() ?? "", internalNotes: draft.internalNotes?.trim() ?? "", finishingOption });
   }
 
   const finishingOptions = [
@@ -811,6 +1302,15 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
     ["FINISHED", "Sơn hoàn thiện", ""],
     ["FINISHED_WITH_ACCESSORIES", "Sơn + vật tư phụ", "Kèm gói thi công"],
   ] as const;
+  const resolvedProfileForSave = selectedProfile
+    ?? (mappedSpecificationProfiles.filter((profile) => profile.isConfigured).length === 1
+      ? mappedSpecificationProfiles.find((profile) => profile.isConfigured)
+      : undefined);
+  const canSaveTdswItem = Boolean(requiresTdswSourceSelection && selectedSpecification
+    && effectiveDatabaseFinishing
+    && (resolvedProfileForSave?.profileCode || draft.profileCode)
+    && (selectedTreatmentOptions.length === 0 || selectedTreatmentOptions.includes(effectiveTreatment))
+    && isValidTdswSalesQuantity(Number(draft.quantity), resolvedProfileForSave));
 
   return <div className="sales-form fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/40 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="item-detail-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -820,36 +1320,201 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
-          <label className="text-sm font-medium sm:col-span-2">Dòng sản phẩm<RequiredMark/><select value={draft.productCategory} onChange={(event) => changeCategory(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${draft.productCategory ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn dòng sản phẩm</option>{categoryOptions.map((category) => <option key={category} value={category}>{salesDisplayCategory(category)}</option>)}</select></label>
-          {woodOptions.length > 1 && <label className="text-sm font-medium">Gỗ mặt<RequiredMark/><select value={selectedWoodChoice} onChange={(event) => clearDimensionChoice({ woodSpecies: event.target.value, structureType: "", coreMaterial: "", thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedWoodChoice ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn gỗ mặt</option>{woodOptions.filter((wood) => wood.value !== "__UNSPECIFIED__").map((wood) => <option key={wood.value} value={wood.value}>{wood.label}</option>)}</select>          {unknownWoodProfile && <FieldHint text={unspecifiedWoodNote(unknownWoodProfile) ?? "Cần xác nhận loài gỗ với Kỹ thuật."} />}</label>}
-          {structureOptions.length > 1 && <label className="text-sm font-medium">Kết cấu<RequiredMark/><select value={effectiveStructure} onChange={(event) => clearDimensionChoice({ structureType: event.target.value, coreMaterial: "", thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveStructure ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kết cấu</option>{structureOptions.map((structure) => <option key={structure} value={structure}>{structureChoiceLabel(structure)}</option>)}</select></label>}
-          {hasSelectableCore && coreOptions.length > 1 && <label className="text-sm font-medium">Lớp nền / cốt<RequiredMark/><select value={selectedCoreMaterial} onChange={(event) => clearDimensionChoice({ coreMaterial: event.target.value, thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedCoreMaterial ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn lớp nền</option>{coreOptions.map((core) => <option key={core} value={core}>{coreMaterialLabel(core)}</option>)}</select></label>}
-          {constructionOptions.length > 1 && <label className="text-sm font-medium">Kiểu ghép<RequiredMark/><select value={selectedConstruction} onChange={(event) => clearDimensionChoice({ constructionVariant: event.target.value as ProfileConstructionVariant, thermalProcess: "", thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedConstruction ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kiểu ghép</option>{constructionOptions.map((variant) => <option key={variant} value={variant}>{profileConstructionVariantLabel(variant)}</option>)}</select></label>}
-          {thermalOptions.length > 1 && <label className="text-sm font-medium">Xử lý Thermo<RequiredMark/><FieldHint text="Nếu khách không nêu rõ S/D, xác nhận lựa chọn với Kỹ thuật."/><select value={effectiveThermalProcess} onChange={(event) => clearDimensionChoice({ thermalProcess: event.target.value, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveThermalProcess ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kiểu Thermo</option>{thermalOptions.map((process) => <option key={process} value={process}>{profileThermalLabel(process)}</option>)}</select></label>}
-          <div className="sm:col-span-2">
+          <label className="text-sm font-medium sm:col-span-2"><span className="inline-flex items-center gap-1">Chủng loại<RequiredMark/><HelpTooltip text="Chọn trong nhà hoặc ngoài nhà theo yêu cầu khách hàng."/></span><select value={draft.productDirection ?? ""} onChange={(event) => changeDirection(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${draft.productDirection ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn chủng loại</option><option value="INDOOR">Interior · Trong nhà</option><option value="OUTDOOR">Outdoor · Ngoài nhà</option>{draft.productDirection === "STRUCTURAL" && <option value="STRUCTURAL">Cấu kiện gỗ</option>}</select></label>
+          {draft.productDirection === "STRUCTURAL" && <label className="text-sm font-medium sm:col-span-2">Dòng sản phẩm<RequiredMark/><select value={draft.productCategory} onChange={(event) => changeCategory(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${draft.productCategory ? "text-slate-900" : "text-slate-400"}`}><option value="">Chọn dòng sản phẩm</option>{categoryOptions.filter((category) => !WORKBOOK_SPECIFICATION_CATEGORIES.has(category)).map((category) => <option key={category} value={category}>{salesDisplayCategory(category)}</option>)}</select></label>}
+          {isTdswDirection && <section className="sm:col-span-2 rounded-lg border border-sky-100 bg-sky-50/30 p-3">
+            <label className="block text-sm font-medium"><span className="inline-flex items-center gap-1">Sản phẩm<RequiredMark/><HelpTooltip text="Chỉ hiện sản phẩm thuộc chủng loại đã chọn."/></span>
+              {specificationNames.length === 1
+                ? <SingleChoiceValue value={specificationNames[0]}/>
+                : <select value={draft.specificationProductName ?? ""} onChange={(event) => {
+                    setSelectedSourceWoodMaterial("");
+                    setSelectedSourceFinishLayer("");
+                    setDraft((item) => ({ ...item, specificationProductName: event.target.value, specificationCode: "", treatmentOption: "", surfaceFinish: "", productApplication: "", profileCode: "" }));
+                  }} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
+                    <option value="" disabled hidden>Chọn sản phẩm</option>
+                    {specificationNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>}
+            </label>
+            {effectiveSpecificationProductName && <label className="mt-3 block text-sm font-medium"><span className="inline-flex items-center gap-1">Mã quy cách<RequiredMark/><HelpTooltip text="Chọn đúng mã sản phẩm trong danh mục quy cách đã lưu trong database."/></span>
+              {specificationCodeProfiles.length === 1
+                ? <SingleChoiceValue value={specificationCodeProfiles[0].productCode}/>
+                : <select aria-label="Mã quy cách" value={selectedSpecificationAnchor?.productCode ?? ""} onChange={(event) => chooseSpecification(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
+                    <option value="" disabled hidden>Chọn mã quy cách</option>
+                    {specificationCodeProfiles.map((specification) => <option key={specification.productCode} value={specification.productCode}>{specification.productCode}</option>)}
+                  </select>}
+            </label>}
+            {selectedSpecificationImageProfiles[0] && <div className="mt-3 flex min-h-20 w-full max-w-md items-center justify-center overflow-hidden rounded border border-slate-200 bg-white p-2 text-center text-xs text-slate-500">
+              {selectedSpecificationImageProfiles[0].imageSrc
+                ? <img src={selectedSpecificationImageProfiles[0].imageSrc} alt={`Profile ${specificationImageLabel(selectedSpecificationImageProfiles[0])}`} className="max-h-32 w-full object-contain"/>
+                : "Chưa có ảnh"}
+            </div>}
+            {!requiresTdswSourceSelection && draft.specificationCode && !categoryProfiles.length && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa có hồ sơ giá/BOM được liên kết chính xác với mã profile này. Không thể tính giá.</p>}
+            {requiresTdswSourceSelection && effectiveSourceLength && databaseFinishingOptions.length === 0
+              && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa có bảng giá SQL cho quy cách này.</p>}
+            {requiresTdswSourceSelection && effectiveSourceLength && databaseFinishingOptions.length > 1
+              && !effectiveDatabaseFinishing
+              && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Cần xác nhận một trong các phương án giá khả dụng.</p>}
+            {requiresTdswSourceSelection && mappedSpecificationProfiles.length > 1
+              && <p role="status" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">Có nhiều hồ sơ giá khớp quy cách. Cần xử lý ánh xạ trước khi báo giá.</p>}
+            {requiresTdswSourceSelection && effectiveSourceLength && effectiveDatabaseFinishing && mappedSpecificationProfiles.length === 0
+              && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Mã quy cách này chưa có hồ sơ giá trong database khớp quy cách và phương án hoàn thiện; không thể tính giá.</p>}
+            {requiresTdswSourceSelection && resolvedProfileForSave?.isConfigured
+              && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Đã có dữ liệu giá trong database cho {resolvedProfileForSave.catalogProductCode ?? resolvedProfileForSave.profileCode}; hạng mục có thể lưu và tính giá.</p>}
+            {selectedSpecificationImageProfiles.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Chủng loại gỗ<RequiredMark/><HelpTooltip text="Chỉ hiện vật liệu thuộc mã ảnh đã chọn."/></span>
+                {sourceWoodMaterials.length === 1
+                  ? <SingleChoiceValue value={sourceWoodMaterials[0]}/>
+                  : sourceWoodMaterials.length > 1
+                    ? <select value={effectiveSourceWoodMaterial ?? ""} onChange={(event) => {
+                        setSelectedSourceWoodMaterial(event.target.value);
+                        setSelectedSourceFinishLayer("");
+                        setDraft((item) => ({ ...item, profileCode: "", treatmentOption: "", surfaceFinish: "", productApplication: "", thicknessMm: "", widthMm: "", specificationFinishedWidthMm: "", lengthMm: "" }));
+                      }} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
+                        <option value="" disabled hidden>Chọn chủng loại gỗ</option>
+                        {sourceWoodMaterials.map((material) => <option key={material} value={material}>{material}</option>)}
+                      </select>
+                    : <span className="mt-1.5 block text-sm text-slate-500">Chưa có lựa chọn chủng loại gỗ.</span>}
+              </label>
+              {effectiveSourceWoodMaterial && <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Lớp phủ hoàn thiện<RequiredMark/><HelpTooltip text="Danh sách theo vật liệu gỗ và mã ảnh đã chọn."/></span>
+                {sourceFinishLayers.length === 1
+                  ? <SingleChoiceValue value={sourceFinishLayers[0]}/>
+                  : sourceFinishLayers.length > 1
+                    ? <select value={effectiveSourceFinishLayer ?? ""} onChange={(event) => {
+                        setSelectedSourceFinishLayer(event.target.value);
+                        setDraft((item) => ({ ...item, profileCode: "", treatmentOption: "", surfaceFinish: "", productApplication: "", thicknessMm: "", widthMm: "", specificationFinishedWidthMm: "", lengthMm: "" }));
+                      }} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
+                        <option value="" disabled hidden>Chọn lớp phủ hoàn thiện</option>
+                        {sourceFinishLayers.map((layer) => <option key={layer} value={layer}>{layer}</option>)}
+                      </select>
+                    : <span className="mt-1.5 block text-sm text-slate-500">Chưa có lựa chọn lớp phủ.</span>}
+              </label>}
+              {selectedSpecificationImageProfiles.length > 0 && <fieldset className="mt-3 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2">
+                <legend className="px-1 text-sm font-semibold">Quy cách</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <SpecificationChoiceField label="Độ dày (mm)"
+                    options={sourceThicknessOptions.map((value) => ({ value, label: `${formatDimensionMm(Number(value))} mm` }))}
+                    value={effectiveSourceThickness} placeholder="Chọn độ dày"
+                    onChange={(value) => setDraft((item) => ({ ...item, thicknessMm: value, widthMm: "", specificationFinishedWidthMm: "", lengthMm: "", profileCode: "" }))}/>
+                  {effectiveSourceThickness && <SpecificationChoiceField label="Mặt rộng (mm)"
+                    options={sourceFinishedWidthOptions.map((value) => ({ value, label: `${formatDimensionMm(Number(value))} mm` }))}
+                    value={effectiveSourceFinishedWidth} placeholder="Chọn mặt rộng"
+                    onChange={(value) => setDraft((item) => ({ ...item, widthMm: "", specificationFinishedWidthMm: value, lengthMm: "", profileCode: "" }))}/>}
+                  {effectiveSourceFinishedWidth && <SpecificationChoiceField label="Chiều rộng (mm)"
+                    options={sourceOverallWidthOptions.map((value) => ({ value, label: `${formatDimensionMm(Number(value))} mm` }))}
+                    value={effectiveSourceOverallWidth} placeholder="Chọn chiều rộng"
+                    onChange={(value) => setDraft((item) => ({ ...item, widthMm: value, lengthMm: "", profileCode: "" }))}/>}
+                  {effectiveSourceOverallWidth && <SpecificationChoiceField label="Chiều dài (m)"
+                    options={sourceLengthOptions.map((value) => ({
+                      value,
+                      label: `${(Number(value) / 1000).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 3 })} m`,
+                    }))}
+                    value={effectiveSourceLength}
+                    onChange={(value) => setDraft((item) => ({ ...item, lengthMm: value, profileCode: "" }))}/>}
+                </div>
+              </fieldset>}
+            </div>}
+            {requiresTdswSourceSelection && effectiveSourceLength && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {selectedTreatmentOptions.length > 0 && <label className="block text-sm font-medium">
+                <span className="inline-flex items-center gap-1">Hoàn thiện · Xử lý<RequiredMark/><HelpTooltip text="Công nghệ xử lý áp dụng cho hạng mục này."/></span>
+                {selectedTreatmentOptions.length === 1
+                  ? <SingleChoiceValue value={tdswTreatmentDisplayLabel(selectedTreatmentOptions[0])}/>
+                  : <select value={effectiveTreatment ?? ""} onChange={(event) => setDraft((item) => ({
+                      ...item,
+                      treatmentOption: event.target.value,
+                      surfaceFinish: "",
+                      productApplication: "",
+                    }))} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
+                    <option value="" disabled hidden>Chọn phương án xử lý</option>
+                    {selectedTreatmentOptions.map((option) => <option key={option} value={option}>{tdswTreatmentDisplayLabel(option)}</option>)}
+                  </select>}
+              </label>}
+              {selectedSurfaceOptions.length > 0 && <label className="block text-sm font-medium">
+                <span className="inline-flex items-center gap-1">Hoàn thiện · Bề mặt<HelpTooltip text="Tùy chọn; không ảnh hưởng mapping hoặc giá. Nếu chọn, hãy dùng giá trị trong danh mục."/></span>
+                {selectedSurfaceOptions.length === 1
+                  ? <SingleChoiceValue value={selectedSurfaceOptions[0]}/>
+                  : <select value={effectiveSurfaceFinish ?? ""} onChange={(event) => setDraft((item) => ({
+                      ...item,
+                      surfaceFinish: event.target.value,
+                      productApplication: "",
+                    }))} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
+                    {selectedSurfaceOptions.map((surface) => <option key={surface} value={surface}>{surface}</option>)}
+                  </select>}
+              </label>}
+
+            </div>}
+            {!requiresTdswSourceSelection && selectedSpecification && (!selectedTreatmentOptions.includes(effectiveTreatment) || !selectedSurfaceOptions.includes(effectiveSurfaceFinish)) && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Quy cách nguồn chưa có đủ dữ liệu để tính giá cho công nghệ hoặc bề mặt đã chọn.</p>}
+          </section>}
+          {!isTdswDirection && woodOptions.length > 1 && <label className="text-sm font-medium">Gỗ mặt<RequiredMark/><select value={selectedWoodChoice} onChange={(event) => clearDimensionChoice({ woodSpecies: event.target.value, structureType: "", coreMaterial: "", thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedWoodChoice ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn gỗ mặt</option>{woodOptions.filter((wood) => wood.value !== "__UNSPECIFIED__").map((wood) => <option key={wood.value} value={wood.value}>{wood.label}</option>)}</select>          {unknownWoodProfile && <FieldHint text={unspecifiedWoodNote(unknownWoodProfile) ?? "Cần xác nhận loài gỗ với Kỹ thuật."} />}</label>}
+          {!isTdswDirection && structureOptions.length > 1 && <label className="text-sm font-medium">Kết cấu<RequiredMark/><select value={effectiveStructure} onChange={(event) => clearDimensionChoice({ structureType: event.target.value, coreMaterial: "", thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveStructure ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kết cấu</option>{structureOptions.map((structure) => <option key={structure} value={structure}>{structureChoiceLabel(structure)}</option>)}</select></label>}
+          {!isTdswDirection && hasSelectableCore && coreOptions.length > 1 && <label className="text-sm font-medium">Lớp nền / cốt<RequiredMark/><select value={selectedCoreMaterial} onChange={(event) => clearDimensionChoice({ coreMaterial: event.target.value, thermalProcess: "", constructionVariant: undefined, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedCoreMaterial ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn lớp nền</option>{coreOptions.map((core) => <option key={core} value={core}>{coreMaterialLabel(core)}</option>)}</select></label>}
+          {!isTdswDirection && constructionOptions.length > 1 && <label className="text-sm font-medium">Kiểu ghép<RequiredMark/><select value={selectedConstruction} onChange={(event) => clearDimensionChoice({ constructionVariant: event.target.value as ProfileConstructionVariant, thermalProcess: "", thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedConstruction ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kiểu ghép</option>{constructionOptions.map((variant) => <option key={variant} value={variant}>{profileConstructionVariantLabel(variant)}</option>)}</select></label>}
+          {!isTdswDirection && thermalOptions.length > 1 && <label className="text-sm font-medium">Xử lý Thermo<RequiredMark/><FieldHint text="Nếu khách không nêu rõ S/D, xác nhận lựa chọn với Kỹ thuật."/><select value={effectiveThermalProcess} onChange={(event) => clearDimensionChoice({ thermalProcess: event.target.value, thicknessMm: "", widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveThermalProcess ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn kiểu Thermo</option>{thermalOptions.map((process) => <option key={process} value={process}>{profileThermalLabel(process)}</option>)}</select></label>}
+          {!requiresTdswSourceSelection && <div className="sm:col-span-2">
             <div className="flex flex-wrap gap-2">
               <button type="button" aria-pressed={!draft.customDimensions} onClick={() => setDraft((item) => ({ ...item, customDimensions: false, ...(selectedProfile ? { thicknessMm: String(selectedProfile.thicknessMm ?? ""), widthMm: String(selectedProfile.widthMm ?? ""), lengthMm: String(selectedProfile.lengthMm ?? "") } : {}) }))} className={`rounded-lg border px-3 py-2 text-sm ${!draft.customDimensions ? "border-orange-300 bg-orange-50 text-orange-800" : "border-slate-200"}`}>Quy cách tiêu chuẩn</button>
               <button type="button" aria-pressed={draft.customDimensions} onClick={() => setDraft((item) => ({ ...item, customDimensions: true }))} className={`rounded-lg border px-3 py-2 text-sm ${draft.customDimensions ? "border-orange-300 bg-orange-50 text-orange-800" : "border-slate-200"}`}>Tùy chỉnh kích thước</button>
             </div>
-            {draft.customDimensions ? <fieldset className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"><legend className="text-sm font-semibold">Dày × Rộng × Dài (mm) · bước 0,1 mm<RequiredMark/></legend>{([["thicknessMm", "Độ dày"], ["widthMm", "Bản rộng"], ["lengthMm", "Chiều dài"]] as const).map(([key, label]) => <label key={key} className="text-sm">{label}<RequiredMark/><input type="number" min="0.1" step="0.1" value={draft[key]} onChange={(event) => setDraft((item) => ({ ...item, [key]: event.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2.5"/></label>)}</fieldset>
+            {draft.customDimensions ? <fieldset className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"><legend className="text-sm font-semibold">Chiều dày × Mặt rộng × Chiều dài (mm) · bước 0,1 mm<RequiredMark/></legend>{([["thicknessMm", "Chiều dày"], ["widthMm", "Mặt rộng"], ["lengthMm", "Chiều dài"]] as const).map(([key, label]) => <label key={key} className="text-sm">{label}<RequiredMark/><input type="number" min="0.1" step="0.1" value={draft[key]} onChange={(event) => setDraft((item) => ({ ...item, [key]: event.target.value }))} className="mt-1 w-full rounded-lg border px-3 py-2.5"/></label>)}</fieldset>
               : <div className="mt-3 space-y-3">              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="block text-sm font-medium">Độ dày (mm)<RequiredMark/><select value={selectedProfile?.thicknessMm ?? effectiveThickness ?? ""} onChange={(event) => clearDimensionChoice({ thicknessMm: event.target.value, widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedProfile?.thicknessMm ?? effectiveThickness ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn độ dày</option>{thicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select></label>
-                <label className="block text-sm font-medium">Bản rộng (mm)<RequiredMark/><select value={selectedProfile?.widthMm ?? effectiveWidth ?? ""} onChange={(event) => clearDimensionChoice({ widthMm: event.target.value, lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedProfile?.widthMm ?? effectiveWidth ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn bản rộng</option>{widthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select></label>
-                <label className="block text-sm font-medium">Chiều dài (mm)<RequiredMark/><select value={selectedProfile ? (selectedProfile.lengthMm === null ? "__PER_UNIT__" : String(selectedProfile.lengthMm)) : effectiveLengthOption} onChange={(event) => selectLength(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveLengthOption ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn chiều dài</option>{lengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${selectedProfile?.unit ?? "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}</select></label>
+                <label className="block text-sm font-medium">Độ dày (mm)<RequiredMark/>{thicknessOptions.length === 1
+                  ? <SingleChoiceValue value={formatDimensionMm(thicknessOptions[0])}/>
+                  : <select value={selectedProfile?.thicknessMm ?? effectiveThickness ?? ""} onChange={(event) => clearDimensionChoice({ thicknessMm: event.target.value, widthMm: "", lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedProfile?.thicknessMm ?? effectiveThickness ? "text-slate-900" : "text-slate-400"}`}><option value="">—</option>{thicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select>}</label>
+                <label className="block text-sm font-medium">Mặt rộng (mm)<RequiredMark/>{widthOptions.length === 1
+                  ? <SingleChoiceValue value={formatDimensionMm(widthOptions[0])}/>
+                  : <select value={selectedProfile?.widthMm ?? effectiveWidth ?? ""} onChange={(event) => clearDimensionChoice({ widthMm: event.target.value, lengthMm: "" })} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${selectedProfile?.widthMm ?? effectiveWidth ? "text-slate-900" : "text-slate-400"}`}><option value="">—</option>{widthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}</select>}</label>
+                <label className="block text-sm font-medium">Chiều dài (mm)<RequiredMark/>{lengthOptions.length === 1
+                  ? <SingleChoiceValue value={lengthOptions[0] === null ? `Theo ${selectedProfile?.unit ?? "đơn vị sản phẩm"}` : formatDimensionMm(lengthOptions[0])}/>
+                  : <select value={selectedProfile ? (selectedProfile.lengthMm === null ? "__PER_UNIT__" : String(selectedProfile.lengthMm)) : effectiveLengthOption} onChange={(event) => selectLength(event.target.value)} className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 ${effectiveLengthOption ? "text-slate-900" : "text-slate-400"}`}><option value="">—</option>{lengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${selectedProfile?.unit ?? "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}</select>}</label>
               </div>
                 {itemLengthHint && <p className="text-xs text-slate-600">{itemLengthHint}</p>}
-                {blankWidthReference(selectedProfile ?? dimensionFinishScope[0]) && <p className="text-xs text-slate-600">Bản rộng phôi gỗ · {blankWidthReference(selectedProfile ?? dimensionFinishScope[0])}</p>}
+                {blankWidthReference(selectedProfile ?? dimensionFinishScope[0]) && <p className="text-xs text-slate-600">Mặt rộng phôi gỗ · {blankWidthReference(selectedProfile ?? dimensionFinishScope[0])}</p>}
                 {draft.finishingOption && selectedDimensionGroup && matchingFinishProfiles(selectedDimensionGroup.profiles, draft.finishingOption).length > 1 && <label className="block text-sm font-medium">Phương án khác cùng quy cách<FieldHint text="Chỉ đổi phương án khi khách yêu cầu đúng cấu tạo hoặc mã hàng."/><select value={selectedProfile?.profileCode ?? ""} onChange={(event) => { const profile = matchingFinishProfiles(selectedDimensionGroup.profiles, draft.finishingOption).find((candidate) => candidate.profileCode === event.target.value); if (profile) useProfile(profile, draft.finishingOption || undefined); }} className="mt-1.5 w-full rounded-lg border bg-white px-3 py-2.5 text-slate-900">{matchingFinishProfiles(selectedDimensionGroup.profiles, draft.finishingOption).map((profile, _, variants) => <option key={profile.profileCode} value={profile.profileCode}>{profileVariantLabel(profile, variants)}</option>)}</select></label>}
               </div>}
-            {draft.productCategory && <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            {draft.productCategory && !isTdswDirection && <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <ProductReferenceGallery productCategory={draft.productCategory}
                 representativeProductCode={representativeProfile.productCode}
                 representativeImageLabel={representativeProfile.label}
                 representativeImageIsExact={representativeProfile.isExact}/>
             </div>}
             {/* <p role="note" className="mt-3 text-xs text-slate-500">Chọn đúng kích thước khách yêu cầu.<FieldHint text="Tên sản phẩm và kích thước khách yêu cầu khác nhau, xác nhận khi tính giá." /></p> */}
-          </div>
-          <fieldset className="sm:col-span-2"><legend className="text-sm font-semibold">Hoàn thiện<RequiredMark/></legend><div className="mt-2 grid gap-2 sm:grid-cols-3">{finishingOptions.map(([value, label, hint]) => { const available = matchingFinishProfiles(dimensionFinishScope, value).length > 0; return <label key={value} className={`rounded-lg border p-3 text-sm ${available ? "cursor-pointer" : "cursor-not-allowed opacity-50"} ${draft.finishingOption === value ? "border-orange-300 bg-orange-50" : "border-slate-200"}`}><input type="radio" name={`modal-finish-${draft.id}`} checked={draft.finishingOption === value} disabled={!available} onChange={() => changeFinishing(value)} className="mr-2"/><span className="font-medium">{label}</span><span className="mt-1 block text-xs text-slate-500">{hint}</span></label>; })}</div>
+          </div>}
+          {requiresTdswSourceSelection
+            ? <div className="sm:col-span-2">
+              <label className="block text-sm font-medium">
+                <span className="inline-flex items-center gap-1">Phương án có bảng giá<RequiredMark/><HelpTooltip text="Chọn phương án giá đang có trong database, giống hạng mục chính."/></span>
+                {databaseFinishingOptions.length === 1
+                  ? <SingleChoiceValue value={finishingOptionLabel(databaseFinishingOptions[0])}/>
+                  : <select aria-label="Phương án có bảng giá" value={effectiveDatabaseFinishing ?? ""}
+                      onChange={(event) => {
+                        const option = databaseFinishingOptions.find((candidate) => candidate === event.target.value);
+                        if (!option) return;
+                        setDraft((item) => ({
+                          ...item,
+                          finishingOption: option,
+                          subFramePackage: option === "FINISHED" ? item.subFramePackage : "NONE",
+                          coastalEnvironment: option === "FINISHED" ? item.coastalEnvironment : false,
+                        }));
+                      }} className="mt-1.5 h-9 w-full rounded-lg border border-slate-200/70 bg-white px-3 text-sm text-slate-900">
+                      <option value="" disabled hidden></option>
+                      {databaseFinishingOptions.map((option) => <option key={option} value={option}>{finishingOptionLabel(option)}</option>)}
+                    </select>}
+              </label>
+              {effectiveDatabaseFinishing === "FINISHED" && <label className="mt-3 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm font-medium">
+                <input type="checkbox" checked={draft.finishingOption === "FINISHED_WITH_ACCESSORIES"}
+                  onChange={(event) => setDraft((item) => ({
+                    ...item,
+                    finishingOption: event.target.checked ? "FINISHED_WITH_ACCESSORIES" : "FINISHED",
+                    subFramePackage: event.target.checked ? item.subFramePackage : "NONE",
+                    coastalEnvironment: event.target.checked ? item.coastalEnvironment : false,
+                  }))} className="h-4 w-4 accent-tdh-700"/>
+                Kèm vật tư thi công (gói VTP)
+              </label>}
+            </div>
+            : <div className="sm:col-span-2">
+              <label className="block text-sm font-medium"><span className="inline-flex items-center gap-1">Hoàn thiện<RequiredMark/><HelpTooltip text="Chọn có sơn hoàn thiện hay chưa bao gồm sơn."/></span>{supportedFinishingOptions.length === 1
+                ? <SingleChoiceValue value={finishingOptions.find(([value]) => value === supportedFinishingOptions[0])?.[1] ?? supportedFinishingOptions[0]}/>
+                : <select value={draft.finishingOption || "FINISHED"} onChange={(event) => changeFinishing(event.target.value as AdditionalQuoteItem["finishingOption"])} className="mt-1.5 h-9 w-full rounded-lg border border-slate-200/70 bg-white px-3 text-sm text-slate-900">{finishingOptions.map(([value, label]) => <option key={value} value={value} disabled={!supportedFinishingOptions.includes(value)}>{label}</option>)}</select>}</label>
+            </div>}
             {draft.finishingOption === "FINISHED_WITH_ACCESSORIES" && <>
               <label className="mt-3 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm font-medium">
                 <input type="checkbox" checked={draft.coastalEnvironment ?? false}
@@ -864,37 +1529,21 @@ function ItemDetailModal({ itemNumber, profiles, apiToken, initialItem, onSave, 
               </div>
             </>}
             {draft.finishingOption === "FINISHED_WITH_ACCESSORIES" && draft.subFramePackage === "NONE" && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700">Chọn một gói VTP để tiếp tục.</p>}
-          </fieldset>
-          <label className="text-sm font-medium">{quantityPresentation.label}<RequiredMark/><input type="number" min={quantityPresentation.min} step={quantityPresentation.step} value={draft.quantity} onChange={(event) => setDraft((item) => ({ ...item, quantity: event.target.value }))} className="mt-1.5 w-full max-w-[10rem] rounded-lg border px-3 py-2.5"/>{quantityPresentation.hint && <span className="mt-1 block text-xs font-normal text-slate-500">{quantityPresentation.hint}</span>}</label>
+          <label className="block text-sm font-medium">Số lượng<RequiredMark/>
+            <QuantityInputGroup quantity={draft.quantity} unit={quantityUnit} units={quantityUnitOptions}
+              step={quantityPresentation.step}
+              unitDisabled
+              onQuantityChange={(value) => setDraft((item) => ({ ...item, quantity: value }))}
+              onUnitChange={(value) => setDraft((item) => ({ ...item, quantityUnit: value }))}/>
+            {quantityPresentation.hint && <span className="mt-1 block text-xs font-normal text-slate-500">{quantityPresentation.hint}</span>}
+          </label>
           <label className="block text-sm font-medium">Hệ số kinh doanh
             <input type="number" min="0.001" step="0.001" value={draft.businessMultiplier} onChange={(event) => setDraft((item) => ({ ...item, businessMultiplier: event.target.value }))} className="mt-1.5 w-20 rounded-lg border px-2 py-2.5 text-right tabular-nums"/>
             <span className="mt-1 block"><SalesMultiplierBadge value={draft.businessMultiplier}/></span>
           </label>
-          <div className="sm:col-span-2 grid min-w-0 gap-3 sm:grid-cols-2">
-            <div className="min-w-0">
-              <OptionalNoteToggle id={`item-customer-note-${draft.id}`} label={`ghi chú khách · Hạng mục #${itemNumber}`}
-                value={draft.notes ?? ""} expanded={customerNoteExpanded}
-                onToggle={() => setCustomerNoteExpanded((expanded) => !expanded)}/>
-              <div id={`item-customer-note-${draft.id}`}>
-                {customerNoteExpanded && <label className="mt-2 block text-sm font-medium">
-                  <textarea maxLength={500} rows={3} value={draft.notes ?? ""} onChange={(event) => setDraft((item) => ({ ...item, notes: event.target.value }))} placeholder="Ghi chú riêng về quy cách hoặc yêu cầu của hạng mục" className="mt-1.5 w-full resize-y rounded-lg border px-3 py-2.5" />
-                </label>}
-              </div>
-            </div>
-            <div className="min-w-0">
-              <OptionalNoteToggle id={`item-internal-note-${draft.id}`} label={`ghi chú nội bộ · Hạng mục #${itemNumber}`}
-                value={draft.internalNotes ?? ""} expanded={internalNoteExpanded}
-                onToggle={() => setInternalNoteExpanded((expanded) => !expanded)}/>
-              <div id={`item-internal-note-${draft.id}`}>
-                {internalNoteExpanded && <label className="mt-2 block text-sm font-medium">
-                  <textarea maxLength={1000} rows={3} value={draft.internalNotes ?? ""} onChange={(event) => setDraft((item) => ({ ...item, internalNotes: event.target.value }))} placeholder="Chỉ dùng trong nội bộ, không xuất ra báo giá gửi khách" className="mt-1.5 w-full resize-y rounded-lg border px-3 py-2.5" />
-                </label>}
-              </div>
-            </div>
-          </div>
         </div>
       </div>
-      <footer className="app-modal-footer"><button type="button" onClick={onClose} className="tdh-secondary-button">Hủy</button><button type="button" onClick={save} disabled={!draft.profileCode || !draft.finishingOption || !isValidTdswSalesQuantity(Number(draft.quantity), selectedProfile) || (draft.finishingOption === "FINISHED_WITH_ACCESSORIES" && draft.subFramePackage === "NONE") || (draft.customDimensions && [draft.thicknessMm, draft.widthMm, draft.lengthMm].some((value) => Number(value) <= 0))} className="tdh-primary-button"><ActionIcon name="save"/>Lưu hạng mục</button></footer>
+      <footer className="app-modal-footer"><button type="button" onClick={onClose} className="tdh-secondary-button">Hủy</button><button type="button" onClick={save} disabled={requiresTdswSourceSelection ? !canSaveTdswItem : !draft.profileCode || (WORKBOOK_SPECIFICATION_CATEGORIES.has(draft.productCategory) && !draft.specificationCode && !unchangedUnmappedLegacyItem) || !isValidTdswSalesQuantity(Number(draft.quantity), quantityProfile) || (draft.finishingOption === "FINISHED_WITH_ACCESSORIES" && draft.subFramePackage === "NONE") || (draft.customDimensions && [draft.thicknessMm, draft.widthMm, draft.lengthMm].some((value) => Number(value) <= 0))} className="tdh-primary-button"><ActionIcon name="save"/>Lưu hạng mục</button></footer>
     </section>
   </div>;
 }
@@ -987,6 +1636,7 @@ function SalesPortal() {
   const [specType, setSpecType] = useState("");
   const [productCategory, setProductCategory] = useState("");
   const [productFamily, setProductFamily] = useState("");
+  const [salesProductDirection, setSalesProductDirection] = useState<"INDOOR" | "OUTDOOR" | "STRUCTURAL" | "">("");
   const [thicknessMm, setThicknessMm] = useState("");
   const [widthMm, setWidthMm] = useState("");
   const [lengthMm, setLengthMm] = useState("");
@@ -994,12 +1644,28 @@ function SalesPortal() {
   const [woodFaceType, setWoodFaceType] = useState("");
   const [finishType, setFinishType] = useState("");
   const [areaSqm, setAreaSqm] = useState("");
+  const [mockQuantityUnit, setMockQuantityUnit] = useState<(typeof MOCK_QUANTITY_UNITS)[number]>("m²");
   const [lineBusinessMultiplier, setLineBusinessMultiplier] = useState("1.00");
-  const [orderBusinessMultiplier, setOrderBusinessMultiplier] = useState("1.00");
+  const [orderBusinessMultiplier, setOrderBusinessMultiplier] = useState("1.05");
   const [discountReason, setDiscountReason] = useState("");
   const [woodFaceCode, setWoodFaceCode] = useState("");
   const [subFramePackage, setSubFramePackage] = useState("NONE");
   const [catalogProfiles, setCatalogProfiles] = useState<ProductProfileOption[]>([]);
+  const [productSpecifications, setProductSpecifications] = useState<TdswProductSpecification[]>([]);
+  const [selectedSpecificationProductName, setSelectedSpecificationProductName] = useState("");
+  const [selectedSpecificationCode, setSelectedSpecificationCode] = useState("");
+  const [selectedSpecificationThickness, setSelectedSpecificationThickness] = useState("");
+  const [selectedSpecificationFinishedWidth, setSelectedSpecificationFinishedWidth] = useState("");
+  const [selectedSpecificationOverallWidth, setSelectedSpecificationOverallWidth] = useState("");
+  const [selectedSpecificationLength, setSelectedSpecificationLength] = useState("");
+  const [selectedSpecificationWoodMaterial, setSelectedSpecificationWoodMaterial] = useState("");
+  const [selectedSpecificationFinishLayer, setSelectedSpecificationFinishLayer] = useState("");
+  const [selectedSpecificationFinishingOption, setSelectedSpecificationFinishingOption] = useState<"UNFINISHED" | "FINISHED" | "">("");
+  const [selectedTreatment, setSelectedTreatment] = useState("");
+  const [selectedSurfaceFinish, setSelectedSurfaceFinish] = useState("");
+  const [mockupTreatments, setMockupTreatments] = useState<string[]>([]);
+  const [mockupSurfaces, setMockupSurfaces] = useState<string[]>([]);
+  const [mockupApplications, setMockupApplications] = useState<string[]>([]);
   const [catalogProfilesLoading, setCatalogProfilesLoading] = useState(false);
   const [catalogProfilesError, setCatalogProfilesError] = useState("");
   const [additionalItems, setAdditionalItems] = useState<AdditionalQuoteItem[]>([]);
@@ -1024,12 +1690,143 @@ function SalesPortal() {
       ...(revisionInfo?.items.map((item) => item.profileCode ?? "") ?? [])].filter(Boolean)
     : []);
   const salesSelectableProfiles = catalogProfiles.filter((profile) => profile.isSelectable || revisionProfileCodes.has(profile.profileCode));
-  const productProfiles = salesSelectableProfiles.filter((profile) => profile.productCategory === productCategory
-    && profile.isConfigured
-    && (salesSelectableWorkbooks.has(profile.sourceWorkbook) || revisionProfileCodes.has(profile.profileCode))
+  const databaseSpecificationSelectionRequired = editingRfqId === null
+    && (salesProductDirection === "INDOOR" || salesProductDirection === "OUTDOOR");
+  const newQuotationDemoMode = false;
+  const categorySpecifications = productSpecifications.filter((specification) => databaseSpecificationSelectionRequired
+    ? specification.productCategory.startsWith(`${salesProductDirection}_`)
+    : specification.productCategory === productCategory);
+  const specificationProductNames = [...new Set(categorySpecifications.map((specification) => specification.productName))];
+  const productSpecificationProfiles = categorySpecifications.filter((specification) =>
+    specification.productName === selectedSpecificationProductName);
+  const specificationCodeProfiles = uniqueTdswProductSpecifications(productSpecificationProfiles);
+  const selectedSpecificationAnchor = productSpecificationProfiles.find((specification) =>
+    specification.productCode === selectedSpecificationCode);
+  const selectedSpecificationImageProfiles = selectedSpecificationAnchor
+    ? productSpecificationProfiles.filter((specification) =>
+      specification.productCode === selectedSpecificationAnchor.productCode)
+    : [];
+  const selectedWoodMaterials = [...new Set(selectedSpecificationImageProfiles
+    .map((specification) => normalizeTdswSourceLabel(specification.woodMaterial)).filter(Boolean))];
+  const effectiveSpecificationWoodMaterial = uniqueOptionDefault(selectedWoodMaterials, selectedSpecificationWoodMaterial);
+  const selectedFinishLayers = [...new Set(selectedSpecificationImageProfiles
+    .filter((specification) => !effectiveSpecificationWoodMaterial
+      || normalizeTdswSourceLabel(specification.woodMaterial) === effectiveSpecificationWoodMaterial)
+    .map((specification) => normalizeTdswSourceLabel(specification.finishLayer)).filter(Boolean))];
+  const effectiveSpecificationFinishLayer = uniqueOptionDefault(selectedFinishLayers, selectedSpecificationFinishLayer);
+  const sourceVariantProfiles = selectedSpecificationImageProfiles.filter((specification) =>
+    (!effectiveSpecificationWoodMaterial || normalizeTdswSourceLabel(specification.woodMaterial) === effectiveSpecificationWoodMaterial)
+    && (!effectiveSpecificationFinishLayer || normalizeTdswSourceLabel(specification.finishLayer) === effectiveSpecificationFinishLayer));
+  const supportedTreatmentOptions = [...new Set(sourceVariantProfiles.flatMap(tdswSupportedTreatments))];
+  const effectiveTreatment = uniqueOptionDefault(supportedTreatmentOptions, selectedTreatment);
+  const specificationThicknessOptions = [...new Set(sourceVariantProfiles.flatMap((specification) =>
+    specification.thicknessMm === null ? [] : [String(specification.thicknessMm)]))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSpecificationThickness = uniqueOptionDefault(specificationThicknessOptions, selectedSpecificationThickness);
+  const specificationsAfterThickness = specificationThicknessOptions.length === 0
+    ? sourceVariantProfiles
+    : effectiveSpecificationThickness
+      ? sourceVariantProfiles.filter((specification) => String(specification.thicknessMm) === effectiveSpecificationThickness)
+      : [];
+  const specificationFinishedWidthOptions = [...new Set(specificationsAfterThickness.flatMap((specification) =>
+    specification.finishedWidthMm === null ? [] : [String(specification.finishedWidthMm)]))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSpecificationFinishedWidth = uniqueOptionDefault(
+    specificationFinishedWidthOptions,
+    selectedSpecificationFinishedWidth,
+  );
+  const specificationsAfterFinishedWidth = specificationFinishedWidthOptions.length === 0
+    ? specificationsAfterThickness
+    : effectiveSpecificationFinishedWidth
+      ? specificationsAfterThickness.filter((specification) =>
+        String(specification.finishedWidthMm) === effectiveSpecificationFinishedWidth)
+      : [];
+  const specificationOverallWidthOptions = [...new Set(specificationsAfterFinishedWidth.flatMap((specification) =>
+    specification.overallWidthMm === null ? [] : [String(specification.overallWidthMm)]))]
+    .sort((left, right) => Number(left) - Number(right));
+  const effectiveSpecificationOverallWidth = uniqueOptionDefault(
+    specificationOverallWidthOptions,
+    selectedSpecificationOverallWidth,
+  );
+  const specificationsAfterOverallWidth = specificationOverallWidthOptions.length === 0
+    ? specificationsAfterFinishedWidth
+    : effectiveSpecificationOverallWidth
+      ? specificationsAfterFinishedWidth.filter((specification) =>
+        String(specification.overallWidthMm) === effectiveSpecificationOverallWidth)
+      : [];
+  const specificationLengthOptions = [...new Set(specificationsAfterOverallWidth.flatMap((specification) =>
+    tdswSpecificationLengthChoices(specification).map(String)))].sort((left, right) => Number(left) - Number(right));
+  const effectiveSpecificationLength = uniqueOptionDefault(specificationLengthOptions, selectedSpecificationLength);
+  const hasSourceLengthValues = specificationsAfterOverallWidth.some((specification) =>
+    Boolean(normalizeTdswSourceLabel(specification.lengthSpecification)));
+  const dimensionFilteredSpecifications = specificationLengthOptions.length === 0
+    ? hasSourceLengthValues ? [] : specificationsAfterOverallWidth
+    : effectiveSpecificationLength
+      ? specificationsAfterOverallWidth.filter((specification) =>
+        tdswSpecificationLengthChoices(specification).includes(Number(effectiveSpecificationLength)))
+      : [];
+  const thicknessSelectionResolved = specificationThicknessOptions.length === 0 || Boolean(effectiveSpecificationThickness);
+  const finishedWidthSelectionResolved = thicknessSelectionResolved
+    && (specificationFinishedWidthOptions.length === 0 || Boolean(effectiveSpecificationFinishedWidth));
+  const overallWidthSelectionResolved = finishedWidthSelectionResolved
+    && (specificationOverallWidthOptions.length === 0 || Boolean(effectiveSpecificationOverallWidth));
+  const lengthSelectionResolved = overallWidthSelectionResolved
+    && (specificationLengthOptions.length > 0
+      ? Boolean(effectiveSpecificationLength)
+      : !hasSourceLengthValues);
+  const specificationDimensionsResolved = lengthSelectionResolved && dimensionFilteredSpecifications.length > 0;
+  const specificationThicknessChoices = specificationThicknessOptions.map((value) => ({
+    value,
+    label: `${formatDimensionMm(Number(value))} mm`,
+  }));
+  const specificationFinishedWidthChoices = specificationFinishedWidthOptions.map((value) => ({
+    value,
+    label: `${formatDimensionMm(Number(value))} mm`,
+  }));
+  const specificationOverallWidthChoices = specificationOverallWidthOptions.map((value) => ({
+    value,
+    label: `${formatDimensionMm(Number(value))} mm`,
+  }));
+  const specificationLengthChoices = specificationLengthOptions.map((value) => {
+    const lengthMm = Number(value);
+    const specification = specificationsAfterOverallWidth.find((entry) =>
+      tdswSpecificationLengthChoices(entry).includes(lengthMm));
+    return { value, label: specification ? specificationLengthChoiceLabel(lengthMm, specification) : value };
+  });
+  const selectedSurfaceOptions = [...new Set(dimensionFilteredSpecifications.flatMap((specification) =>
+    specification.surfaceOptions.map(normalizeTdswSourceLabel)).filter(Boolean))];
+  const effectiveSurfaceFinish = uniqueOptionDefault(selectedSurfaceOptions, selectedSurfaceFinish);
+  const resolvedSourceProfiles = dimensionFilteredSpecifications;
+  const databaseFinishingOptions = [...new Set(resolvedSourceProfiles.flatMap((specification) =>
+    (specification.costingProfiles ?? [])
+      .filter((mapping) => mapping.mappedLengthMm === Number(effectiveSpecificationLength))
+      .map((mapping) => mapping.finishingOption)))];
+  const effectiveDatabaseFinishingOption = uniqueOptionDefault(
+    databaseFinishingOptions,
+    selectedSpecificationFinishingOption,
+  );
+  const selectedCostingProfile = salesSelectableProfiles.find((profile) => profile.profileCode === selectedProfileCode);
+  const selectedSpecification = resolvedSourceProfiles.find((specification) =>
+    selectedCostingProfile && costingProfileMatchesSpecification(selectedCostingProfile, specification))
+    ?? resolvedSourceProfiles.find((specification) => specification.productCode === selectedSpecificationCode)
+    ?? (resolvedSourceProfiles.length === 1 ? resolvedSourceProfiles[0] : undefined);
+  const selectedSpecificationPricingProfiles = salesSelectableProfiles.filter((profile) =>
+    resolvedSourceProfiles.some((specification) => profile.productCategory === specification.productCategory
+      && (specification.costingProfiles ?? []).some((mapping) =>
+        mapping.profileCode === profile.profileCode
+        && mapping.profileVersion === profile.profileVersion
+        && mapping.mappedLengthMm === Number(effectiveSpecificationLength)
+        && mapping.finishingOption === effectiveDatabaseFinishingOption)));
+  const selectedSpecificationDimension = specificationDimensionsResolved ? dimensionFilteredSpecifications[0] : undefined;
+  const productProfiles = salesSelectableProfiles.filter((profile) => profile.productCategory ===
+    (selectedSpecification?.productCategory ?? selectedSpecificationImageProfiles[0]?.productCategory ?? productCategory)
+    && (!databaseSpecificationSelectionRequired || resolvedSourceProfiles.some((specification) =>
+      costingProfileMatchesSpecification(profile, specification)))
     && (productFamily === "OUTDOOR_DECKING_PINE" ? profileWoodOption(profile).includes("PINE")
       : productFamily === "OUTDOOR_DECKING_ASH" ? profileWoodOption(profile) === "ASH"
         : true));
+  const structuralCategoryOptions = Object.entries(TDSW_RUNTIME_CATEGORY_LABELS)
+    .filter(([category]) => category === "GLT" || category === "CLT");
   const useMasterOverrides = false;
   const [solidThicknessM, setSolidThicknessM] = useState("0.012");
   const [apiToken, setApiToken] = useState("");
@@ -1037,13 +1834,10 @@ function SalesPortal() {
   const [result, setResult] = useState<QuoteResult | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customerNotes, setCustomerNotes] = useState("");
-  const [customerNotesExpanded, setCustomerNotesExpanded] = useState(false);
-  const [internalNotesExpanded, setInternalNotesExpanded] = useState(false);
   const [primaryItemNotes, setPrimaryItemNotes] = useState("");
-  const [primaryItemNotesExpanded, setPrimaryItemNotesExpanded] = useState(false);
   const [internalNotes, setInternalNotes] = useState("");
   const [primaryItemInternalNotes, setPrimaryItemInternalNotes] = useState("");
-  const [primaryItemInternalNotesExpanded, setPrimaryItemInternalNotesExpanded] = useState(false);
+  const [selectedProductApplication, setSelectedProductApplication] = useState("");
   const [salesTerms, setSalesTerms] = useState<SalesTerms | null>(null);
   const [systemDefaultSalesTerms, setSystemDefaultSalesTerms] = useState<SalesTerms | null>(null);
   const [personalTermsPresets, setPersonalTermsPresets] = useState<SalesTermsPreset[]>([]);
@@ -1142,14 +1936,14 @@ function SalesPortal() {
   }
 
   useLiveRefresh(async () => {
-    if (!savedRfq?.id) return;
+    if (!savedRfq?.id || savedRfq.isDemo) return;
     const response = await fetch(`/api/v1/quotations/${savedRfq.id}`, {
       headers: { Authorization: `Bearer ${sessionStorage.getItem("tdh_access_token") ?? apiToken}` },
     });
     if (!response.ok) return;
     const latest = await readApiJson<QuoteResult>(response);
     setSavedRfq((previous) => previous?.id === latest.id ? { ...previous, ...latest } : previous);
-  }, 4_000, Boolean(savedRfq?.id));
+  }, 4_000, Boolean(savedRfq?.id && !savedRfq.isDemo));
 
   function applyProfileCascade(profile: ProductProfileOption) {
     const wood = profileWoodOption(profile);
@@ -1173,10 +1967,30 @@ function SalesPortal() {
     setCalculatedSignature("");
   }
 
+  function clearSelectedSpecificationDimensions() {
+    setSelectedSpecificationThickness("");
+    setSelectedSpecificationFinishedWidth("");
+    setSelectedSpecificationOverallWidth("");
+    setSelectedSpecificationLength("");
+    setSelectedSpecificationFinishingOption("");
+  }
+
   function changeProductCategory(family: string) {
     const category = family.startsWith("OUTDOOR_DECKING_") ? "OUTDOOR_DECKING" : family;
+    setSalesProductDirection(category === "GLT" || category === "CLT"
+      ? "STRUCTURAL" : category.startsWith("OUTDOOR_") ? "OUTDOOR" : "INDOOR");
     setProductFamily(family);
     setProductCategory(category);
+    setSelectedSpecificationProductName("");
+    setSelectedSpecificationCode("");
+    clearSelectedSpecificationDimensions();
+    setSelectedSpecificationWoodMaterial("");
+    setSelectedSpecificationFinishLayer("");
+    setSelectedTreatment("");
+    setSelectedSurfaceFinish("");
+    setMockupTreatments([]);
+    setMockupSurfaces([]);
+    setMockupApplications([]);
     setSelectedProfileCode("");
     setSelectorWoodSpecies("");
     setSelectorStructure("");
@@ -1199,19 +2013,176 @@ function SalesPortal() {
     setCalculatedSignature("");
   }
 
+  function changeSalesProductDirection(direction: "INDOOR" | "OUTDOOR" | "STRUCTURAL" | "") {
+    setSalesProductDirection(direction);
+    setProductFamily("");
+    setProductCategory("");
+    setSelectedSpecificationProductName("");
+    setSelectedSpecificationCode("");
+    clearSelectedSpecificationDimensions();
+    setSelectedSpecificationWoodMaterial("");
+    setSelectedSpecificationFinishLayer("");
+    setSelectedTreatment("");
+    setSelectedSurfaceFinish("");
+    setSelectedProductApplication("");
+    setMockupTreatments([]);
+    setMockupSurfaces([]);
+    setMockupApplications([]);
+    setSelectedProfileCode("");
+    setSelectorWoodSpecies("");
+    setSelectorStructure("");
+    setSelectorCoreMaterial("");
+    setSelectorConstructionVariant("");
+    setSelectorThermalProcess("");
+    setFirstFinishingOption("");
+    setSpecType("");
+    setThicknessMm("");
+    setWidthMm("");
+    setLengthMm("");
+    setLengthSelectionIsPerUnit(false);
+    setWoodFaceType("");
+    setFinishType("");
+    setSubFramePackage("NONE");
+    setCoastalEnvironment(false);
+    setInputMode("STANDARD");
+    setResult(null);
+    setSavedRfq(null);
+    setCalculatedSignature("");
+    setCalculatedInputSignature("");
+  }
+
+  function chooseTdswProductName(productName: string) {
+    const direction = salesProductDirection || (productCategory.startsWith("INDOOR_") ? "INDOOR"
+      : productCategory.startsWith("OUTDOOR_") ? "OUTDOOR" : "");
+    const specifications = productSpecifications.filter((specification) =>
+      specification.productCategory.startsWith(`${direction}_`)
+      && specification.productName === productName);
+    const category = specifications[0]?.productCategory ?? "";
+    const productCodes = uniqueTdswProductSpecifications(specifications);
+    setSelectedSpecificationProductName(productName);
+    setSelectedSpecificationCode(productCodes.length === 1 ? productCodes[0].productCode : "");
+    clearSelectedSpecificationDimensions();
+    setSelectedSpecificationWoodMaterial("");
+    setSelectedSpecificationFinishLayer("");
+    setProductCategory(category);
+    setProductFamily(category);
+    setSelectedTreatment("");
+    setSelectedSurfaceFinish("");
+    setSelectedProductApplication("");
+    setMockupTreatments([]);
+    setMockupSurfaces([]);
+    setMockupApplications([]);
+    setSelectedProfileCode("");
+    setThicknessMm("");
+    setWidthMm("");
+    setLengthMm("");
+    setLengthSelectionIsPerUnit(false);
+    setFirstFinishingOption("");
+    setResult(null);
+    setSavedRfq(null);
+    setCalculatedSignature("");
+    setCalculatedInputSignature("");
+  }
+
+  useEffect(() => {
+    if (!databaseSpecificationSelectionRequired) return;
+    if (!selectedSpecificationProductName && specificationProductNames.length === 1) {
+      const onlyProduct = categorySpecifications.find((specification) => specification.productName === specificationProductNames[0]);
+      setSelectedSpecificationProductName(specificationProductNames[0]);
+      if (onlyProduct) {
+        setProductCategory(onlyProduct.productCategory);
+        setProductFamily(onlyProduct.productCategory);
+      }
+      return;
+    }
+    if (selectedSpecificationProductName && !specificationProductNames.includes(selectedSpecificationProductName)) {
+      setSelectedSpecificationProductName("");
+      setSelectedSpecificationCode("");
+      clearSelectedSpecificationDimensions();
+      setSelectedProfileCode("");
+    }
+  }, [databaseSpecificationSelectionRequired, selectedSpecificationProductName, specificationProductNames.join("|")]);
+
+  useEffect(() => {
+    if (!databaseSpecificationSelectionRequired || !selectedSpecificationProductName) return;
+    const codes = productSpecificationProfiles.map((specification) => specification.productCode);
+    if (!codes.includes(selectedSpecificationCode) && specificationCodeProfiles.length === 1) {
+      setSelectedSpecificationCode(specificationCodeProfiles[0].productCode);
+      return;
+    }
+    if (selectedSpecificationCode && !codes.includes(selectedSpecificationCode)) {
+      setSelectedSpecificationCode("");
+      setSelectedProfileCode("");
+    }
+  }, [databaseSpecificationSelectionRequired, selectedSpecificationProductName, selectedSpecificationCode,
+    productSpecificationProfiles.map((specification) => specification.productCode).join("|"),
+    specificationCodeProfiles.map((specification) => specification.productCode).join("|")]);
+
+  useEffect(() => {
+    if (!databaseSpecificationSelectionRequired || !selectedCostingProfile) return;
+    const exactSourceProfile = resolvedSourceProfiles.find((specification) =>
+      costingProfileMatchesSpecification(selectedCostingProfile, specification));
+    if (exactSourceProfile && exactSourceProfile.productCode !== selectedSpecificationCode) {
+      setSelectedSpecificationCode(exactSourceProfile.productCode);
+    }
+  }, [databaseSpecificationSelectionRequired, selectedCostingProfile?.profileCode,
+    selectedSpecificationCode, resolvedSourceProfiles.map((specification) => specification.productCode).join("|")]);
+
+  useEffect(() => {
+    if (!databaseSpecificationSelectionRequired || !selectedSpecification) return;
+    if (selectedSpecificationPricingProfiles.length === 1) {
+      const profile = selectedSpecificationPricingProfiles[0];
+      if (profile.profileCode !== selectedProfileCode) {
+        setSelectedProfileCode(profile.profileCode);
+        applyProfileCascade(profile);
+      }
+      return;
+    }
+    if (selectedProfileCode && !selectedSpecificationPricingProfiles.some((profile) => profile.profileCode === selectedProfileCode)) {
+      setSelectedProfileCode("");
+    }
+  }, [databaseSpecificationSelectionRequired, selectedSpecification?.productCode, selectedProfileCode,
+    selectedSpecificationPricingProfiles.map((profile) => profile.profileCode).join("|")]);
+
+  useEffect(() => {
+    if (!selectedSpecificationImageProfiles.length) {
+      setSelectedTreatment("");
+      setSelectedSpecificationThickness("");
+      setSelectedSpecificationFinishedWidth("");
+      setSelectedSpecificationOverallWidth("");
+      setSelectedSpecificationLength("");
+      setSelectedSurfaceFinish("");
+      return;
+    }
+    setSelectedTreatment((current) => supportedTreatmentOptions.includes(current)
+      ? current : supportedTreatmentOptions.length === 1 ? supportedTreatmentOptions[0] : "");
+    setSelectedSpecificationThickness((current) =>
+      uniqueOptionDefault(specificationThicknessOptions, current));
+    setSelectedSpecificationFinishedWidth((current) =>
+      uniqueOptionDefault(specificationFinishedWidthOptions, current));
+    setSelectedSpecificationOverallWidth((current) =>
+      uniqueOptionDefault(specificationOverallWidthOptions, current));
+    setSelectedSpecificationLength((current) =>
+      uniqueOptionDefault(specificationLengthOptions, current));
+    setSelectedSurfaceFinish((current) => uniqueOptionDefault(selectedSurfaceOptions, current) ?? "");
+  }, [selectedSpecificationImageProfiles.map((specification) => specification.productCode).join("|"),
+    selectedWoodMaterials.join("|"), selectedFinishLayers.join("|"), supportedTreatmentOptions.join("|"),
+    specificationThicknessOptions.join("|"), specificationFinishedWidthOptions.join("|"),
+    specificationOverallWidthOptions.join("|"), specificationLengthOptions.join("|"), selectedSurfaceOptions.join("|")]);
+
   useEffect(() => {
     setApiToken(sessionStorage.getItem("tdh_access_token") ?? "");
     try {
       const currentRole = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}").role ?? "";
       setRole(currentRole);
-      setSection(currentRole === "SALES_MANAGER" ? "overview" : "create");
+      setSection(currentRole === "SALES_DIRECTOR" ? "overview" : "create");
     } catch { setRole(""); setSection("create"); }
   }, []);
 
   useEffect(() => {
     const handleSectionChange = (event: Event) => {
       const next = (event as CustomEvent<SalesSection>).detail;
-      if (next === "create" && role === "SALES_MANAGER" && editingRfqId === null) {
+      if (next === "create" && role === "SALES_DIRECTOR" && editingRfqId === null) {
         setSection("overview");
         return;
       }
@@ -1221,9 +2192,46 @@ function SalesPortal() {
     return () => window.removeEventListener(SALES_SECTION_EVENT, handleSectionChange);
   }, [editingRfqId, role]);
 
+  const reloadReferenceData = useCallback(async () => {
+    if (!apiToken) return;
+    setCatalogProfilesLoading(true);
+    setCatalogProfilesError("");
+    try {
+      const [profilesResponse, termsResponse] = await Promise.all([
+        fetch("/api/v1/quotations/product-profiles", { headers: { Authorization: `Bearer ${apiToken}` } }),
+        fetch("/api/v1/quotations/terms-presets", { headers: { Authorization: `Bearer ${apiToken}` } }),
+      ]);
+      if (profilesResponse.ok) {
+        const payload = await readApiJson<{ profiles?: ProductProfileOption[]; specifications?: TdswProductSpecification[] }>(profilesResponse);
+        setCatalogProfiles(payload.profiles ?? []);
+        setProductSpecifications(payload.specifications ?? []);
+      }
+      if (termsResponse.ok) {
+        const payload = await readApiJson<{ systemDefault: SalesTermsPreset; personalPresets?: SalesTermsPreset[]; preferredPresetId?: string | null }>(termsResponse);
+        const personalPresets = Array.isArray(payload.personalPresets) ? payload.personalPresets : [];
+        setSystemDefaultSalesTerms(payload.systemDefault.terms);
+        setPersonalTermsPresets(personalPresets);
+        if (salesTermsPresetId !== "SYSTEM_DEFAULT" && salesTermsPresetId !== "CUSTOM"
+          && !personalPresets.some((preset) => preset.id === salesTermsPresetId)) {
+          salesTermsPresetSelectionTouched.current = true;
+          setSalesTermsPresetId("SYSTEM_DEFAULT");
+          setSalesTerms(salesTermsForQuotation(payload.systemDefault.terms));
+        }
+      }
+      setError("");
+      setResult((previous) => previous ? { ...previous, status: previous.status === "UNCONFIGURED" ? "UNCONFIGURED" : previous.status } : previous);
+      notifyActionComplete("Đã tải lại danh mục profile, quy cách và điều khoản.");
+    } catch (cause) {
+      setCatalogProfilesError(friendlyErrorMessage(cause, "Không tải lại được dữ liệu tham chiếu."));
+    } finally {
+      setCatalogProfilesLoading(false);
+    }
+  }, [apiToken, salesTermsPresetId]);
+
   useEffect(() => {
     if (!apiToken) {
       setCatalogProfiles([]);
+      setProductSpecifications([]);
       setCatalogProfilesLoading(false);
       setCatalogProfilesError("");
       return;
@@ -1233,10 +2241,12 @@ function SalesPortal() {
     void fetch("/api/v1/quotations/product-profiles", { headers: { Authorization: `Bearer ${apiToken}` } })
       .then(async (response) => {
         if (!response.ok) throw new Error("Không tải được danh mục sản phẩm. Kiểm tra đăng nhập và kết nối máy chủ.");
-        const payload = await readApiJson<{ profiles?: ProductProfileOption[] }>(response);
-        setCatalogProfiles((payload.profiles ?? []).filter((profile) => profile.isConfigured));
+        const payload = await readApiJson<{ profiles?: ProductProfileOption[]; specifications?: TdswProductSpecification[] }>(response);
+        setCatalogProfiles(payload.profiles ?? []);
+        setProductSpecifications(payload.specifications ?? []);
       }).catch((cause) => {
         setCatalogProfiles([]);
+        setProductSpecifications([]);
         setCatalogProfilesError(friendlyErrorMessage(cause, "Không tải được danh mục sản phẩm."));
       }).finally(() => {
         setCatalogProfilesLoading(false);
@@ -1256,58 +2266,91 @@ function SalesPortal() {
     setAdditionalItems((items) => items.map((item) => item.id === itemId ? { ...item, businessMultiplier: value } : item));
   };
   const buildMultiItems = () => {
-    const rows: Array<Record<string, unknown> & { id: string; quantity: number; multiplier: number; finishingOption: string; accessories?: Array<{ skuCode: string; quantity: number }> }> = [];
+    const rows: Array<Record<string, unknown> & { id: string; quantity: number; quantityUnit: string; multiplier: number; finishingOption: string; accessories?: Array<{ skuCode: string; quantity: number }> }> = [];
     const typeFactor = quotationTypeFactor(quotationType);
     const primaryFactor = Number(lineBusinessMultiplier) * typeFactor;
-    const rootProfile = selectedProfileCode || (inputMode === "CUSTOM"
-      ? salesSelectableProfiles.find((profile) => profile.productCategory === productCategory
-        && profileWoodOption(profile) === effectiveCustomWoodFaceType && profileStructureOption(profile) === effectiveCustomStructure
-        && profileThermalProcess(profile) === effectiveCustomThermalProcess
-        && (customCoreMaterials.length <= 1
-          ? profile.coreMaterial === effectiveCustomCoreMaterial
-          : Boolean(effectiveCustomCoreMaterial) && profile.coreMaterial === effectiveCustomCoreMaterial))?.profileCode ?? ""
-      : "");
+    const configuredSpecificationProfiles = selectedSpecificationPricingProfiles
+      .filter((profile) => profile.isConfigured);
+    const selectedSpecificationProfile = configuredSpecificationProfiles.find((profile) =>
+      profile.profileCode === selectedProfileCode)
+      ?? (configuredSpecificationProfiles.length === 1 ? configuredSpecificationProfiles[0] : undefined);
+    const rootProfile = databaseSpecificationSelectionRequired
+      ? selectedSpecificationProfile?.profileCode ?? ""
+      : selectedProfileCode || (inputMode === "CUSTOM"
+        ? productProfiles.find((profile) => profile.productCategory === productCategory
+          && profileWoodOption(profile) === effectiveCustomWoodFaceType && profileStructureOption(profile) === effectiveCustomStructure
+          && profileThermalProcess(profile) === effectiveCustomThermalProcess
+          && (customCoreMaterials.length <= 1
+            ? profile.coreMaterial === effectiveCustomCoreMaterial
+            : Boolean(effectiveCustomCoreMaterial) && profile.coreMaterial === effectiveCustomCoreMaterial))?.profileCode ?? ""
+        : "");
     const rootProfileRow = catalogProfiles.find((profile) => profile.profileCode === rootProfile);
+    const rootQuantityUnit = databaseSpecificationSelectionRequired
+      ? selectedSpecificationProfile?.unit ?? ""
+      : salesUnitForTdswProduct(rootProfileRow) || "m²";
     const rootCustom = inputMode === "CUSTOM";
     const previousPrimary = revisionInfo?.items[0];
     const primaryAccessories = previousPrimary?.profileCode === rootProfile
       ? previousPrimary.accessoryItems?.filter((accessory) => accessory.skuCode !== subFramePackage).map(({ skuCode, quantity }) => ({ skuCode, quantity }))
       : undefined;
-    if (!rootProfile) throw new Error("Sản phẩm chưa được cấu hình giá sản xuất.");
     if (!isValidTdswSalesQuantity(Number(areaSqm), rootProfileRow)) {
       throw new Error(isDeckingTileProduct(rootProfileRow)
-        ? "Gạch gỗ vỉ nhựa yêu cầu nhập số nguyên theo đơn vị Vỉ."
+        ? "Tấm gỗ vỉ yêu cầu nhập số nguyên theo đơn vị Vỉ."
         : "Với GLT dài 1 m, vui lòng nhập số lượng nguyên theo mét.");
     }
-    rows.push({ id: "item-1", profileCode: rootProfile, productCategory,
+    rows.push({ id: "item-1", profileCode: rootProfile, profileVersion: rootProfileRow?.profileVersion,
+      productCategory,
+      specificationCode: selectedSpecification?.productCode ?? undefined,
+      treatmentOption: selectedTreatment || (supportedTreatmentOptions.length === 1 ? supportedTreatmentOptions[0] : undefined),
+      surfaceFinish: effectiveSurfaceFinish || (selectedSurfaceOptions.length === 1 ? selectedSurfaceOptions[0] : undefined),
       woodSpecies: rootCustom ? effectiveCustomWoodFaceType : woodFaceType,
       structureType: rootCustom ? effectiveCustomStructure : specType,
       coreMaterial: rootCustom ? effectiveCustomCoreMaterial : selectorCoreMaterial,
-      productCode: rootProfileRow?.catalogProductCode ?? undefined,
+      productCode: rootProfileRow?.catalogProductCode ?? selectedSpecification?.productCode ?? undefined,
       ...(rootCustom ? { customDimensions: { thicknessMm: Number(thicknessMm), widthMm: Number(widthMm), lengthMm: Number(lengthMm) } } : {}),
-      quantity: Number(areaSqm), multiplier: primaryFactor, lineDiscountPercent: 100 - primaryFactor * 100,
-      finishingOption: firstFinishingOption, subFramePackage, customerNotes: primaryItemNotes.trim(),
+      quantity: Number(areaSqm), quantityUnit: rootQuantityUnit, multiplier: primaryFactor, lineDiscountPercent: 100 - primaryFactor * 100,
+      finishingOption: databaseSpecificationSelectionRequired
+        ? effectiveDatabaseFinishingOption || ""
+        : firstFinishingOption || "FINISHED",
+      ...(databaseSpecificationSelectionRequired && selectedSpecificationDimension && effectiveSpecificationLength
+        ? { specificationDimensions: {
+          thicknessMm: Number(effectiveSpecificationThickness),
+          widthMm: Number(effectiveSpecificationFinishedWidth),
+          lengthMm: Number(effectiveSpecificationLength),
+        } }
+        : {}),
+      subFramePackage, customerNotes: primaryItemNotes.trim(),
       internalNotes: primaryItemInternalNotes.trim(),
       ...(primaryAccessories?.length ? { accessories: primaryAccessories } : {}),
       ...(firstFinishingOption === "FINISHED_WITH_ACCESSORIES" && subFramePackage !== "NONE" && !primaryAccessories?.length ? { accessories: [] } : {}) });
     for (const item of additionalItems) {
-      const fallback = salesSelectableProfiles.find((profile) => profile.productCategory === item.productCategory && profileWoodOption(profile) === item.woodSpecies && profileStructureOption(profile) === item.structureType);
-      const itemProfile = catalogProfiles.find((profile) => profile.profileCode === item.profileCode) ?? fallback;
+      const itemProfile = catalogProfiles.find((profile) => profile.profileCode === item.profileCode) ?? null;
       if (!isValidTdswSalesQuantity(Number(item.quantity), itemProfile)) {
         throw new Error(isDeckingTileProduct(itemProfile)
-          ? "Gạch gỗ vỉ nhựa yêu cầu nhập số nguyên theo đơn vị Vỉ."
+          ? "Tấm gỗ vỉ yêu cầu nhập số nguyên theo đơn vị Vỉ."
           : "Với GLT dài 1 m, vui lòng nhập số lượng nguyên theo mét.");
       }
-      rows.push({ id: item.id, profileCode: item.profileCode || fallback?.profileCode || "", productCategory: item.productCategory, woodSpecies: item.woodSpecies, structureType: item.structureType, coreMaterial: item.coreMaterial,
-        productCode: itemProfile?.catalogProductCode ?? undefined,
+      rows.push({ id: item.id, profileCode: item.profileCode || "", profileVersion: item.profileVersion,
+        productCategory: item.productCategory,
+        specificationCode: item.specificationCode, treatmentOption: item.treatmentOption, surfaceFinish: item.surfaceFinish,
+        woodSpecies: item.woodSpecies, structureType: item.structureType, coreMaterial: item.coreMaterial,
+        productCode: itemProfile?.catalogProductCode ?? item.specificationCode ?? undefined,
+        ...(item.specificationCode && WORKBOOK_SPECIFICATION_CATEGORIES.has(item.productCategory) ? {
+          specificationDimensions: {
+            thicknessMm: Number(item.thicknessMm),
+            widthMm: Number(item.specificationFinishedWidthMm),
+            lengthMm: Number(item.lengthMm),
+          },
+        } : {}),
         ...(item.customDimensions ? { customDimensions: { thicknessMm: Number(item.thicknessMm), widthMm: Number(item.widthMm), lengthMm: Number(item.lengthMm) } } : {}),
-        quantity: Number(item.quantity), multiplier: Number(item.businessMultiplier) * typeFactor,
+        quantity: Number(item.quantity), quantityUnit: item.quantityUnit || salesUnitForTdswProduct(itemProfile) || "m²",
+        multiplier: Number(item.businessMultiplier) * typeFactor,
         lineDiscountPercent: 100 - Number(item.businessMultiplier) * typeFactor * 100, finishingOption: item.finishingOption, subFramePackage: item.subFramePackage,
         customerNotes: item.notes?.trim() ?? "", internalNotes: item.internalNotes?.trim() ?? "",
         ...(item.accessories?.length ? { accessories: item.accessories.filter((accessory) => accessory.skuCode !== item.subFramePackage) } : {}),
         ...(item.finishingOption === "FINISHED_WITH_ACCESSORIES" && item.subFramePackage !== "NONE" && !item.accessories?.length ? { accessories: [] } : {}) });
     }
-    if (rows.some((item) => (!item.profileCode && !item.customDimensions) || !Number.isFinite(item.quantity) || item.quantity <= 0
+    if (rows.some((item) => (!item.profileCode && !item.customDimensions && !item.specificationCode) || !Number.isFinite(item.quantity) || item.quantity <= 0
       || !Number.isFinite(item.multiplier) || item.multiplier <= 0 || !Number.isFinite(Number(item.lineDiscountPercent))
       || Number(item.lineDiscountPercent) >= 100)) {
       throw new Error("Hệ số kinh doanh từng hạng mục phải lớn hơn 0.");
@@ -1329,7 +2372,7 @@ function SalesPortal() {
   }, [apiToken, role]);
 
   useEffect(() => {
-    if (!apiToken || !["SALES_STAFF", "SALES_MANAGER"].includes(role)) return;
+    if (!apiToken || !["SALES_STAFF", "SALES_TEAM_LEAD", "SALES_DIRECTOR"].includes(role)) return;
     const controller = new AbortController();
     void fetch("/api/v1/quotations/terms-presets", { headers: { Authorization: `Bearer ${apiToken}` }, signal: controller.signal })
       .then(async (response) => {
@@ -1379,12 +2422,12 @@ function SalesPortal() {
       } else if (detail.action === "DETAIL") {
         selectSalesSection("rfqs");
         setSalesDetailId(detail.rfqId);
-      } else if (detail.action === "APPROVAL" && role === "SALES_MANAGER") {
+      } else if (detail.action === "APPROVAL" && ["SALES_DIRECTOR", "SALES_TEAM_LEAD"].includes(role)) {
         selectSalesSection("overview");
         setApprovalDetailId(detail.rfqId);
       } else {
         selectSalesSection("rfqs");
-        if (role === "SALES_MANAGER") setApprovalDetailId(detail.rfqId);
+        if (role === "SALES_DIRECTOR") setApprovalDetailId(detail.rfqId);
         else setSalesDetailId(detail.rfqId);
       }
     };
@@ -1396,21 +2439,157 @@ function SalesPortal() {
   const estimatedBoardCount = areaPerBoardSqm > 0 && Number(areaSqm) > 0 ? Math.ceil(Number(areaSqm) / areaPerBoardSqm) : 0;
   const netWoodVolumeM3 = Number(areaSqm) * Number(thicknessMm) / 1000;
   const physicsWarning = Number(widthMm) >= 140 && ["SOLID", "2_LAYER"].includes(specType);
-  const currentInputSignature = () => JSON.stringify([inputMode, specType, productCategory, thicknessMm, widthMm, lengthMm, lengthSelectionIsPerUnit, woodFaceCode, woodFaceType, selectorCoreMaterial, selectorConstructionVariant, selectorThermalProcess, finishType, areaSqm, subFramePackage, solidThicknessM, selectedProfileCode, useMasterOverrides, additionalItems.map(additionalItemPricingInput), firstFinishingOption, quotationType, orderBusinessMultiplier]);
+  const currentInputSignature = () => JSON.stringify([inputMode, salesProductDirection, specType, productCategory,
+    selectedSpecificationProductName, selectedSpecificationCode, selectedSpecificationWoodMaterial,
+    selectedSpecificationFinishLayer, selectedSpecificationThickness, selectedSpecificationFinishedWidth,
+    selectedSpecificationOverallWidth, selectedSpecificationLength, selectedSpecificationFinishingOption,
+    selectedTreatment, selectedSurfaceFinish,
+    selectedProductApplication, mockupTreatments, mockupSurfaces, mockupApplications, thicknessMm, widthMm,
+    lengthMm, lengthSelectionIsPerUnit, woodFaceCode, woodFaceType, selectorCoreMaterial,
+    selectorConstructionVariant, selectorThermalProcess, finishType, areaSqm, mockQuantityUnit, subFramePackage,
+    solidThicknessM, selectedProfileCode, useMasterOverrides, additionalItems.map(additionalItemPricingInput),
+    firstFinishingOption, quotationType, orderBusinessMultiplier, otherCifFeesVnd, vatRate]);
   const currentSignature = () => JSON.stringify([currentInputSignature(), lineBusinessMultiplier]);
+  const buildDemoItems = (): DemoQuotationItem[] => {
+    const additional = additionalItems.map((item): DemoQuotationItem => ({
+      id: item.id,
+      productName: item.specificationProductName || salesDisplayCategory(item.productCategory),
+      productCode: item.specificationCode || item.profileCode || "DEMO",
+      profileLabel: item.specificationCode || item.profileCode || "Profile demo",
+      woodMaterial: item.woodSpecies || "Chưa chọn",
+      finishLayer: item.finishingOption,
+      treatments: item.mockupTreatments?.length ? item.mockupTreatments : (item.treatmentOption ? [item.treatmentOption] : []),
+      surfaces: item.mockupSurfaces?.length ? item.mockupSurfaces : (item.surfaceFinish ? [item.surfaceFinish] : []),
+      applications: item.mockupApplications?.length ? item.mockupApplications : (item.productApplication ? [item.productApplication] : []),
+      dimensions: [item.thicknessMm, item.widthMm, item.lengthMm].filter(Boolean).join(" × ") || "Quy cách demo",
+      finishingOption: item.finishingOption,
+      quantity: Number(item.quantity),
+      quantityUnit: item.quantityUnit || "m²",
+      baseUnitPriceVnd: DEMO_BASE_UNIT_PRICE_VND,
+      businessMultiplier: Number(item.businessMultiplier) * quotationTypeFactor(quotationType),
+    }));
+    if (!databaseSpecificationSelectionRequired) {
+      const selectedDemoProfile = salesSelectableProfiles.find((profile) => profile.profileCode === selectedProfileCode)
+        ?? salesSelectableProfiles.find((profile) => profile.productCategory === productCategory);
+      const genericPrimary: DemoQuotationItem = {
+        id: "item-1",
+        productName: selectedDemoProfile?.productName || salesDisplayCategory(productCategory),
+        productCode: selectedDemoProfile?.catalogProductCode || selectedProfileCode || productCategory || "PRODUCT-DEMO",
+        profileLabel: selectedDemoProfile ? profileDimensionSummary(selectedDemoProfile) : "Cấu hình giao diện demo",
+        woodMaterial: selectorWoodSpecies || woodFaceType || "Chưa chọn",
+        finishLayer: selectorCoreMaterial || finishType || "Theo lựa chọn giao diện",
+        treatments: [selectorThermalProcess, selectedTreatment].filter(Boolean),
+        surfaces: [finishType, selectedSurfaceFinish].filter(Boolean),
+        applications: selectedProductApplication ? [selectedProductApplication] : [],
+        dimensions: inputMode === "CUSTOM"
+          ? [thicknessMm, widthMm, lengthMm].filter(Boolean).join(" × ") || "Quy cách tùy chỉnh demo"
+          : selectedDemoProfile ? profileDimensionSummary(selectedDemoProfile) : "Quy cách theo lựa chọn giao diện",
+        finishingOption: firstFinishingOption || "Hoàn thiện demo",
+        quantity: Number(areaSqm),
+        quantityUnit: salesUnitForTdswProduct(selectedDemoProfile) || "m²",
+        baseUnitPriceVnd: DEMO_BASE_UNIT_PRICE_VND,
+        businessMultiplier: Number(lineBusinessMultiplier) * quotationTypeFactor(quotationType),
+      };
+      return [genericPrimary, ...additional];
+    }
+    const sourceSpecification = selectedSpecification ?? selectedSpecificationDimension
+      ?? selectedSpecificationAnchor ?? selectedSpecificationImageProfiles[0];
+    const selectedLengthMm = Number(effectiveSpecificationLength);
+    const dimensions = sourceSpecification
+      ? specificationDimensionLabel(sourceSpecification, Number.isFinite(selectedLengthMm) && selectedLengthMm > 0 ? selectedLengthMm : undefined)
+      : "Chưa chọn quy cách";
+    const primaryMultiplier = Number(lineBusinessMultiplier) * quotationTypeFactor(quotationType);
+    const primary: DemoQuotationItem = {
+      id: "item-1",
+      productName: selectedSpecificationProductName || sourceSpecification?.productName || "Sản phẩm TDSW",
+      productCode: sourceSpecification?.productCode ?? (selectedSpecificationCode || "TDSW-DEMO"),
+      profileLabel: selectedSpecificationImageProfiles[0]
+        ? specificationImageLabel(selectedSpecificationImageProfiles[0]) : "Profile demo",
+      woodMaterial: effectiveSpecificationWoodMaterial || "Chưa chọn",
+      finishLayer: effectiveSpecificationFinishLayer || "Chưa chọn",
+      treatments: mockupTreatments,
+      surfaces: mockupSurfaces.length ? mockupSurfaces : (effectiveSurfaceFinish ? [effectiveSurfaceFinish] : []),
+      applications: mockupApplications.length ? mockupApplications : (selectedProductApplication ? [selectedProductApplication] : []),
+      dimensions,
+      finishingOption: firstFinishingOption || "Hoàn thiện demo",
+      quantity: Number(areaSqm),
+      quantityUnit: mockQuantityUnit,
+      baseUnitPriceVnd: DEMO_BASE_UNIT_PRICE_VND,
+      businessMultiplier: primaryMultiplier,
+    };
+    return [primary, ...additional];
+  };
+  const buildDemoResult = (): QuoteResult => {
+    const demoItems = buildDemoItems();
+    const listSubtotal = roundVND(demoItems.reduce((sum, item) => sum + item.baseUnitPriceVnd * item.quantity, 0));
+    const lineSubtotal = roundVND(demoItems.reduce((sum, item) =>
+      sum + item.baseUnitPriceVnd * item.quantity * item.businessMultiplier, 0));
+    const beforeVat = roundVND((lineSubtotal + deliveryFeesVnd) * Number(orderBusinessMultiplier));
+    const vat = roundVND(beforeVat * vatRate);
+    const effectiveMultiplier = (listSubtotal + deliveryFeesVnd) > 0
+      ? beforeVat / (listSubtotal + deliveryFeesVnd) : Number(orderBusinessMultiplier);
+    const executiveRoute = beforeVat >= 500_000_000 || effectiveMultiplier < 0.95;
+    const demoResultItems = demoItems.map((item) => {
+      const quotedUnitPrice = roundVND(item.baseUnitPriceVnd * item.businessMultiplier);
+      return {
+        id: item.id,
+        productFamily: item.id === "item-1"
+          ? productCategory
+          : additionalItems.find((additionalItem) => additionalItem.id === item.id)?.productCategory ?? productCategory,
+        productSpec: `${item.productName} · ${item.profileLabel} · ${item.dimensions}`,
+        profileCode: item.productCode,
+        productCode: item.productCode,
+        specificationCode: item.productCode,
+        treatmentOption: item.treatments.join(", "),
+        surfaceFinish: item.surfaces.join(", "),
+        productApplication: item.applications.join(", "),
+        finishingOption: "FINISHED" as const,
+        quantity: item.quantity,
+        quantityUnit: item.quantityUnit,
+        baseUnitPrice: item.baseUnitPriceVnd,
+        quotedUnitPrice,
+        subtotalAmountVnd: roundVND(quotedUnitPrice * item.quantity),
+        lineDiscountPercent: 100 - item.businessMultiplier * 100,
+      };
+    });
+    const approvalReason = executiveRoute
+      ? beforeVat >= 500_000_000 ? "Giá trị trước VAT đạt ngưỡng demo 500 triệu VND." : "Hệ số hiệu lực demo thấp hơn 0,95."
+      : demoItems.some((item) => item.businessMultiplier < 1) || Number(orderBusinessMultiplier) < 1
+        ? ""
+        : paymentDepositPercent < 50 ? "Tạm ứng dưới 50%; cần Giám đốc duyệt."
+          : "Luồng demo luôn đi qua cấp duyệt để kiểm thử workflow.";
+    return {
+      isCalculated: true,
+      isDemo: true,
+      status: "DEMO_CALCULATED",
+      approvalStatus: "PENDING_TEAM_LEAD",
+      approvalLevelPreview: executiveRoute ? "EXECUTIVE" : "SALES_DIRECTOR",
+      approvalReasonPreview: approvalReason,
+      proposedPriceVnd: demoResultItems[0]?.quotedUnitPrice ?? DEMO_BASE_UNIT_PRICE_VND,
+      baseTargetPriceVnd: DEMO_BASE_UNIT_PRICE_VND,
+      subtotalVnd: beforeVat,
+      vatVnd: vat,
+      grandTotalVnd: beforeVat + vat,
+      salesMultiplier: Number(lineBusinessMultiplier),
+      vatRate: vatRate as 0 | 0.08 | 0.1,
+      items: demoResultItems,
+    };
+  };
   const paymentDepositPercent = salesTerms?.deposit1Percent ?? 50;
   const paymentApprovalRequired = Boolean(salesTerms && paymentDepositPercent < 50);
   const effectiveApprovalLevelPreview = paymentApprovalRequired && result?.approvalLevelPreview === "AUTO_APPROVED"
-    ? "SALES_MANAGER" : result?.approvalLevelPreview;
+    ? "SALES_DIRECTOR" : result?.approvalLevelPreview;
   const paymentApprovalReasonPreview = `Tạm ứng ${paymentDepositPercent}% dưới ngưỡng 50%; cần nhập lý do.`;
-  const effectiveApprovalReasonPreview = !paymentApprovalRequired
-    ? result?.approvalReasonPreview
-    : result?.approvalLevelPreview === "AUTO_APPROVED"
-      ? `${paymentApprovalReasonPreview} Báo giá sẽ trình Sales Manager duyệt.`
-      : [result?.approvalReasonPreview, result?.approvalLevelPreview === "EXECUTIVE"
-        ? `${paymentApprovalReasonPreview} Tuyến Tổng Giám đốc được giữ nguyên.`
-        : `${paymentApprovalReasonPreview} Lý do tạm ứng sẽ được gửi kèm.`]
-        .filter(Boolean).join(" ");
+  const effectiveApprovalReasonPreview = result?.isDemo
+    ? `${role === "SALES_STAFF" ? "Luồng demo: Sales → Trưởng nhóm → " : "Luồng demo: Trưởng nhóm → "}${result.approvalLevelPreview === "EXECUTIVE" ? "Tổng Giám đốc." : "Giám đốc Điều hành và Kinh doanh."} ${result.approvalReasonPreview ?? ""}`
+    : !paymentApprovalRequired
+      ? result?.approvalReasonPreview
+      : result?.approvalLevelPreview === "AUTO_APPROVED"
+        ? `${paymentApprovalReasonPreview} Báo giá sẽ trình Giám đốc Kinh doanh duyệt.`
+        : [result?.approvalReasonPreview, result?.approvalLevelPreview === "EXECUTIVE"
+          ? `${paymentApprovalReasonPreview} Tuyến Tổng Giám đốc được giữ nguyên.`
+          : `${paymentApprovalReasonPreview} Lý do tạm ứng sẽ được gửi kèm.`]
+          .filter(Boolean).join(" ");
   const selectedProfile = productProfiles.find((profile) => profile.profileCode === selectedProfileCode) ?? null;
   const availableWoodChoices = profileWoodChoices(productProfiles);
   const effectiveWoodSpecies = uniqueOptionDefault(availableWoodChoices.map((choice) => choice.value), selectorWoodSpecies);
@@ -1472,8 +2651,8 @@ function SalesPortal() {
   const effectiveCustomCoreMaterial = uniqueOptionDefault(customCoreMaterials, selectorCoreMaterial);
   const customThermalOptions = [...new Set(customCoreProfiles.map(profileThermalProcess))].sort();
   const effectiveCustomThermalProcess = uniqueOptionDefault(customThermalOptions, selectorThermalProcess);
-  const customProfilesForConfiguration = customCoreProfiles.filter((profile) => profile.isConfigured
-    && (customCoreMaterials.length <= 1 ? profile.coreMaterial === effectiveCustomCoreMaterial
+  const customProfilesForConfiguration = customCoreProfiles.filter((profile) =>
+    (customCoreMaterials.length <= 1 ? profile.coreMaterial === effectiveCustomCoreMaterial
       : Boolean(effectiveCustomCoreMaterial) && profile.coreMaterial === effectiveCustomCoreMaterial)
     && profileThermalProcess(profile) === effectiveCustomThermalProcess);
   const availableFinishes = [...new Set(customProfilesForConfiguration
@@ -1498,9 +2677,33 @@ function SalesPortal() {
     woodSpecies: inputMode === "CUSTOM" ? effectiveCustomWoodFaceType : effectiveWoodSpecies,
     structureType: inputMode === "CUSTOM" ? effectiveCustomStructure : effectiveStructure,
   });
-  const primaryQuantityProfile = primaryReferenceProfile
-    ?? productProfiles.find((profile) => profile.productCategory === productCategory) ?? null;
-  const primaryQuantityPresentation = salesQuantityPresentationForTdswProduct(primaryQuantityProfile);
+  const mappedSpecificationProfile = selectedSpecificationPricingProfiles.find((profile) => profile.isConfigured) ?? null;
+  const primaryQuantityProfile = databaseSpecificationSelectionRequired
+    ? mappedSpecificationProfile
+    : primaryReferenceProfile ?? productProfiles.find((profile) => profile.productCategory === productCategory) ?? null;
+  const primaryQuantityPresentation = databaseSpecificationSelectionRequired
+    ? salesQuantityPresentationForTdswProduct(primaryQuantityProfile)
+    : salesQuantityPresentationForTdswProduct(primaryQuantityProfile);
+  const primaryQuantityUnit = databaseSpecificationSelectionRequired
+    ? primaryQuantityProfile?.unit ?? ""
+    : salesUnitForTdswProduct(primaryQuantityProfile) || "m²";
+  const primaryQuantityLabel = databaseSpecificationSelectionRequired
+    ? formatQuantityWithUnit(Number(areaSqm || 0), primaryQuantityUnit)
+    : formatTdswSalesQuantity(Number(areaSqm || 0), primaryQuantityProfile);
+  const primaryMockSummary = [
+    selectedSpecificationCode,
+    effectiveSpecificationWoodMaterial,
+    effectiveSpecificationFinishLayer,
+    effectiveTreatment,
+    selectedSpecificationDimension && effectiveSpecificationLength
+      ? specificationDimensionLabel(selectedSpecificationDimension, Number(effectiveSpecificationLength))
+      : "",
+    effectiveSurfaceFinish,
+    selectedProductApplication,
+  ].filter(Boolean).join(" · ");
+  const primaryFinishingProfiles = selectedDimensionGroup?.profiles ?? dimensionProfiles;
+  const primaryFinishingOptions = availableFinishingOptions(primaryFinishingProfiles);
+  const effectiveFirstFinishingOption = uniqueOptionDefault(primaryFinishingOptions, firstFinishingOption);
   const primaryLengthHintProfile = primaryReferenceProfile ?? standardDimensionProfiles[0] ?? productProfiles[0] ?? null;
   const primaryLengthHint = salesLengthStepHint(primaryLengthHintProfile);
   const primaryBlankWidthHint = inputMode === "STANDARD"
@@ -1512,13 +2715,21 @@ function SalesPortal() {
     const item = additionalItems.find((candidate) => candidate.id === itemId);
     return item ? catalogProfiles.find((profile) => profile.profileCode === item.profileCode) ?? null : null;
   };
+  const customExactConfiguredProfile = customProfilesForConfiguration.some((profile) =>
+    profile.isConfigured
+    && profile.thicknessMm === Number(thicknessMm)
+    && profile.widthMm === Number(widthMm)
+    && profile.lengthMm === Number(lengthMm)
+    && (!finishType || profile.finishType === finishType));
+  const sourceSelectionsHaveData = !databaseSpecificationSelectionRequired
+    || Boolean(selectedSpecification
+      && effectiveDatabaseFinishingOption
+      && (supportedTreatmentOptions.length === 0 || supportedTreatmentOptions.includes(effectiveTreatment)));
   const canCalculatePrimary = inputMode === "STANDARD"
-    ? Boolean(selectedProfile?.isConfigured)
+    ? sourceSelectionsHaveData
     : Boolean(effectiveCustomWoodFaceType && effectiveCustomStructure && effectiveCustomCoreMaterial
       && effectiveCustomThermalProcess && [thicknessMm, widthMm, lengthMm].every((value) => Number.isFinite(Number(value)) && Number(value) > 0)
-      && customCoreProfiles.some((profile) => profile.isConfigured
-        && profile.coreMaterial === effectiveCustomCoreMaterial
-        && profileThermalProcess(profile) === effectiveCustomThermalProcess));
+      && customExactConfiguredProfile);
   const rawQuotePreviewItems: QuotePreviewItem[] = result?.items?.length ? result.items
     : result?.isCalculated && typeof result.proposedPriceVnd === "number" ? [{
       id: "item-1", productFamily: productCategory, productSpec: selectedProfile ? profileDimensionSummary(selectedProfile) : specType,
@@ -1536,16 +2747,13 @@ function SalesPortal() {
   const resultLineDiscountAmountVnd = roundVND(quotePreviewItems.reduce((total, item) => total
     + (item.lineDiscountAmountVnd ?? roundVND(item.baseUnitPrice * item.quantity - item.subtotalAmountVnd)), 0));
   const resultSubtotalVnd = result?.subtotalVnd ?? resultLineDiscountedSubtotalVnd;
-  const resultOrderDiscountAmountVnd = roundVND(resultLineDiscountedSubtotalVnd - resultSubtotalVnd);
   const requiresPriceAdjustmentReason = quotationType === "MOCKUP"
     || Number(lineBusinessMultiplier) !== 1 || Number(orderBusinessMultiplier) !== 1
     || additionalItems.some((item) => Number(item.businessMultiplier) !== 1);
-  const deliveryFeesVnd = [freightVnd, insuranceVnd, otherCifFeesVnd].reduce((sum, value) => {
-    const amount = Number(value);
-    return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
-  }, 0);
-  const resultVatVnd = roundVND((resultSubtotalVnd + deliveryFeesVnd) * vatRate);
-  const resultGrandTotalVnd = roundVND(resultSubtotalVnd + deliveryFeesVnd + resultVatVnd);
+  const deliveryFeesVnd = Number(otherCifFeesVnd) > 0 ? Number(otherCifFeesVnd) : 0;
+  const resultOrderDiscountAmountVnd = roundVND(resultLineDiscountedSubtotalVnd + deliveryFeesVnd - resultSubtotalVnd);
+  const resultVatVnd = result?.vatVnd ?? roundVND(resultSubtotalVnd * vatRate);
+  const resultGrandTotalVnd = result?.grandTotalVnd ?? roundVND(resultSubtotalVnd + resultVatVnd);
   const presentationExchangeRate = quotationCurrency === "VND" ? 1
     : quotationCurrency === "USD" ? usdExchangeRate : Number(exchangeRateVndPerUnit);
   const formatPresentationMoney = (amountVnd: number) => presentationExchangeRate && presentationExchangeRate > 0
@@ -1555,15 +2763,15 @@ function SalesPortal() {
     : "—";
   function buildDraftPdfInput(): DraftQuotationPdfInput {
     if (!result?.isCalculated || calculatedSignature !== currentSignature()) {
-      throw new Error("Hãy đợi giá được cập nhật trước khi xem bản thảo.");
+      throw new Error("Hãy đợi giá được cập nhật trước khi xem bản nháp.");
     }
     const customerNote = customerNotesForQuotation();
     if (customerNote.length > 500) {
       throw new Error("Ghi chú chung vượt quá 500 ký tự sau khi thêm ghi chú báo giá hàng mẫu.");
     }
-    if (!quotePreviewItems.length) throw new Error("Không có hạng mục giá để đưa vào bản thảo PDF.");
+    if (!quotePreviewItems.length) throw new Error("Không có hạng mục giá để đưa vào bản nháp PDF.");
     if (quotationCurrency !== "VND" && (!presentationExchangeRate || presentationExchangeRate <= 0)) {
-      throw new Error(`Không có tỷ giá hợp lệ để xem bản thảo bằng ${quotationCurrency}.`);
+      throw new Error(`Không có tỷ giá hợp lệ để xem bản nháp bằng ${quotationCurrency}.`);
     }
     const selectedTerms = salesTerms ?? systemDefaultSalesTerms;
     const terms = salesTermsForQuotation(selectedTerms);
@@ -1586,15 +2794,15 @@ function SalesPortal() {
       return {
         id: item.id,
         productCode: productCode ?? undefined,
-        productFamily: item.productFamily,
-        productSpec: item.productSpec,
-        description: profile ? profileDisplayName(profile) : item.productSpec,
-        finishingOption: item.finishingOption,
+        productFamily: item.productFamily || "TDH",
+        productSpec: item.productSpec || "Quy cách cần xác nhận",
+        description: profile ? profileDisplayName(profile) : item.productSpec || "Quy cách cần xác nhận",
+        finishingOption: item.finishingOption || "FINISHED",
         thicknessMm: customDimensions?.thicknessMm ?? item.thicknessMm ?? profile?.thicknessMm,
         widthMm: customDimensions?.widthMm ?? item.widthMm ?? profile?.widthMm,
         lengthMm: customDimensions?.lengthMm ?? item.lengthMm ?? profile?.lengthMm,
         quantity: item.quantity,
-        quantityUnit: item.quantityUnit,
+        quantityUnit: item.quantityUnit || "m²",
         baseUnitPrice: item.baseUnitPrice,
         quotedUnitPrice: item.quotedUnitPrice,
         subtotalAmountVnd: item.subtotalAmountVnd,
@@ -1609,9 +2817,9 @@ function SalesPortal() {
       projectName: projectName.trim(),
       location: projectLocation.trim(),
       customerNotes: customerNote,
-      productCategory: firstItem.productFamily,
-      specType,
-      woodFaceType,
+      productCategory: firstItem.productFamily || "TDH",
+      specType: specType || "Quy cách cần xác nhận",
+      woodFaceType: woodFaceType || "Chưa chọn",
       subFramePackage,
       areaSqm: items.reduce((sum, item) => sum
         + (salesUnitForTdswProduct(profileForQuoteItem(item.id)) === "m²" ? item.quantity : 0), 0),
@@ -1621,14 +2829,14 @@ function SalesPortal() {
       ...(presentationExchangeRate ? { exchangeRateVndPerUnit: presentationExchangeRate } : {}),
       vatRate: vatRate === 0 || vatRate === 0.08 || vatRate === 0.1 ? vatRate : 0.08,
       items,
-      orderDiscountPercent: 100 - Number(orderBusinessMultiplier) * 100,
+      orderDiscountPercent: orderDiscountPercentForRequest(orderBusinessMultiplier),
       legalTerms,
       quoteValidityDays: terms.quoteValidityDays,
       incoterm: incoterm.trim(),
       destinationPort: destinationPort.trim(),
-      freightVnd: Number(freightVnd) || 0,
-      insuranceVnd: Number(insuranceVnd) || 0,
-      otherCifFeesVnd: Number(otherCifFeesVnd) || 0,
+      freightVnd: 0,
+      insuranceVnd: 0,
+      otherCifFeesVnd: deliveryFeesVnd,
     };
   }
   function openDraftPdfPreview() {
@@ -1637,7 +2845,7 @@ function SalesPortal() {
       setDraftPdfData(buildDraftPdfInput());
       setDraftPdfPreviewOpen(true);
     } catch (cause) {
-      setError(friendlyErrorMessage(cause, "Không thể tạo bản thảo PDF."));
+      setError(friendlyErrorMessage(cause, "Không thể tạo bản nháp PDF."));
     }
   }
 
@@ -1649,11 +2857,19 @@ function SalesPortal() {
   function chooseCompatibleProfile(profiles: ProductProfileOption[], finishOption = firstFinishingOption) {
     const matchingFinish = matchingFinishProfiles(profiles, finishOption);
     const profile = matchingFinish.find((item) => item.isConfigured && hasStandardDimensions(item))
-      ?? matchingFinish.find((item) => item.isConfigured);
+      ?? matchingFinish.find(hasStandardDimensions)
+      ?? matchingFinish[0];
     if (!profile) { setSelectedProfileCode(""); return; }
     setSelectedProfileCode(profile.profileCode);
     applyProfileCascade(profile);
-    if (!profile.isConfigured) setResult({ success: true, isCalculated: false, status: "UNCONFIGURED", message: "Cấu hình chưa có đủ định mức hoặc đơn giá." });
+    setResult(profile.isConfigured ? null : {
+      success: true,
+      isCalculated: false,
+      status: "UNCONFIGURED",
+      message: "Sản phẩm đã có trong danh mục nhưng chưa có đủ dữ liệu giá và định mức đã duyệt để tính. Vui lòng liên hệ Phòng Báo giá/Kỹ thuật.",
+    });
+    setCalculatedSignature("");
+    setCalculatedInputSignature("");
   }
 
   function clearStandardProfileSelection() {
@@ -1750,6 +2966,11 @@ function SalesPortal() {
   }, [inputMode, selectedProfileCode, thicknessMm, widthMm, lengthMm, lengthSelectionIsPerUnit,
     firstFinishingOption, selectedThickness, selectedWidth, standardThicknessOptionsKey, standardWidthOptionsKey, standardLengthOptionsKey]);
 
+  useEffect(() => {
+    const next = uniqueOptionDefault(primaryFinishingOptions, firstFinishingOption);
+    if (next && next !== firstFinishingOption) setFirstFinishingOption(next);
+  }, [primaryFinishingOptions.join("|"), firstFinishingOption]);
+
   function changePrimaryFinishing(option: AdditionalQuoteItem["finishingOption"]) {
     if (!selectedProfile) {
       setFirstFinishingOption(option);
@@ -1806,14 +3027,65 @@ function SalesPortal() {
 
   async function calculateQuote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!firstFinishingOption) {
-      setError("Chọn mức độ hoàn thiện trước khi tính giá.");
+    if (newQuotationDemoMode) {
+      if (!customerName.trim()) {
+        setError("Nhập tên khách hàng trước khi tính giá demo.");
+        return;
+      }
+      if (databaseSpecificationSelectionRequired
+        && (!selectedSpecificationProductName || selectedSpecificationImageProfiles.length === 0)) {
+        setError("Chọn chủng loại, sản phẩm và profile trước khi tính giá demo.");
+        return;
+      }
+      if (!databaseSpecificationSelectionRequired && !productCategory) {
+        setError("Chọn sản phẩm trước khi tính giá demo.");
+        return;
+      }
+      if (!Number.isFinite(Number(areaSqm)) || Number(areaSqm) <= 0) {
+        setError("Số lượng demo phải lớn hơn 0.");
+        return;
+      }
+      setBusy(true);
+      setError("");
+      try {
+        const demoResult = buildDemoResult();
+        setResult(demoResult);
+        setSavedRfq(null);
+        setCalculatedSignature(currentSignature());
+        setCalculatedInputSignature(currentInputSignature());
+        setQuotePreviewOpen(true);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!customerName.trim()) {
+      setError("Nhập tên khách hàng trước khi tính giá.");
       return;
     }
     if (!canCalculatePrimary) {
+      if (databaseSpecificationSelectionRequired) {
+        const sourceSelectionError = !selectedSpecification
+          ? "Chọn sản phẩm, mã quy cách và đủ kích thước từ dữ liệu nguồn."
+          : supportedTreatmentOptions.length > 0 && !supportedTreatmentOptions.includes(effectiveTreatment)
+              ? "Chọn phương án xử lý bề mặt hợp lệ."
+              : databaseFinishingOptions.length === 0
+                ? "Quy cách nguồn chưa có phương án hoàn thiện có bảng giá trong database."
+              : !effectiveDatabaseFinishingOption
+                ? "Cần xác nhận một trong các phương án giá khả dụng."
+                : "Quy cách nguồn chưa đủ dữ liệu để tính giá.";
+        setError(sourceSelectionError);
+        return;
+      }
       setError(inputMode === "STANDARD"
-        ? "Chọn loại gỗ, cấu tạo, xử lý nhiệt (nếu có) và quy cách có giá trước khi tính giá."
+        ? "Chọn loại gỗ, cấu tạo, xử lý nhiệt (nếu có) và quy cách nguồn trước khi tính giá."
         : "Chọn loại gỗ, cấu tạo, cốt và nhập đủ kích thước trước khi tính giá.");
+      return;
+    }
+    if (!isValidTdswSalesQuantity(Number(areaSqm), primaryQuantityProfile)) {
+      setError(isDeckingTileProduct(primaryQuantityProfile)
+        ? "Tấm gỗ vỉ yêu cầu nhập số nguyên theo đơn vị Vỉ."
+        : "Nhập số lượng hợp lệ lớn hơn 0 theo đơn vị tính của sản phẩm.");
       return;
     }
     if (firstFinishingOption === "FINISHED_WITH_ACCESSORIES" && subFramePackage === "NONE") {
@@ -1825,7 +3097,8 @@ function SalesPortal() {
     setResult(null);
     try {
       const calculationBody: Record<string, unknown> = {
-        items: buildMultiItems(), salesMultiplier: 1, orderDiscountPercent: 100 - Number(orderBusinessMultiplier) * 100, vatRate, useMasterOverrides,
+        items: buildMultiItems(), salesMultiplier: 1, orderDiscountPercent: orderDiscountPercentForRequest(orderBusinessMultiplier),
+        quotationFeesVnd: deliveryFeesVnd, vatRate, useMasterOverrides,
       };
       const response = await fetch("/api/v1/quotations/calculate", {
         method: "POST",
@@ -1834,6 +3107,15 @@ function SalesPortal() {
       });
       const payload = await readApiJson<QuoteResult & { quotation?: QuoteResult; items?: QuoteResult["items"]; status?: string; error?: string; customSpecPending?: boolean; proposedTotalVnd?: number; approvalStatus?: string }>(response);
       if (!response.ok && payload.status !== "UNCONFIGURED") throw new Error(payload.error ?? "Không thể tính báo giá. Kiểm tra đăng nhập và API.");
+      if (payload.status === "UNCONFIGURED") {
+        setResult({ ...payload, isDemo: false, status: "UNCONFIGURED", isCalculated: false } as QuoteResult);
+        setSavedRfq(null);
+        setCalculatedSignature(currentSignature());
+        setCalculatedInputSignature(currentInputSignature());
+        setQuotePreviewOpen(false);
+        setError("");
+        return;
+      }
       const quoteResult = payload as QuoteResult;
       const primaryQuoteItem = quoteResult.items?.[0];
       if (!isMultiItem && primaryQuoteItem) {
@@ -1854,9 +3136,18 @@ function SalesPortal() {
   }
 
   useEffect(() => {
+    if (!result?.isDemo || !calculatedSignature || calculatedSignature === currentSignature()) return;
+    setResult(buildDemoResult());
+    setCalculatedSignature(currentSignature());
+    setCalculatedInputSignature(currentInputSignature());
+  // The signature covers all selectable mockup values and business factors.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result?.isDemo, calculatedSignature, currentSignature()]);
+
+  useEffect(() => {
     const lineMultiplier = Number(lineBusinessMultiplier);
     const orderMultiplier = Number(orderBusinessMultiplier);
-    if (!result?.isCalculated || !calculatedSignature || calculatedSignature === currentSignature() || !apiToken
+    if (!result?.isCalculated || result.isDemo || !calculatedSignature || calculatedSignature === currentSignature() || !apiToken
       || !Number.isFinite(lineMultiplier) || lineMultiplier <= 0
       || !Number.isFinite(orderMultiplier) || orderMultiplier <= 0) return;
     const signature = currentSignature();
@@ -1864,10 +3155,20 @@ function SalesPortal() {
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const body = { items: buildMultiItems(), salesMultiplier: 1, orderDiscountPercent: 100 - orderMultiplier * 100, vatRate, useMasterOverrides };
+          const body = { items: buildMultiItems(), salesMultiplier: 1, orderDiscountPercent: orderDiscountPercentForRequest(orderMultiplier),
+            quotationFeesVnd: deliveryFeesVnd, vatRate, useMasterOverrides };
           const response = await fetch("/api/v1/quotations/calculate", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiToken}` }, body: JSON.stringify(body) });
           const payload = await readApiJson<QuoteResult & { error?: string }>(response);
-          if (!response.ok) throw new Error("Không thể cập nhật giá theo hệ số bán.");
+          if (!response.ok || payload.status !== "CALCULATED" || payload.isCalculated !== true) {
+            if (!cancelled) {
+              setResult(null);
+              setCalculatedSignature("");
+              setCalculatedInputSignature("");
+              setQuotePreviewOpen(false);
+              setError(payload.message ?? payload.error ?? "Không thể cập nhật giá theo hệ số bán.");
+            }
+            return;
+          }
           if (!cancelled) {
             const primaryQuoteItem = payload.items?.[0];
             if (!isMultiItem && primaryQuoteItem) {
@@ -1876,22 +3177,34 @@ function SalesPortal() {
             }
             setResult(payload); setCalculatedSignature(signature); setCalculatedInputSignature(currentInputSignature());
           }
-        } catch (cause) { if (!cancelled) setError(friendlyErrorMessage(cause, "Không thể cập nhật giá theo hệ số bán.")); }
+        } catch (cause) {
+          if (!cancelled) {
+            setResult(null);
+            setCalculatedSignature("");
+            setCalculatedInputSignature("");
+            setQuotePreviewOpen(false);
+            setError(friendlyErrorMessage(cause, "Không thể cập nhật giá theo hệ số bán."));
+          }
+        }
       })();
     }, 250);
     return () => { cancelled = true; window.clearTimeout(timer); };
   // VAT changes only the order totals; it does not change product pricing.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineBusinessMultiplier, orderBusinessMultiplier, areaSqm, thicknessMm, widthMm, lengthMm, specType, productCategory, woodFaceType, woodFaceCode, finishType, subFramePackage, solidThicknessM, selectedProfileCode, useMasterOverrides, additionalItems, firstFinishingOption, quotationType]);
+  }, [lineBusinessMultiplier, orderBusinessMultiplier, areaSqm, thicknessMm, widthMm, lengthMm, specType, productCategory, woodFaceType, woodFaceCode, finishType, subFramePackage, solidThicknessM, selectedProfileCode, useMasterOverrides, additionalItems, firstFinishingOption, quotationType, otherCifFeesVnd, vatRate]);
 
   async function saveQuotation() {
     if (busy) return;
-    if (role === "SALES_MANAGER" && editingRfqId === null) {
+    if (role === "SALES_DIRECTOR" && editingRfqId === null) {
       setError("Giám đốc Điều hành và Kinh doanh không có quyền tạo báo giá mới.");
       return;
     }
     if (!result?.isCalculated || calculatedSignature !== currentSignature()) {
       setError("Hãy tính lại báo giá sau thay đổi gần nhất trước khi lưu.");
+      return;
+    }
+    if (result.isDemo || result.status !== "CALCULATED") {
+      setError("Chỉ có thể lưu báo giá sau khi API tính giá thật xác nhận trạng thái CALCULATED.");
       return;
     }
     if (customerNotesForQuotation().length > 500) {
@@ -1906,44 +3219,106 @@ function SalesPortal() {
       setError("Hệ số kinh doanh của từng hạng mục và toàn đơn phải lớn hơn 0.");
       return;
     }
-    if ((lineMultiplier !== 1 || orderMultiplier !== 1
-      || additionalItems.some((item) => Number(item.businessMultiplier) !== 1)) && !quotationPriceAdjustmentReason().trim()) {
+    const requiresPriceAdjustmentReason = lineMultiplier < 1 || orderMultiplier < 1.05
+      || additionalItems.some((item) => Number(item.businessMultiplier) < 1);
+    if (requiresPriceAdjustmentReason && !quotationPriceAdjustmentReason().trim()) {
       setError("Vui lòng nhập lý do điều chỉnh giá trước khi gửi duyệt.");
       return;
     }
     if (salesTerms && (salesTerms.deposit1Percent ?? 50) < 50 && !paymentTermsReason.trim()) {
-      setError("Vui lòng nhập lý do khi tạm ứng dưới 50%; hệ thống sẽ chuyển tới cấp duyệt phù hợp.");
+      setError("Vui lòng nhập lý do khi tạm ứng dưới 50%; báo giá sẽ gửi Chị Dung (GĐ Điều hành & Kinh doanh) duyệt.");
       return;
     }
     if (editingRfqId !== null && !revisionReason.trim()) {
       setError("Vui lòng nhập lý do cập nhật đơn hàng.");
       return;
     }
-    const feeValues = [freightVnd, insuranceVnd, otherCifFeesVnd].map((value) => value.trim() ? Number(value) : 0);
-    if (feeValues.some((value) => !Number.isFinite(value) || value < 0 || value > 1_000_000_000_000)) {
-      setError("Phí vận chuyển, bảo hiểm và phí CIF khác phải là số VND không âm.");
+    const feeValue = otherCifFeesVnd.trim() ? Number(otherCifFeesVnd) : 0;
+    if (!Number.isFinite(feeValue) || feeValue < 0 || feeValue > 1_000_000_000_000) {
+      setError("Phụ phí (tạm tính) phải là số VND không âm.");
       return;
     }
     const customRate = Number(exchangeRateVndPerUnit);
-    if ((quotationCurrency === "AUD" || quotationCurrency === "CAD")
+    if (!result.isDemo && (quotationCurrency === "AUD" || quotationCurrency === "CAD")
       && (!Number.isFinite(customRate) || customRate <= 0)) {
       setError(`Vui lòng nhập tỷ giá hợp lệ: 1 ${quotationCurrency} = bao nhiêu VND.`);
       return;
     }
-    if (quotationCurrency === "USD" && usdExchangeRate === null) {
+    if (!result.isDemo && quotationCurrency === "USD" && usdExchangeRate === null) {
       setError(usdExchangeRateError || "Tỷ giá USD/VND chưa được Phòng Báo giá cấu hình.");
-      return;
-    }
-    if (feeValues.some((value) => value > 0) && !incoterm.trim()) {
-      setError("Vui lòng nhập điều kiện Incoterms khi có phí giao hàng quốc tế.");
       return;
     }
     const exportPresentation: QuotationExportPresentation = {
       currency: quotationCurrency,
       exchangeRateVndPerUnit: quotationCurrency === "AUD" || quotationCurrency === "CAD" ? customRate : null,
       incoterm: incoterm.trim(), destinationPort: destinationPort.trim(),
-      freightVnd: feeValues[0], insuranceVnd: feeValues[1], otherCifFeesVnd: feeValues[2],
+      freightVnd: 0, insuranceVnd: 0, otherCifFeesVnd: feeValue,
     };
+    if (result.isDemo) {
+      if (editingRfqId !== null || (role !== "SALES_STAFF" && role !== "SALES_TEAM_LEAD")) {
+        // setError("Luồng báo giá demo chỉ dành cho Nhân viên và Trưởng nhóm kinh doanh.");
+        return;
+      }
+      const creator = readSessionUser();
+      if (!creator) {
+        setError("Không đọc được người dùng hiện tại để tạo báo giá demo.");
+        return;
+      }
+      const demoResult = buildDemoResult();
+      const demoItems = buildDemoItems();
+      const now = new Date().toISOString();
+      const id = window.crypto.randomUUID();
+      const rfqCode = `DEMO-${now.slice(0, 10).replaceAll("-", "")}-${id.slice(0, 6).toUpperCase()}`;
+      const executiveRouteRequired = demoResult.approvalLevelPreview === "EXECUTIVE";
+      const currentStage = role === "SALES_STAFF"
+        ? "TEAM_LEAD" as const
+        : executiveRouteRequired ? "EXECUTIVE" as const : "DIRECTOR" as const;
+      const demoQuotation: DemoQuotation = {
+        id,
+        rfqCode,
+        createdAt: now,
+        updatedAt: now,
+        createdByUserId: creator.id,
+        createdByName: creator.fullName,
+        createdByRole: role,
+        customerName: customerName.trim(),
+        customerType,
+        projectName: projectName.trim(),
+        projectLocation: projectLocation.trim(),
+        productDirection: salesProductDirection,
+        quotationCurrency,
+        exchangeRateVndPerUnit: quotationCurrency === "AUD" || quotationCurrency === "CAD"
+          ? Number.isFinite(customRate) && customRate > 0 ? customRate : null
+          : quotationCurrency === "USD" ? usdExchangeRate : null,
+        items: demoItems,
+        quotationFeesVnd: deliveryFeesVnd,
+        orderMultiplier,
+        vatRate,
+        depositPercent: paymentDepositPercent,
+        discountReason: quotationPriceAdjustmentReason().trim(),
+        paymentTermsReason: paymentTermsReason.trim(),
+        currentStage,
+        history: [{
+          action: "Sales tạo báo giá demo và gửi trình duyệt",
+          actorName: creator.fullName,
+          actorRole: role,
+          at: now,
+          note: "Giá minh họa; dữ liệu chỉ được lưu trong trình duyệt.",
+        }],
+      };
+      try {
+        saveDemoQuotation(demoQuotation);
+        const approvalStatus = currentStage === "TEAM_LEAD" ? "PENDING_TEAM_LEAD"
+          : currentStage === "EXECUTIVE" ? "PENDING_EXEC" : "PENDING_SALES_MGR";
+        setSavedRfq({ ...demoResult, id, rfqCode, status: approvalStatus, approvalStatus });
+        setQuotePreviewOpen(false);
+        setError("");
+        notifyActionComplete(`Đã tạo báo giá demo ${rfqCode}; không ghi vào database.`);
+      } catch (cause) {
+        setError(friendlyErrorMessage(cause, "Không lưu được báo giá demo trong trình duyệt."));
+      }
+      return;
+    }
     setBusy(true); setError("");
     try {
       const revisionId = editingRfqId;
@@ -1952,10 +3327,10 @@ function SalesPortal() {
         method: "POST", headers: { "Content-Type": "application/json", "x-idempotency-key": requestKey, ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}) },
         body: JSON.stringify(editingRfqId === null ? {
           customerName, customerNotes: customerNotesForQuotation(), internalNotes, customerType, projectName, salesTerms, paymentTermsReason, salesTermsPresetId, quotationExportPresentation: exportPresentation, salesMultiplier: 1,
-          orderDiscountPercent: 100 - orderMultiplier * 100, discountReason: quotationPriceAdjustmentReason(), items: buildMultiItems(), vatRate, useMasterOverrides,
+          orderDiscountPercent: orderDiscountPercentForRequest(orderMultiplier), discountReason: quotationPriceAdjustmentReason(), items: buildMultiItems(), vatRate, useMasterOverrides,
         } : revisionInfo?.items.length ? {
           customerName, customerNotes: customerNotesForQuotation(), internalNotes, customerType, projectName, salesTerms, paymentTermsReason, salesTermsPresetId, quotationExportPresentation: exportPresentation, salesMultiplier: 1,
-          orderDiscountPercent: 100 - orderMultiplier * 100, discountReason: quotationPriceAdjustmentReason(), items: buildMultiItems(),
+          orderDiscountPercent: orderDiscountPercentForRequest(orderMultiplier), discountReason: quotationPriceAdjustmentReason(), items: buildMultiItems(),
           vatRate, useMasterOverrides, revisionReason,
         } : inputMode === "STANDARD" && selectedProfileCode && editingRfqId === null ? {
           customerName, customerNotes, internalNotes, salesTerms, paymentTermsReason, salesTermsPresetId, quotationExportPresentation: exportPresentation, customerType, projectName, productProfileCode: selectedProfileCode, quantity: Number(areaSqm), areaSqm: Number(areaSqm),
@@ -1972,7 +3347,12 @@ function SalesPortal() {
       });
       const payload = await readApiJson<QuoteResult & { quotation?: QuoteResult; error?: string; customSpecPending?: boolean; proposedTotalVnd?: number; approvalStatus?: string }>(response);
       if (response.ok) saveIdempotencyKey.current = null;
-      if (payload.status === "UNCONFIGURED") { setResult(payload as QuoteResult); return; }
+      if (payload.status === "UNCONFIGURED") {
+        setResult({ ...payload, isDemo: false, status: "UNCONFIGURED", isCalculated: false } as QuoteResult);
+        setSavedRfq(null);
+        setQuotePreviewOpen(false);
+        return;
+      }
       if (!response.ok) throw new Error(payload.error ?? "Không lưu được báo giá");
       const saved = revisionId ? payload.quotation : payload;
       const savedPrimaryItem = Array.isArray(payload.items) ? payload.items[0] as { multiplier?: number; lineDiscountPercent?: number; quotedUnitPrice?: number; baseUnitPrice?: number; quantityUnit?: string } | undefined : undefined;
@@ -2002,21 +3382,26 @@ function SalesPortal() {
       const savedCode = savedRfqResult.rfqCode ? ` ${savedRfqResult.rfqCode}` : "";
       notifyActionComplete(editingRfqId !== null
         ? `Đã cập nhật báo giá${savedCode} và gửi duyệt lại.`
-        : result.status === "CUSTOM_SPEC_PENDING"
-          ? `Đã chuyển báo giá${savedCode} đến Phòng Kỹ thuật thẩm định.`
-          : `Đã lưu báo giá${savedCode} và chuyển xử lý.`);
-    } catch (cause) { setError(friendlyErrorMessage(cause, "Không lưu được báo giá")); }
+        : `Đã lưu báo giá${savedCode} và chuyển xử lý.`);
+    } catch (cause) {
+      const message = friendlyErrorMessage(cause, "Không lưu được báo giá");
+      saveIdempotencyKey.current = null;
+      if (/Phiên đăng nhập đã hết hạn|tài khoản không còn hoạt động|Invalid or expired token|Invalid token claims|Account permissions changed|Thông tin đăng nhập đã thay đổi|Mật khẩu đã được thay đổi/i.test(message)) {
+        try { sessionStorage.clear(); } catch {}
+      }
+      setError(message);
+    }
     finally { setBusy(false); }
   }
 
   async function saveManualReviewRequest() {
-    if (role === "SALES_MANAGER") {
+    if (role === "SALES_DIRECTOR") {
       setError("Giám đốc Điều hành và Kinh doanh không có quyền tạo báo giá mới.");
       return;
     }
     if (busy || savedRfq?.id || result?.status !== "UNCONFIGURED" || !customerName.trim()) return;
     if (salesTerms && (salesTerms.deposit1Percent ?? 50) < 50 && !paymentTermsReason.trim()) {
-      setError("Vui lòng nhập lý do khi tạm ứng dưới 50%; hệ thống sẽ chuyển tới cấp duyệt phù hợp.");
+      setError("Vui lòng nhập lý do khi tạm ứng dưới 50%; báo giá sẽ gửi Chị Dung (GĐ Điều hành & Kinh doanh) duyệt.");
       return;
     }
     const manualRate = Number(exchangeRateVndPerUnit);
@@ -2044,7 +3429,7 @@ function SalesPortal() {
         return { ...item, id: String(item.id ?? `item-${index + 1}`), productFamily: String(item.productCategory ?? productCategory),
           productSpec: dimensionText, woodFaceType: String(item.woodSpecies ?? woodFaceType), structureType: String(item.structureType ?? specType),
           thicknessMm: dimensions.thicknessMm, widthMm: dimensions.widthMm, lengthMm: dimensions.lengthMm,
-          quantityUnit: profile?.unit ?? "m²" };
+          quantityUnit: String(item.quantityUnit ?? profile?.unit ?? "m²") };
       });
       const response = await fetch("/api/v1/quotations/create", { method: "POST",
         headers: { "Content-Type": "application/json", "x-idempotency-key": saveIdempotencyKey.current ?? (saveIdempotencyKey.current = createIdempotencyKey()),
@@ -2055,7 +3440,7 @@ function SalesPortal() {
             incoterm: incoterm.trim(), destinationPort: destinationPort.trim(),
             freightVnd: Number(freightVnd) || 0, insuranceVnd: Number(insuranceVnd) || 0, otherCifFeesVnd: Number(otherCifFeesVnd) || 0,
           },
-          salesMultiplier: 1, orderDiscountPercent: 100 - Number(orderBusinessMultiplier) * 100, discountReason: quotationPriceAdjustmentReason(), salesTerms, salesTermsPresetId, items: rows }),
+          salesMultiplier: 1, orderDiscountPercent: orderDiscountPercentForRequest(orderBusinessMultiplier), discountReason: quotationPriceAdjustmentReason(), salesTerms, salesTermsPresetId, items: rows }),
       });
       const payload = await readApiJson<QuoteResult>(response);
       if (!response.ok) throw new Error(payload.error ?? "Không gửi được yêu cầu xử lý thủ công.");
@@ -2064,6 +3449,7 @@ function SalesPortal() {
       window.dispatchEvent(new Event("tdh-rfq-updated"));
       notifyActionComplete(`Đã gửi ${payload.rfqCode ?? "yêu cầu"} tới Phòng Kỹ thuật; hệ thống chưa tạo giá.`);
     } catch (cause) {
+      saveIdempotencyKey.current = null;
       setError(friendlyErrorMessage(cause, "Không gửi được yêu cầu xử lý thủ công."));
     } finally { setBusy(false); }
   }
@@ -2091,11 +3477,11 @@ function SalesPortal() {
         setQuotationCurrency(presentation.currency);
         setExchangeRateVndPerUnit(presentation.exchangeRateVndPerUnit === null ? "" : String(presentation.exchangeRateVndPerUnit));
         setIncoterm(presentation.incoterm); setDestinationPort(presentation.destinationPort);
-        setFreightVnd(presentation.freightVnd ? String(presentation.freightVnd) : "");
-        setInsuranceVnd(presentation.insuranceVnd ? String(presentation.insuranceVnd) : "");
-        setOtherCifFeesVnd(presentation.otherCifFeesVnd ? String(presentation.otherCifFeesVnd) : "");
+        setFreightVnd(""); setInsuranceVnd("");
+        const savedFees = presentation.freightVnd + presentation.insuranceVnd + presentation.otherCifFeesVnd;
+        setOtherCifFeesVnd(savedFees ? String(savedFees) : "");
         setDeliveryDetailsExpanded(Boolean(presentation.incoterm || presentation.destinationPort
-          || presentation.freightVnd || presentation.insuranceVnd || presentation.otherCifFeesVnd));
+          || savedFees));
       }
       const savedItems = Array.isArray(payload.items) ? payload.items as RevisionInfo["items"] : [];
       const firstSavedItem = savedItems[0];
@@ -2110,7 +3496,6 @@ function SalesPortal() {
       setQuotationType(isMockupQuotation ? "MOCKUP" : "COMMERCIAL");
       setCustomerName(payload.customerName); setCustomerType(payload.customerType === "INDIVIDUAL" ? "INDIVIDUAL" : "COMPANY");
       setCustomerNotes(savedCustomerNotes);
-      setCustomerNotesExpanded(Boolean(savedCustomerNotes));
       setProjectName(payload.projectName ?? "");
       if (payload.salesTerms) setSalesTerms(salesTermsForQuotation(payload.salesTerms));
       setPaymentTermsReason(payload.paymentTermsReason ?? "");
@@ -2120,7 +3505,6 @@ function SalesPortal() {
       setOrderBusinessMultiplier(formatBusinessMultiplier(1 - (payload.orderDiscountPercent ?? 0) / 100));
       setDiscountReason(payload.discountReason ?? "");
       setInternalNotes(payload.internalNotes ?? "");
-      setInternalNotesExpanded(Boolean(payload.internalNotes?.trim()));
       if (firstSavedItem) {
         const category = firstSavedItem.productCategory ?? payload.productCategory ?? "INDOOR_FLOORING";
         const woodSpecies = firstSavedItem.woodSpecies ?? "ASH";
@@ -2128,6 +3512,7 @@ function SalesPortal() {
         const dimensions = firstSavedItem.customDimensions;
         const woodFaceCode = ({ ASH: "201-0000013", OAK: "201-0000124", THERMO_PINE: "201-0000003", "THERMO PINE": "201-0000003" } as Record<string, string>)[woodSpecies.toUpperCase()] ?? "201-0000013";
         setInputMode(dimensions ? "CUSTOM" : "STANDARD");
+        setSalesProductDirection(category.startsWith("INDOOR_") ? "INDOOR" : category.startsWith("OUTDOOR_") ? "OUTDOOR" : "STRUCTURAL");
         setSelectedProfileCode(firstSavedItem.profileCode ?? "");
         setProductCategory(category); setSpecType(firstSavedItem.structureType ?? payload.structureType ?? "2_LAYER");
         setProductFamily(category === "OUTDOOR_DECKING" ? woodSpecies.toUpperCase().includes("ASH") ? "OUTDOOR_DECKING_ASH" : "OUTDOOR_DECKING_PINE" : category);
@@ -2143,28 +3528,33 @@ function SalesPortal() {
         setFinishType(profile?.finishType ?? payload.finishType ?? "");
         setAreaSqm(String(firstSavedItem.quantity));
         setFirstFinishingOption(firstSavedItem.finishingOption ?? "FINISHED");
+        setSelectedTreatment(firstSavedItem.treatmentOption ?? "");
+        setSelectedSurfaceFinish(firstSavedItem.surfaceFinish ?? "");
+        setSelectedProductApplication(firstSavedItem.productApplication ?? "");
         setSubFramePackage(firstSavedItem.subFramePackage ?? "NONE"); setSolidThicknessM(String((dimensions?.thicknessMm ?? firstSavedItem.thicknessMm ?? 12) / 1000));
         setAdditionalItems(savedItems.slice(1).map((item) => ({
           id: item.id, profileCode: item.profileCode ?? "", productCategory: item.productCategory ?? item.productFamily,
+          specificationCode: item.specificationCode, treatmentOption: item.treatmentOption, surfaceFinish: item.surfaceFinish,
+          productApplication: item.productApplication,
           woodSpecies: item.woodSpecies ?? "", structureType: item.structureType ?? "2_LAYER", coreMaterial: item.coreMaterial ?? "",
           customDimensions: Boolean(item.customDimensions), thicknessMm: String(item.customDimensions?.thicknessMm ?? item.thicknessMm ?? ""),
           widthMm: String(item.customDimensions?.widthMm ?? item.widthMm ?? ""), lengthMm: String(item.customDimensions?.lengthMm ?? item.lengthMm ?? ""),
-          quantity: String(item.quantity), finishingOption: item.finishingOption, subFramePackage: item.subFramePackage ?? "NONE",
+          quantity: String(item.quantity), quantityUnit: item.quantityUnit || "m²",
+          finishingOption: item.finishingOption, subFramePackage: item.subFramePackage ?? "NONE",
           accessories: item.accessoryItems?.filter((accessory) => accessory.skuCode !== (item.subFramePackage ?? "NONE")).map(({ skuCode, quantity }) => ({ skuCode, quantity })),
           businessMultiplier: restoreSavedMultiplier(item.lineDiscountPercent), notes: item.customerNotes ?? item.notes ?? "", internalNotes: item.internalNotes ?? "",
         })));
         setPrimaryItemNotes(firstSavedItem.customerNotes ?? firstSavedItem.notes ?? "");
-        setPrimaryItemNotesExpanded(Boolean((firstSavedItem.customerNotes ?? firstSavedItem.notes)?.trim()));
         setPrimaryItemInternalNotes(firstSavedItem.internalNotes ?? "");
-        setPrimaryItemInternalNotesExpanded(Boolean(firstSavedItem.internalNotes?.trim()));
       } else {
         setInputMode("CUSTOM"); setProductCategory(payload.productCategory); setSpecType(payload.structureType);
+        setSalesProductDirection(payload.productCategory.startsWith("INDOOR_") ? "INDOOR"
+          : payload.productCategory.startsWith("OUTDOOR_") ? "OUTDOOR" : "STRUCTURAL");
         setProductFamily(payload.productCategory === "OUTDOOR_DECKING"
           ? payload.woodFaceCode === "201-0000013" ? "OUTDOOR_DECKING_ASH" : "OUTDOOR_DECKING_PINE"
           : payload.productCategory);
         setSelectedProfileCode(payload.profileCode ?? ""); setAdditionalItems([]);
         setPrimaryItemNotes(""); setPrimaryItemInternalNotes("");
-        setPrimaryItemNotesExpanded(false); setPrimaryItemInternalNotesExpanded(false);
         setThicknessMm(String(payload.thicknessMm)); setWoodFaceCode(payload.woodFaceCode);
         setWidthMm(payload.widthMm == null ? "" : String(payload.widthMm)); setLengthMm(payload.lengthMm == null ? "" : String(payload.lengthMm));
         setLengthSelectionIsPerUnit(false);
@@ -2187,9 +3577,14 @@ function SalesPortal() {
     setCoastalEnvironment(false); setQuotationType("COMMERCIAL");
     setInputMode("STANDARD");
     setProductFamily(""); setProductCategory("");
+    setSalesProductDirection("");
+    setSelectedSpecificationProductName(""); setSelectedSpecificationCode(""); clearSelectedSpecificationDimensions();
+    setSelectedSpecificationWoodMaterial(""); setSelectedSpecificationFinishLayer("");
+    setSelectedTreatment(""); setSelectedSurfaceFinish(""); setSelectedProductApplication("");
+    setMockupTreatments([]); setMockupSurfaces([]); setMockupApplications([]);
     setSpecType(""); setThicknessMm(""); setWidthMm(""); setLengthMm(""); setLengthSelectionIsPerUnit(false);
     setWoodFaceType(""); setWoodFaceCode(""); setFinishType(""); setSubFramePackage("NONE");
-    setAreaSqm(""); setLineBusinessMultiplier("1.00"); setOrderBusinessMultiplier("1.00"); setDiscountReason(""); setSolidThicknessM("0.012");
+    setAreaSqm(""); setMockQuantityUnit("m²"); setLineBusinessMultiplier("1.00"); setOrderBusinessMultiplier("1.05"); setDiscountReason(""); setSolidThicknessM("0.012");
     setPaymentTermsReason("");
     setQuotationCurrency("VND"); setExchangeRateVndPerUnit("");
     setIncoterm(""); setDestinationPort(""); setFreightVnd(""); setInsuranceVnd(""); setOtherCifFeesVnd("");
@@ -2198,7 +3593,7 @@ function SalesPortal() {
     setSelectedProfileCode("");
     setSelectorWoodSpecies(""); setSelectorStructure(""); setSelectorCoreMaterial("");
     setSelectorConstructionVariant(""); setSelectorThermalProcess("");
-    setCustomerName(""); setCustomerNotes(""); setInternalNotes(""); setCustomerNotesExpanded(false); setInternalNotesExpanded(false); setPrimaryItemNotes(""); setPrimaryItemInternalNotes(""); setPrimaryItemNotesExpanded(false); setPrimaryItemInternalNotesExpanded(false); setCustomerType("COMPANY"); setProjectName(""); setProjectLocation("");
+    setCustomerName(""); setCustomerNotes(""); setInternalNotes(""); setPrimaryItemNotes(""); setPrimaryItemInternalNotes(""); setCustomerType("COMPANY"); setProjectName(""); setProjectLocation("");
     const preferredTermsPreset = personalTermsPresets.find((preset) => preset.isPreferred);
     salesTermsPresetSelectionTouched.current = false;
     setSalesTermsPresetId(preferredTermsPreset?.id ?? "SYSTEM_DEFAULT");
@@ -2213,10 +3608,10 @@ function SalesPortal() {
   }
 
   async function createNewRfq() {
-    if (role === "SALES_MANAGER") return;
+    if (role === "SALES_DIRECTOR") return;
     if (editingRfqId !== null) return;
     const hasDraftContent = Boolean(result || savedRfq || customerName.trim() || customerNotes.trim() || primaryItemNotes.trim() || projectName.trim() || projectLocation.trim()
-      || additionalItems.length || Boolean(productCategory || specType || thicknessMm || widthMm || lengthMm
+      || additionalItems.length || Boolean(productCategory || selectedSpecificationProductName || selectedSpecificationCode || specType || thicknessMm || widthMm || lengthMm
         || woodFaceType || selectorWoodSpecies || selectorStructure || selectorCoreMaterial
         || selectorConstructionVariant || selectorThermalProcess)
       || Boolean(areaSqm) || Number(lineBusinessMultiplier) !== 1 || Number(orderBusinessMultiplier) !== 1 || vatRate !== 0.08 || finishType !== ""
@@ -2242,6 +3637,8 @@ function SalesPortal() {
     if (!next) return;
     const profile = catalogProfiles.find((entry) => entry.profileCode === next.profileCode);
     setProductCategory(next.productCategory);
+    setSelectedSpecificationProductName(next.specificationProductName ?? "");
+    setSelectedSpecificationCode(next.specificationCode ?? "");
     setProductFamily(next.productCategory === "OUTDOOR_DECKING"
       ? next.woodSpecies.includes("ASH") ? "OUTDOOR_DECKING_ASH" : "OUTDOOR_DECKING_PINE"
       : next.productCategory);
@@ -2253,31 +3650,31 @@ function SalesPortal() {
     setLengthSelectionIsPerUnit(!next.customDimensions && profile?.lengthMm === null);
     setWoodFaceType(next.woodSpecies); setAreaSqm(next.quantity);
     setFirstFinishingOption(next.finishingOption); setSubFramePackage(next.subFramePackage); setPrimaryItemNotes(next.notes ?? "");
+    setSelectedProductApplication(next.productApplication ?? "");
     setPrimaryItemInternalNotes(next.internalNotes ?? "");
-    setPrimaryItemNotesExpanded(Boolean(next.notes?.trim())); setPrimaryItemInternalNotesExpanded(Boolean(next.internalNotes?.trim()));
     setLineBusinessMultiplier(next.businessMultiplier);
     setAdditionalItems(remaining);
     setResult(null); setSavedRfq(null); setCalculatedSignature(""); setCalculatedInputSignature("");
   }
 
   return (
-    <main className="w-full text-slate-900">
+    <main className="board-ui-dashboard w-full text-slate-900">
       <div className="w-full">
-        {role !== "SALES_MANAGER" && section !== "rfqs" && <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        {role !== "SALES_DIRECTOR" && section !== "rfqs" && <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-tdh-700">Kinh doanh</p>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{section === "overview" ? "Tổng quan" : "Tạo báo giá"}</h1>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Kinh doanh</p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">{section === "overview" ? "Tổng quan" : "Báo giá"}</h1>
           </div>
+          {/* {section === "create" && <button type="button" onClick={() => setRfqQuotationFormOpen(true)} className="tdh-secondary-button">Mở form RFQ Quotation</button>} */}
         </header>}
         {role === "SALES_STAFF" && section === "rfqs" && <h1 className="sr-only">Báo giá của tôi</h1>}
-
-        {role === "SALES_MANAGER" && section === "overview" && <SalesManagerOverview onOpenApproval={setApprovalDetailId} />}
+        {role === "SALES_DIRECTOR" && section === "overview" && <SalesManagerOverview onOpenApproval={setApprovalDetailId} />}
 
         {section === "create" && <div className="grid items-start gap-6 lg:grid-cols-12">
-          <form onSubmit={calculateQuote} className="sales-form tdh-card p-4 md:p-6 lg:col-span-7">
+          <form noValidate onSubmit={calculateQuote} className="sales-form tdh-card p-4 md:p-6 lg:col-span-7">
             <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
               <h2 className="text-xl font-semibold">Thông tin báo giá</h2>
-              <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${editingRfqId !== null ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{revisionStatusLabel(editingRfqId !== null ? "REVISION" : !savedRfq && !result ? "NEW" : savedRfq?.approvalStatus ?? "CALCULATED")}</span>{editingRfqId === null && role !== "SALES_MANAGER" && <button type="button" aria-label="Tạo báo giá mới" title="Tạo báo giá mới" onClick={createNewRfq} className="grid h-10 w-10 place-items-center rounded-xl border border-tdh-200 bg-tdh-50 text-tdh-800"><ActionIcon name="plus"/></button>}</div>
+              <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${editingRfqId !== null ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{revisionStatusLabel(editingRfqId !== null ? "REVISION" : !savedRfq && !result ? "NEW" : savedRfq?.approvalStatus ?? "CALCULATED")}</span>{editingRfqId === null && role !== "SALES_DIRECTOR" && <button type="button" aria-label="Tạo báo giá mới" title="Tạo báo giá mới" onClick={createNewRfq} className="grid h-10 w-10 place-items-center rounded-xl border border-tdh-200 bg-tdh-50 text-tdh-800"><ActionIcon name="plus"/></button>}</div>
             </div>
             {revisionInfo && <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
               <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-bold">Đang chỉnh sửa báo giá {revisionInfo.rfqCode} · phiên bản {revisionInfo.currentVersion} → {revisionInfo.nextVersion}</p><button type="button" aria-label="Hủy sửa báo giá" title="Hủy sửa" onClick={cancelRevision} className="grid h-9 w-9 place-items-center rounded-lg border border-amber-400 bg-white text-amber-900"><ActionIcon name="close" className="h-3.5 w-3.5"/></button></div>
@@ -2289,7 +3686,7 @@ function SalesPortal() {
                 {revisionInfo.items.length === 0 && <><p><span className="font-semibold">Giá xưởng gốc:</span> {formatMoney(roundVND(revisionInfo.baseTargetPriceVnd))} / {revisionInfo.currentQuantityUnit}</p><p><span className="font-semibold">Giá chào hiện tại:</span> {formatMoney(roundVND(revisionInfo.proposedPriceVnd))} / {revisionInfo.currentQuantityUnit}</p><p><span className="font-semibold">Số lượng:</span> {formatCompactNumber(revisionInfo.currentQuantity, 2)} {revisionInfo.currentQuantityUnit}</p></>}
                 <p className="font-semibold"><span>Tổng giá trị hiện tại:</span> {formatMoney(roundVND(revisionInfo.currentTotalVnd))}</p>
               </div>
-              {revisionInfo.items.length > 0 && <div className="mt-3 overflow-x-auto rounded-lg border border-amber-200 bg-white"><table className="w-full min-w-[640px] text-left text-xs"><thead className="bg-amber-100/70"><tr>{["Hạng mục hiện tại", "Số lượng", "ĐVT", "Đơn giá chào", "Thành tiền"].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody>{revisionInfo.items.map((item) => <tr key={item.id} className="border-t border-amber-100"><td className="px-3 py-2"><span className="font-semibold">{item.productCode ?? item.productFamily}</span><span className="block text-amber-900/75">{item.productSpec} · {item.finishingOption}</span>{item.notes?.trim() && <details className="mt-1 text-amber-900"><summary className="cursor-pointer">Xem ghi chú khách</summary><span className="mt-1 block whitespace-pre-wrap">{item.notes}</span></details>}</td><td className="px-3 py-2">{formatCompactNumber(item.quantity, 2)}</td><td className="px-3 py-2">{salesQuantityUnitLabel(item.quantityUnit)}</td><td className="px-3 py-2">{formatMoney(roundVND(item.quotedUnitPrice))}</td><td className="px-3 py-2 font-semibold">{formatMoney(roundVND(item.subtotalAmountVnd))}</td></tr>)}</tbody></table></div>}
+              {revisionInfo.items.length > 0 && <div className="mt-3 overflow-x-auto rounded-lg border border-amber-200 bg-white"><table className="w-full min-w-[640px] text-left text-xs"><thead className="bg-amber-100/70"><tr>{["Hạng mục hiện tại", "Số lượng", "ĐVT", "Đơn giá chào", "Thành tiền"].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody>{revisionInfo.items.map((item) => <tr key={item.id} className="border-t border-amber-100"><td className="px-3 py-2"><span className="font-semibold">{item.productCode ?? item.productFamily}</span><span className="block text-amber-900/75">{item.productSpec} · {item.finishingOption}</span></td><td className="px-3 py-2">{formatCompactNumber(item.quantity, 2)}</td><td className="px-3 py-2">{salesQuantityUnitLabel(item.quantityUnit)}</td><td className="px-3 py-2">{formatMoney(roundVND(item.quotedUnitPrice))}</td><td className="px-3 py-2 font-semibold">{formatMoney(roundVND(item.subtotalAmountVnd))}</td></tr>)}</tbody></table></div>}
               {revisionInfo.note && <details className="mt-2"><summary className="cursor-pointer font-semibold">Xem góp ý của quản lý</summary><p className="mt-1 whitespace-pre-wrap">{revisionInfo.note}</p></details>}
             </div>}
             <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 md:p-5">
@@ -2310,24 +3707,6 @@ function SalesPortal() {
               <label className="text-sm font-medium">Địa điểm công trình
                 <input maxLength={200} value={projectLocation} onChange={(event) => setProjectLocation(event.target.value)} placeholder="Tỉnh / thành phố" className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" />
               </label>
-              <div className="sm:col-span-2">
-                <OptionalNoteToggle id="quotation-customer-note" label="ghi chú chung cho khách" value={customerNotes}
-                  expanded={customerNotesExpanded} onToggle={() => setCustomerNotesExpanded((expanded) => !expanded)}/>
-                <div id="quotation-customer-note">
-                  {customerNotesExpanded && <label className="mt-2 block text-sm font-medium">Ghi chú chung cho khách hàng
-                    <textarea maxLength={quotationType === "MOCKUP" ? 500 - MOCKUP_CUSTOMER_NOTE.length - 1 : 500} rows={3} value={customerNotes} onChange={(event) => setCustomerNotes(event.target.value)} placeholder="Thông tin áp dụng cho toàn bộ đơn hàng" className="mt-1.5 w-full resize-y rounded-xl border border-slate-300 px-3 py-3" />
-                  </label>}
-                </div>
-              </div>
-              <div className="sm:col-span-2">
-                <OptionalNoteToggle id="quotation-internal-note" label="ghi chú nội bộ" value={internalNotes}
-                  expanded={internalNotesExpanded} onToggle={() => setInternalNotesExpanded((expanded) => !expanded)}/>
-                <div id="quotation-internal-note">
-                  {internalNotesExpanded && <label className="mt-2 block text-sm font-medium">Ghi chú nội bộ cho toàn báo giá
-                    <textarea maxLength={1000} rows={2} value={internalNotes} onChange={(event) => setInternalNotes(event.target.value)} placeholder="Chỉ dành cho Sales và người duyệt nội bộ; không xuất ra PDF/Excel gửi khách" className="mt-1.5 w-full resize-y rounded-xl border border-slate-300 px-3 py-3" />
-                  </label>}
-                </div>
-              </div>
               <fieldset className="sm:col-span-2">
                 <legend className="text-sm font-semibold">Loại báo giá</legend>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -2344,9 +3723,6 @@ function SalesPortal() {
                     <span className="mt-1 block text-xs text-slate-600">Áp dụng thêm hệ số 2.00× đơn giá chuẩn.</span>
                   </label>
                 </div>
-                {quotationType === "MOCKUP" && <p role="note" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                  Ghi chú khách sẽ tự động thêm: “{MOCKUP_CUSTOMER_NOTE}”. Hệ số hàng mẫu được nhân vào hệ số từng dòng và đi qua quy tắc duyệt giá hiện tại.
-                </p>}
               </fieldset>
             </div>
             </div>
@@ -2355,21 +3731,216 @@ function SalesPortal() {
               <h2 className="sm:col-span-2 text-base font-semibold text-slate-900">Sản phẩm và hạng mục</h2>
               <section className="sm:col-span-2 rounded-2xl border border-sky-100 bg-sky-50/30 p-4 md:p-5">
               <div className="grid gap-5 sm:grid-cols-2">
-              <label className="text-sm font-medium sm:col-span-2">Dòng sản phẩm<RequiredMark/>
-                <select required value={productCategory} onChange={(e) => changeProductCategory(e.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${productCategory ? "text-slate-900" : "text-slate-400"}`}>
-                  <option value="" disabled hidden>{catalogProfilesLoading ? "Đang tải sản phẩm…" : "Chọn dòng sản phẩm"}</option>{Object.entries(TDSW_RUNTIME_CATEGORY_LABELS).map(([category, label]) => <option key={category} value={category}>{category === "OUTDOOR_WALL" ? "Vách / trần ngoài trời (Thermo)" : label}</option>)}
-                </select>
-              </label>
-              {catalogProfilesError && <p role="alert" className="sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{catalogProfilesError}</p>}
-              {!catalogProfilesLoading && !catalogProfilesError && catalogProfiles.length === 0 && <p role="status" className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Nhóm này chưa có cấu hình giá. Vui lòng liên hệ Phòng Báo giá để cập nhật.</p>}
-              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5" role="group" aria-label="Chế độ nhập quy cách">
+              <div className="sm:col-span-2">
+                <h3 className="text-sm font-semibold">Sản phẩm & chủng loại</h3>
+                <div className="mt-3 grid items-start gap-3 sm:grid-cols-2">
+                  <label className="text-sm font-medium">Chủng loại<RequiredMark/>
+                    <select value={salesProductDirection || (productCategory.startsWith("INDOOR_") ? "INDOOR"
+                      : productCategory.startsWith("OUTDOOR_") ? "OUTDOOR"
+                        : productCategory ? "STRUCTURAL" : "")}
+                      onChange={(event) => changeSalesProductDirection(event.target.value as "INDOOR" | "OUTDOOR" | "STRUCTURAL" | "")}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                      <option value="" disabled hidden>Chọn chủng loại</option>
+                      <option value="INDOOR">Interior · Trong nhà</option>
+                      <option value="OUTDOOR">Outdoor · Ngoài nhà</option>
+                      {editingRfqId !== null && salesProductDirection === "STRUCTURAL" && <option value="STRUCTURAL">Cấu kiện gỗ</option>}
+                    </select>
+                  </label>
+                  {(salesProductDirection === "INDOOR" || salesProductDirection === "OUTDOOR"
+                    || (editingRfqId !== null && WORKBOOK_SPECIFICATION_CATEGORIES.has(productCategory))) && <label className="text-sm font-medium">Sản phẩm<RequiredMark/>
+                    {specificationProductNames.length === 1
+                      ? <SingleChoiceValue value={specificationProductNames[0]}/>
+                      : <select value={selectedSpecificationProductName} onChange={(event) => chooseTdswProductName(event.target.value)}
+                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                          <option value="" disabled hidden>Chọn sản phẩm</option>
+                          {specificationProductNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                        </select>}
+                  </label>}
+                  {salesProductDirection === "STRUCTURAL" && <label className="text-sm font-medium">Sản phẩm<RequiredMark/><HelpTooltip className="ml-1" text="Chọn dòng sản phẩm để tải cấu hình và kích thước có giá."/>
+                    <select value={productCategory} onChange={(event) => changeProductCategory(event.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                      <option value="">—</option>
+                      {structuralCategoryOptions.map(([category, label]) => <option key={category} value={category}>{label}</option>)}
+                    </select>
+                  </label>}
+                </div>
+                {!databaseSpecificationSelectionRequired && catalogProfilesLoading && <p role="status" className="mt-3 text-sm text-slate-500">Đang tải danh mục sản phẩm…</p>}
+              </div>
+              {!databaseSpecificationSelectionRequired && catalogProfilesError && <p role="alert" className="sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{catalogProfilesError}</p>}
+              {!databaseSpecificationSelectionRequired && !catalogProfilesLoading && !catalogProfilesError && catalogProfiles.length === 0 && <p role="status" className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Nhóm này chưa có cấu hình giá. Vui lòng liên hệ Phòng Báo giá để cập nhật.</p>}
+              {databaseSpecificationSelectionRequired && <section className="sm:col-span-2 rounded-xl border border-sky-100 bg-sky-50/30 p-4">
+                {catalogProfilesLoading && <p role="status" className="mb-3 text-sm text-slate-500">Đang tải danh mục sản phẩm…</p>}
+                {catalogProfilesError && <p role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{catalogProfilesError}</p>}
+                {!catalogProfilesLoading && !catalogProfilesError && productSpecifications.length === 0 && <p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Danh mục quy cách chưa có dữ liệu.</p>}
+                {specificationDimensionsResolved && databaseFinishingOptions.length === 0
+                  && <p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa có bảng giá cho quy cách đã chọn.</p>}
+                <label className="block text-sm font-semibold"><span className="inline-flex items-center gap-1">Mã quy cách<RequiredMark/><HelpTooltip className="ml-1" text="Chọn đúng mã sản phẩm trong danh mục quy cách đã lưu trong database."/></span>
+                  {specificationCodeProfiles.length === 1
+                    ? <SingleChoiceValue value={specificationCodeProfiles[0].productCode}/>
+                    : specificationCodeProfiles.length > 1
+                      ? <select aria-label="Mã quy cách" value={selectedSpecificationAnchor?.productCode ?? ""} onChange={(event) => {
+                          const specification = specificationCodeProfiles.find((entry) => entry.productCode === event.target.value);
+                          if (!specification) return;
+                          setSelectedSpecificationCode(specification.productCode);
+                          clearSelectedSpecificationDimensions();
+                          setSelectedSpecificationWoodMaterial("");
+                          setSelectedSpecificationFinishLayer("");
+                          setMockupTreatments([]);
+                          setMockupSurfaces([]);
+                          setMockupApplications([]);
+                          setProductCategory(specification.productCategory);
+                          setProductFamily(specification.productCategory);
+                          setSelectedProfileCode("");
+                          setSelectedTreatment("");
+                          setSelectedSurfaceFinish("");
+                          setSelectedProductApplication("");
+                          setThicknessMm("");
+                          setWidthMm("");
+                          setLengthMm("");
+                          setResult(null);
+                          setCalculatedSignature("");
+                          setCalculatedInputSignature("");
+                        }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-slate-900">
+                        <option value="" disabled hidden>Chọn mã quy cách</option>
+                        {specificationCodeProfiles.map((specification) => <option key={specification.productCode} value={specification.productCode}>
+                          {specification.productCode}
+                        </option>)}
+                      </select>
+                      : <p className="mt-1.5 rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500">Chưa có mã quy cách trong danh mục.</p>}
+                </label>
+                {selectedSpecificationImageProfiles[0] && <div className="mt-3 flex min-h-20 w-full max-w-md items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-2">
+                  {selectedSpecificationImageProfiles[0].imageSrc
+                    ? <img src={selectedSpecificationImageProfiles[0].imageSrc} alt={`Profile ${specificationImageLabel(selectedSpecificationImageProfiles[0])}`} className="max-h-40 w-full object-contain"/>
+                    : <span className="text-xs text-slate-500">Chưa có ảnh</span>}
+                </div>}
+                {selectedSpecificationImageProfiles.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Chủng loại gỗ<RequiredMark/><HelpTooltip text="Danh sách được lọc theo profile đã chọn."/></span>
+                    {selectedWoodMaterials.length === 1
+                      ? <SingleChoiceValue value={selectedWoodMaterials[0]}/>
+                      : selectedWoodMaterials.length > 1
+                        ? <select value={effectiveSpecificationWoodMaterial ?? ""} onChange={(event) => {
+                            setSelectedSpecificationWoodMaterial(event.target.value);
+                            setSelectedSpecificationFinishLayer("");
+                            clearSelectedSpecificationDimensions();
+                            setSelectedTreatment("");
+                            setSelectedSurfaceFinish("");
+                            setSelectedProductApplication("");
+                            setMockupTreatments([]);
+                            setMockupSurfaces([]);
+                            setMockupApplications([]);
+                          }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                            <option value="" disabled hidden>Chọn chủng loại gỗ</option>
+                            {selectedWoodMaterials.map((material) => <option key={material} value={material}>{material}</option>)}
+                          </select>
+                        : <span className="mt-1.5 block text-sm text-slate-500">Chưa có lựa chọn chủng loại gỗ.</span>}
+                  </label>
+                  {effectiveSpecificationWoodMaterial && <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Lớp phủ hoàn thiện<RequiredMark/><HelpTooltip text="Danh sách được lọc theo profile và chủng loại gỗ."/></span>
+                    {selectedFinishLayers.length === 1
+                      ? <SingleChoiceValue value={selectedFinishLayers[0]}/>
+                      : selectedFinishLayers.length > 1
+                        ? <select value={effectiveSpecificationFinishLayer ?? ""} onChange={(event) => {
+                            setSelectedSpecificationFinishLayer(event.target.value);
+                            clearSelectedSpecificationDimensions();
+                            setSelectedTreatment("");
+                            setSelectedSurfaceFinish("");
+                            setSelectedProductApplication("");
+                            setMockupTreatments([]);
+                            setMockupSurfaces([]);
+                            setMockupApplications([]);
+                          }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                            <option value="" disabled hidden>Chọn lớp phủ hoàn thiện</option>
+                            {selectedFinishLayers.map((layer) => <option key={layer} value={layer}>{layer}</option>)}
+                          </select>
+                        : <span className="mt-1.5 block text-sm text-slate-500">Chưa có lựa chọn lớp phủ.</span>}
+                  </label>}
+                </div>}
+                {effectiveSpecificationFinishLayer && <fieldset className="mt-4 rounded-xl border border-slate-200 bg-white p-3">
+                  <legend className="px-1 text-sm font-semibold">Quy cách</legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <SpecificationChoiceField label="Độ dày (mm)" options={specificationThicknessChoices}
+                      value={effectiveSpecificationThickness} placeholder="Chọn độ dày"
+                      onChange={(value) => {
+                        setSelectedSpecificationThickness(value);
+                        setSelectedSpecificationFinishedWidth("");
+                        setSelectedSpecificationOverallWidth("");
+                        setSelectedSpecificationLength("");
+                        setSelectedSurfaceFinish("");
+                        setMockupTreatments([]);
+                        setMockupSurfaces([]);
+                        setMockupApplications([]);
+                        setResult(null);
+                        setCalculatedSignature("");
+                      }}/>
+                    {thicknessSelectionResolved && <SpecificationChoiceField label="Mặt rộng (mm)"
+                      options={specificationFinishedWidthChoices} value={effectiveSpecificationFinishedWidth}
+                      placeholder="Chọn mặt rộng" onChange={(value) => {
+                        setSelectedSpecificationFinishedWidth(value);
+                        setSelectedSpecificationOverallWidth("");
+                        setSelectedSpecificationLength("");
+                        setSelectedSurfaceFinish("");
+                        setMockupTreatments([]);
+                        setMockupSurfaces([]);
+                        setMockupApplications([]);
+                        setResult(null);
+                        setCalculatedSignature("");
+                      }}/>}
+                    {finishedWidthSelectionResolved && <SpecificationChoiceField label="Chiều rộng (mm)"
+                      options={specificationOverallWidthChoices} value={effectiveSpecificationOverallWidth}
+                      placeholder="Chọn chiều rộng" onChange={(value) => {
+                        setSelectedSpecificationOverallWidth(value);
+                        setSelectedSpecificationLength("");
+                        setSelectedSurfaceFinish("");
+                        setMockupTreatments([]);
+                        setMockupSurfaces([]);
+                        setMockupApplications([]);
+                        setResult(null);
+                        setCalculatedSignature("");
+                      }}/>}
+                    {overallWidthSelectionResolved && <SpecificationChoiceField label="Chiều dài (m)"
+                      options={specificationLengthChoices} value={effectiveSpecificationLength}
+                      onChange={(value) => {
+                        setSelectedSpecificationLength(value);
+                        setSelectedSurfaceFinish("");
+                        setMockupTreatments([]);
+                        setMockupSurfaces([]);
+                        setMockupApplications([]);
+                        setResult(null);
+                        setCalculatedSignature("");
+                      }}/>}
+                  </div>
+                </fieldset>}
+                {newQuotationDemoMode && effectiveSpecificationFinishLayer && specificationDimensionsResolved && <GroupedMultiSelectPopover
+                  treatments={TDSW_MOCK_TREATMENT_CHOICES}
+                  surfaces={TDSW_MOCK_SURFACE_CHOICES}
+                  applications={TDSW_MOCK_APPLICATION_CHOICES}
+                  selectedTreatments={mockupTreatments}
+                  selectedSurfaces={mockupSurfaces}
+                  selectedApplications={mockupApplications}
+                  onToggleTreatment={(choice) => setMockupTreatments((items) => toggleMockupChoice(items, choice))}
+                  onToggleSurface={(choice) => setMockupSurfaces((items) => toggleMockupChoice(items, choice))}
+                  onToggleApplication={(choice) => setMockupApplications((items) => toggleMockupChoice(items, choice))}
+                  onClear={() => {
+                    setMockupTreatments([]);
+                    setMockupSurfaces([]);
+                    setMockupApplications([]);
+                  }}/>}
+              </section>}
+              {productCategory && !WORKBOOK_SPECIFICATION_CATEGORIES.has(productCategory) && <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3">
+                <p className="mb-3 text-sm font-semibold">Ảnh minh họa nhóm · {salesDisplayCategory(productCategory)}</p>
+                <ProductReferenceGallery productCategory={productCategory}
+                  representativeProductCode={primaryRepresentativeProfile.productCode}
+                  representativeImageLabel={primaryRepresentativeProfile.label}
+                  representativeImageIsExact={primaryRepresentativeProfile.isExact}/>
+                <p className="mt-2 text-xs text-slate-500">Ảnh minh họa nhóm sản phẩm, không thay thế bản vẽ hoặc xác nhận cấu hình kỹ thuật.</p>
+              </div>}
+              {!databaseSpecificationSelectionRequired && <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5" role="group" aria-label="Chế độ nhập quy cách">
                 <div className="grid grid-cols-2 gap-1.5">
                   <button type="button" aria-pressed={inputMode === "STANDARD"} onClick={() => changeInputMode("STANDARD")} className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${inputMode === "STANDARD" ? "bg-white text-tdh-800 shadow-sm" : "text-slate-600 hover:bg-white/70"}`}>⚡ Quy cách tiêu chuẩn</button>
                   <button type="button" aria-pressed={inputMode === "CUSTOM"} onClick={() => changeInputMode("CUSTOM")} className={`rounded-lg px-3 py-2.5 text-sm font-semibold ${inputMode === "CUSTOM" ? "bg-white text-tdh-800 shadow-sm" : "text-slate-600 hover:bg-white/70"}`}>🛠️ Tùy chỉnh quy cách</button>
                 </div>
-              </div>
-              {inputMode === "STANDARD" ? <>
-              {availableWoodChoices.length > 1 && <label className="text-sm font-medium">Loại gỗ mặt<RequiredMark/>
+              </div>}
+              {!databaseSpecificationSelectionRequired && (inputMode === "STANDARD" ? <>
+              {!databaseSpecificationSelectionRequired && availableWoodChoices.length > 1 && <label className="text-sm font-medium">Loại gỗ mặt<RequiredMark/>
                 <select value={selectorWoodSpecies} disabled={profilesLoading || availableWoodChoices.length === 0} onChange={(event) => {
                   setSelectorWoodSpecies(event.target.value);
                   setSelectorStructure(""); setSelectorCoreMaterial(""); setSelectorConstructionVariant(""); setSelectorThermalProcess("");
@@ -2378,7 +3949,7 @@ function SalesPortal() {
                 }} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectorWoodSpecies ? "text-slate-900" : "text-slate-400"}`}><option value="" disabled hidden>Chọn gỗ mặt</option>{availableWoodChoices.map((wood) => <option key={wood.value} value={wood.value}>{wood.label}</option>)}</select>
                 {unknownWoodProfile && <FieldHint text={unspecifiedWoodNote(unknownWoodProfile) ?? "Cần xác nhận loài gỗ với Kỹ thuật."} />}
               </label>}
-              {availableStructures.length > 1 && <label className="text-sm font-medium">Kết cấu ván<RequiredMark/>
+              {!databaseSpecificationSelectionRequired && availableStructures.length > 1 && <label className="text-sm font-medium">Kết cấu ván<RequiredMark/>
                 <select value={selectorStructure || (availableStructures.length === 1 ? availableStructures[0] : "")} disabled={!effectiveWoodSpecies || availableStructures.length === 0} onChange={(event) => {
                   setSelectorStructure(event.target.value);
                   setSelectorCoreMaterial(""); setSelectorConstructionVariant(""); setSelectorThermalProcess("");
@@ -2388,7 +3959,7 @@ function SalesPortal() {
                   <option value="" disabled hidden>Chọn kết cấu</option>{availableStructures.map((structure) => <option key={structure} value={structure}>{structureChoiceLabel(structure)}</option>)}
                 </select>
               </label>}
-              {effectiveStructure && hasSelectableCore && availableCoreMaterials.length > 1 && <label className="text-sm font-medium">Lớp nền / cốt gỗ<RequiredMark/>
+              {!databaseSpecificationSelectionRequired && effectiveStructure && hasSelectableCore && availableCoreMaterials.length > 1 && <label className="text-sm font-medium">Lớp nền / cốt gỗ<RequiredMark/>
                 <select value={selectorCoreMaterial} disabled={!effectiveStructure} onChange={(event) => {
                   setSelectorCoreMaterial(event.target.value);
                   setSelectorConstructionVariant(""); setSelectorThermalProcess("");
@@ -2399,7 +3970,7 @@ function SalesPortal() {
                 </select>
                 {/* <FieldHint text="Chọn lớp gỗ nằm bên dưới bề mặt." /> */}
               </label>}
-              {availableConstructionVariants.length > 1 && <label className="text-sm font-medium">Kiểu ghép<RequiredMark/>
+              {!databaseSpecificationSelectionRequired && availableConstructionVariants.length > 1 && <label className="text-sm font-medium">Kiểu ghép<RequiredMark/>
                 <select value={selectorConstructionVariant} onChange={(event) => {
                   setSelectorConstructionVariant(event.target.value as ProfileConstructionVariant);
                   setSelectorThermalProcess("");
@@ -2409,7 +3980,7 @@ function SalesPortal() {
                   <option value="" disabled hidden>Chọn kiểu ghép</option>{availableConstructionVariants.map((variant) => <option key={variant} value={variant}>{profileConstructionVariantLabel(variant)}</option>)}
                 </select>
               </label>}
-              {thermalProcessOptions.length > 1 && <label className="text-sm font-medium">Xử lý Thermo<RequiredMark/><FieldHint text="Nếu khách không nêu rõ S/D, xác nhận lựa chọn với Kỹ thuật." />
+              {!databaseSpecificationSelectionRequired && thermalProcessOptions.length > 1 && <label className="text-sm font-medium">Xử lý Thermo<RequiredMark/><FieldHint text="Nếu khách không nêu rõ S/D, xác nhận lựa chọn với Kỹ thuật." />
                 <select value={selectorThermalProcess} onChange={(event) => {
                   setSelectorThermalProcess(event.target.value);
                   setFirstFinishingOption("");
@@ -2419,29 +3990,44 @@ function SalesPortal() {
                 </select>
               </label>}
               <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
-                <label className="text-sm font-medium">Độ dày (mm)<RequiredMark/>
-                  <select value={selectedProfile?.thicknessMm ?? effectiveThickness ?? ""} disabled={standardThicknessOptions.length === 0} onChange={(event) => changeStandardThickness(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.thicknessMm ?? effectiveThickness ? "text-slate-900" : "text-slate-400"}`}>
-                    <option value="" disabled hidden>Chọn độ dày</option>{standardThicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}
-                  </select>
+                <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Độ dày (mm)<RequiredMark/><HelpTooltip text="Kích thước theo hồ sơ giá được liên kết với profile."/></span>
+                  {standardThicknessOptions.length === 1
+                    ? <SingleChoiceValue value={formatDimensionMm(standardThicknessOptions[0])}/>
+                    : <select value={selectedProfile?.thicknessMm ?? effectiveThickness ?? ""} disabled={standardThicknessOptions.length === 0} onChange={(event) => changeStandardThickness(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.thicknessMm ?? effectiveThickness ? "text-slate-900" : "text-slate-400"}`}>
+                        <option value="">—</option>{standardThicknessOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}
+                      </select>}
                 </label>
-                <label className="text-sm font-medium">Bản rộng (mm)<RequiredMark/>
-                  <select value={selectedProfile?.widthMm ?? effectiveWidth ?? ""} disabled={standardWidthOptions.length === 0} onChange={(event) => changeStandardWidth(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.widthMm ?? effectiveWidth ? "text-slate-900" : "text-slate-400"}`}>
-                    <option value="" disabled hidden>Chọn bản rộng</option>{standardWidthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}
-                  </select>
+                <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Mặt rộng (mm)<RequiredMark/><HelpTooltip text="Mặt rộng dùng trong hồ sơ tính giá; có thể khác với chiều rộng tổng thể trên bảng quy cách."/></span>
+                  {standardWidthOptions.length === 1
+                    ? <SingleChoiceValue value={formatDimensionMm(standardWidthOptions[0])}/>
+                    : <select value={selectedProfile?.widthMm ?? effectiveWidth ?? ""} disabled={standardWidthOptions.length === 0} onChange={(event) => changeStandardWidth(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${selectedProfile?.widthMm ?? effectiveWidth ? "text-slate-900" : "text-slate-400"}`}>
+                        <option value="">—</option>{standardWidthOptions.map((value) => <option key={value} value={value}>{formatDimensionMm(value)}</option>)}
+                      </select>}
                   {primaryBlankWidthHint && <span className="mt-1 block text-xs font-normal text-slate-500">{primaryBlankWidthHint}</span>}
                 </label>
-                <label className="text-sm font-medium">Chiều dài (mm)<RequiredMark/>
-                  <select value={selectedProfile ? (selectedProfile.lengthMm === null ? "__PER_UNIT__" : String(selectedProfile.lengthMm)) : effectiveLengthOption} disabled={standardLengthOptions.length === 0} onChange={(event) => changeStandardLength(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${effectiveLengthOption ? "text-slate-900" : "text-slate-400"}`}>
-                    <option value="" disabled hidden>Chọn chiều dài nếu sản phẩm có</option>{standardLengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${salesQuantityUnitLabel(selectedProfile?.unit ?? standardLengthUnit) || "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}
-                  </select>
+                <label className="text-sm font-medium"><span className="inline-flex items-center gap-1">Chiều dài (mm)<RequiredMark/><HelpTooltip text="Chọn chiều dài phù hợp với yêu cầu khách hàng."/></span>
+                  {standardLengthOptions.length === 1
+                    ? <SingleChoiceValue value={standardLengthOptions[0] === null ? `Theo ${salesQuantityUnitLabel(selectedProfile?.unit ?? standardLengthUnit) || "đơn vị sản phẩm"}` : formatDimensionMm(standardLengthOptions[0])}/>
+                    : <select value={selectedProfile ? (selectedProfile.lengthMm === null ? "__PER_UNIT__" : String(selectedProfile.lengthMm)) : effectiveLengthOption} disabled={standardLengthOptions.length === 0} onChange={(event) => changeStandardLength(event.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${effectiveLengthOption ? "text-slate-900" : "text-slate-400"}`}>
+                        <option value="">—</option>{standardLengthOptions.map((value) => <option key={value ?? "PER_UNIT"} value={value ?? "__PER_UNIT__"}>{value === null ? `Theo ${salesQuantityUnitLabel(selectedProfile?.unit ?? standardLengthUnit) || "đơn vị sản phẩm"}` : formatDimensionMm(value)}</option>)}
+                      </select>}
                   {primaryLengthHint && <span role="note" className="mt-1 block text-xs font-normal text-slate-500">{primaryLengthHint}</span>}
                 </label>
               </div>
               {/* <p role="note" className="sm:col-span-2 text-xs text-slate-500">Chọn đúng kích thước khách yêu cầu.<FieldHint text="Tên sản phẩm và kích thước khách yêu cầu khác nhau, xác nhận trước khi tính giá." /></p> */}
               {firstFinishingOption && selectedDimensionGroup && matchingFinishProfiles(selectedDimensionGroup.profiles, firstFinishingOption).length > 1 && <div className="block text-sm font-medium sm:col-span-2">Phương án khác cùng quy cách<FieldHint text="Chỉ đổi phương án khi khách yêu cầu đúng cấu tạo, lớp nền hoặc mã hàng."/><select aria-label="Phương án khác cùng quy cách" value={selectedProfile?.profileCode ?? ""} onChange={(event) => { const profile = matchingFinishProfiles(selectedDimensionGroup.profiles, firstFinishingOption).find((candidate) => candidate.profileCode === event.target.value); if (profile) chooseCompatibleProfile([profile]); }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-slate-900">{matchingFinishProfiles(selectedDimensionGroup.profiles, firstFinishingOption).map((profile, _, variants) => <option key={profile.profileCode} value={profile.profileCode}>{profileVariantLabel(profile, variants)}</option>)}</select></div>}
               {selectedDimensionGroup && matchingFinishProfiles(selectedDimensionGroup.profiles, firstFinishingOption).length === 0 && <p role="status" className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Quy cách này chưa có profile cho lựa chọn hoàn thiện đang chọn. Chọn kiểu hoàn thiện khác hoặc yêu cầu Phòng Báo giá cấu hình; hệ thống sẽ không tự đổi sang chiều dài khác.</p>}
-              {profilesError && <p role="alert" className="sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{profilesError}</p>}
-              {!profilesLoading && productProfiles.length === 0 && <p role="status" className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Sản phẩm chưa được cấu hình giá sản xuất. Vui lòng liên hệ Phòng Báo giá.</p>}
+              {selectedProfile && <p role="status" className={`sm:col-span-2 rounded-xl border p-3 text-sm ${selectedProfile.isConfigured ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                {newQuotationDemoMode
+                  ? `Đã chọn cấu hình ${selectedProfile.catalogProductCode ?? selectedProfile.profileCode}; báo giá mới sẽ dùng giá minh họa demo, không phụ thuộc dữ liệu giá thật.`
+                  : selectedProfile.isConfigured
+                  ? `Đã có dữ liệu giá cho ${selectedProfile.catalogProductCode ?? selectedProfile.profileCode}; có thể tính theo quy cách và hoàn thiện đã chọn.`
+                  : `Chưa có đủ dữ liệu để tính ${selectedProfile.catalogProductCode ?? selectedProfile.profileCode}. Hệ thống sẽ không ước giá; Phòng Báo giá/Kỹ thuật cần bổ sung dữ liệu.`}
+              </p>}
+              {/* {profilesError && <p role="alert" className="sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{profilesError}</p>}
+              {!profilesLoading && productProfiles.length === 0 && <p role="status" className={`sm:col-span-2 rounded-xl border p-3 text-sm ${newQuotationDemoMode ? "border-violet-200 bg-violet-50 text-violet-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                {newQuotationDemoMode ? "Chế độ demo vẫn cho phép kiểm thử luồng tạo và duyệt dù chưa có dữ liệu giá thật." : "Sản phẩm chưa được cấu hình giá sản xuất. Vui lòng liên hệ Phòng Báo giá."}
+              </p>} */}
               </> : <>
               {customWoodChoices.length > 1 && <label className="text-sm font-medium">Loại gỗ mặt<RequiredMark/>
                 <select required value={woodFaceType} onChange={(e) => { const wood = e.target.value; setWoodFaceType(wood); setSpecType(""); setSelectorCoreMaterial(""); setSelectorThermalProcess(""); }} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${woodFaceType ? "text-slate-900" : "text-slate-400"}`}>
@@ -2463,27 +4049,69 @@ function SalesPortal() {
                   <option value="" disabled hidden>Chọn kiểu Thermo</option>{customThermalOptions.map((process) => <option key={process} value={process}>{profileThermalLabel(process)}</option>)}
                 </select>
               </label>}
-              <div className="grid grid-cols-3 gap-3 sm:col-span-2">
+              <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
                 <label className="text-sm font-medium">Độ dày (mm)<RequiredMark/><input required min="1" step="0.1" type="number" value={thicknessMm} onChange={(event) => { setThicknessMm(event.target.value); if (specType === "SOLID") setSolidThicknessM(String(Number(event.target.value) / 1000)); }} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" /></label>
-                <label className="text-sm font-medium">Bản rộng (mm)<RequiredMark/><input required min="1" step="0.1" type="number" value={widthMm} onChange={(event) => setWidthMm(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" />{primaryBlankWidthHint && <span className="mt-1 block text-xs font-normal text-slate-500">{primaryBlankWidthHint}</span>}</label>
+                <label className="text-sm font-medium">Mặt rộng (mm)<RequiredMark/><input required min="1" step="0.1" type="number" value={widthMm} onChange={(event) => setWidthMm(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" />{primaryBlankWidthHint && <span className="mt-1 block text-xs font-normal text-slate-500">{primaryBlankWidthHint}</span>}</label>
                 <label className="text-sm font-medium">Chiều dài (mm)<RequiredMark/><input required min="1" step="0.1" type="number" value={lengthMm} onChange={(event) => setLengthMm(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3" />{primaryLengthHint && <span role="note" className="mt-1 block text-xs font-normal text-slate-500">Gợi ý: {primaryLengthHint}</span>}</label>
               </div>
               {productCategory !== "GLT" && <div className="sm:col-span-2 rounded-xl bg-orange-50 p-3 text-sm text-slate-700">
                 <span>Diện tích/thanh: {formatCompactNumber(areaPerBoardSqm, 4)} m²</span><span className="mx-3">·</span><span>Số thanh dự kiến: {formatCompactNumber(estimatedBoardCount, 0)}</span><span className="mx-3">·</span><span>Gỗ tinh: {formatCompactNumber(netWoodVolumeM3, 4)} m³</span>
               </div>}
               <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Phạm vi quy cách · Dày {customGuardrails.thicknessMm?.min ?? "—"}–{customGuardrails.thicknessMm?.max ?? "—"} mm (bước {customGuardrails.thicknessMm?.steps.join("/") || "—"}) · Rộng {customGuardrails.widthMm?.min ?? "—"}–{customGuardrails.widthMm?.max ?? "—"} mm (bước {customGuardrails.widthMm?.steps.join("/") || "—"}) · Dài {customGuardrails.lengthMm?.min ?? "—"}–{customGuardrails.lengthMm?.max ?? "—"} mm (bước {customGuardrails.lengthMm?.steps.join("/") || "—"})</div>
-              {physicsWarning && <p role="alert" className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Bản rộng từ 140 mm: khuyến nghị cấu trúc 3 lớp để hạn chế cong vênh.</p>}
-              </>}
-              {productCategory && <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3">
-                <p className="mb-3 text-sm font-semibold">Nhóm sản phẩm · {salesDisplayCategory(productCategory)}</p>
-                <ProductReferenceGallery productCategory={productCategory}
-                  representativeProductCode={primaryRepresentativeProfile.productCode}
-                  representativeImageLabel={primaryRepresentativeProfile.label}
-                  representativeImageIsExact={primaryRepresentativeProfile.isExact}/>
-              </div>}
+              {physicsWarning && <p role="alert" className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Mặt rộng từ 140 mm: khuyến nghị cấu trúc 3 lớp để hạn chế cong vênh.</p>}
+              </>)}
               </div>
               </section>
               <section className="sm:col-span-2 rounded-2xl border border-emerald-100 bg-emerald-50/30 p-4 md:p-5">
+              {databaseSpecificationSelectionRequired && <div className="grid gap-3 sm:grid-cols-2">
+                <h3 className="sm:col-span-2 text-sm font-semibold text-slate-900">Hoàn thiện áp dụng cho báo giá</h3>
+                {specificationDimensionsResolved && databaseFinishingOptions.length > 0 && <label className="block text-sm font-medium sm:col-span-2">
+                  <span className="inline-flex items-center gap-1">Phương án có bảng giá<RequiredMark/><HelpTooltip className="ml-1" text="Chọn giữa giá ván mộc và giá sơn hoàn thiện theo đúng phương án có trong database."/></span>
+                  {databaseFinishingOptions.length === 1
+                    ? <SingleChoiceValue value={finishingOptionLabel(databaseFinishingOptions[0])}/>
+                    : <select aria-label="Phương án có bảng giá" value={effectiveDatabaseFinishingOption ?? ""}
+                        onChange={(event) => {
+                          const option = databaseFinishingOptions.find((candidate) => candidate === event.target.value);
+                          if (!option) return;
+                          setSelectedSpecificationFinishingOption(option);
+                          setResult(null);
+                          setSavedRfq(null);
+                          setCalculatedSignature("");
+                          setCalculatedInputSignature("");
+                        }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                        <option value="" disabled hidden></option>
+                        {databaseFinishingOptions.map((option) => <option key={option} value={option}>
+                          {finishingOptionLabel(option)}
+                        </option>)}
+                      </select>}
+                </label>}
+                {supportedTreatmentOptions.length > 0 && <label className="block text-sm font-medium">Hoàn thiện · Xử lý<RequiredMark/>
+                  {supportedTreatmentOptions.length === 1
+                    ? <SingleChoiceValue value={supportedTreatmentOptions[0]}/>
+                    : <select value={effectiveTreatment} disabled={!selectedSpecification}
+                        onChange={(event) => {
+                          setSelectedTreatment(event.target.value);
+                          setResult(null);
+                          setCalculatedSignature("");
+                        }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 disabled:text-slate-500">
+                        <option value="">Chọn phương án xử lý</option>
+                        {supportedTreatmentOptions.map((option) => <option key={option} value={option}>{tdswTreatmentDisplayLabel(option)}</option>)}
+                      </select>}
+                </label>}
+                {selectedSurfaceOptions.length > 0 && <label className="block text-sm font-medium">Hoàn thiện · Bề mặt
+                  {selectedSurfaceOptions.length === 1
+                    ? <SingleChoiceValue value={selectedSurfaceOptions[0]}/>
+                    : <select value={effectiveSurfaceFinish ?? ""} disabled={!selectedSpecification || selectedSurfaceOptions.length === 0}
+                        onChange={(event) => {
+                          setSelectedSurfaceFinish(event.target.value);
+                          setResult(null);
+                          setCalculatedSignature("");
+                        }} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 disabled:text-slate-500">
+                        {selectedSurfaceOptions.map((surface) => <option key={surface} value={surface}>{surface}</option>)}
+                      </select>}
+                </label>}
+              </div>}
+              {!databaseSpecificationSelectionRequired && <>
               <h3 className="mb-4 text-base font-semibold text-slate-900">Hoàn thiện, hệ sơn và vật tư phụ</h3>
               {inputMode === "CUSTOM" && <label className="mb-4 block max-w-md text-sm font-medium">Hệ sơn
                 <select value={finishType || uniqueAvailableFinish} onChange={(e) => setFinishType(e.target.value)} className={`mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 ${finishType || uniqueAvailableFinish ? "text-slate-900" : "text-slate-400"}`}>
@@ -2491,13 +4119,22 @@ function SalesPortal() {
                 </select>
               </label>}
               <fieldset className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3">
-                <legend className="px-1 text-sm font-semibold">Hoàn thiện sản phẩm<RequiredMark/></legend>
-                <div className="grid gap-2 sm:grid-cols-3">{([
-                  ["UNFINISHED", "Ván mộc (chưa sơn)", "Không tính chi phí sơn"],
-                  ["FINISHED", "Sơn hoàn thiện", ""],
-                  ["FINISHED_WITH_ACCESSORIES", "Sơn + VTP", "Chọn thêm gói thi công"],
-                ] as const).map(([value, label, hint]) => <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm ${firstFinishingOption === value ? "border-tdh-300 bg-tdh-50" : "border-slate-200"}`}><input type="radio" name="primary-finishing" value={value} checked={firstFinishingOption === value} disabled={matchingFinishProfiles(selectedDimensionGroup?.profiles ?? dimensionProfiles, value).length === 0} onChange={() => changePrimaryFinishing(value)} className="mt-1"/><span><span className="block font-medium">{label}</span><span className="text-xs text-slate-500">{hint}</span></span></label>)}</div>
-                {!firstFinishingOption && <p className="mt-2 text-xs text-amber-800">Chọn sơn hoàn thiện hoặc ván mộc trước khi tính giá.</p>}
+                <legend className="inline-flex items-center gap-1 px-1 text-sm font-semibold">Hoàn thiện sản phẩm<RequiredMark/><HelpTooltip text="Chọn có sơn hoàn thiện hay chưa bao gồm sơn."/></legend>
+                {primaryFinishingOptions.length === 1
+                  ? <SingleChoiceValue value={primaryFinishingOptions[0] === "UNFINISHED" ? "Chưa bao gồm sơn" : primaryFinishingOptions[0] === "FINISHED" ? "Có sơn hoàn thiện" : "Có sơn + vật tư phụ"}/>
+                  : <label className="block text-sm font-medium">
+                      <select value={effectiveFirstFinishingOption ?? ""} disabled={!selectedProfile && !selectedDimensionGroup}
+                        onChange={(event) => changePrimaryFinishing(event.target.value as AdditionalQuoteItem["finishingOption"])}
+                        className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                        <option value="">—</option>
+                        {([
+                          ["UNFINISHED", "Chưa bao gồm sơn"],
+                          ["FINISHED", "Có sơn hoàn thiện"],
+                          ["FINISHED_WITH_ACCESSORIES", "Có sơn + vật tư phụ"],
+                        ] as const).map(([value, label]) => <option key={value} value={value}
+                          disabled={!primaryFinishingOptions.includes(value)}>{label}</option>)}
+                      </select>
+                    </label>}
                 {firstFinishingOption === "FINISHED_WITH_ACCESSORIES" && <div className="mt-3 space-y-3">
                   <label className="inline-flex items-start gap-2 text-sm font-medium">
                     <input type="checkbox" checked={coastalEnvironment} onChange={(event) => setCoastalEnvironment(event.target.checked)} className="mt-1"/>
@@ -2508,9 +4145,15 @@ function SalesPortal() {
                 </div>}
                 {firstFinishingOption === "FINISHED_WITH_ACCESSORIES" && subFramePackage === "NONE" && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700">Chọn một gói VTP để tiếp tục.</p>}
               </fieldset>
+              </>}
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium">{primaryQuantityPresentation.label}<RequiredMark/>
-                <input required min={primaryQuantityPresentation.min} step={primaryQuantityPresentation.step} type="number" value={areaSqm} onChange={(e) => setAreaSqm(e.target.value)} className="mt-2 w-full max-w-[10rem] rounded-xl border border-slate-300 px-3 py-3" />
+              <label className="block text-sm font-medium">Số lượng<RequiredMark/>
+                <QuantityInputGroup quantity={areaSqm} unit={primaryQuantityUnit}
+                  units={[primaryQuantityUnit]}
+                  step={primaryQuantityPresentation.step}
+                  unitDisabled
+                  onQuantityChange={setAreaSqm}
+                  onUnitChange={() => undefined}/>
                 {primaryQuantityPresentation.hint && <span className="mt-1 block max-w-md text-xs font-normal text-slate-500">{primaryQuantityPresentation.hint}</span>}
               </label>
               <label className="block text-sm font-medium">Hệ số kinh doanh
@@ -2518,48 +4161,40 @@ function SalesPortal() {
                   <input type="number" min="0.001" step="0.001" value={lineBusinessMultiplier} onChange={(event) => setLineBusinessMultiplier(event.target.value)} className="w-20 rounded-xl border border-slate-300 px-2 py-2.5 text-right tabular-nums"/>
                   <SalesMultiplierBadge value={lineBusinessMultiplier}/>
                 </span>
+                {/* <span className="mt-1 block text-xs font-normal text-slate-500">Hệ số kinh doanh hạng mục</span> */}
               </label>
-              <div className="sm:col-span-2 grid min-w-0 gap-3 sm:grid-cols-2">
-                <div className="min-w-0">
-                  <OptionalNoteToggle id="primary-customer-note" label="ghi chú khách · Hạng mục #1" value={primaryItemNotes}
-                    expanded={primaryItemNotesExpanded} onToggle={() => setPrimaryItemNotesExpanded((expanded) => !expanded)}/>
-                  <div id="primary-customer-note">
-                    {primaryItemNotesExpanded && <label className="mt-2 block text-sm font-medium">
-                      <textarea maxLength={500} rows={2} value={primaryItemNotes} onChange={(event) => setPrimaryItemNotes(event.target.value)} placeholder="Ví dụ: Sản phẩm cần theo quy cách đã thống nhất" className="mt-1.5 w-full resize-y rounded-xl border border-slate-300 px-3 py-3" />
-                    </label>}
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <OptionalNoteToggle id="primary-internal-note" label="ghi chú nội bộ · Hạng mục #1" value={primaryItemInternalNotes}
-                    expanded={primaryItemInternalNotesExpanded} onToggle={() => setPrimaryItemInternalNotesExpanded((expanded) => !expanded)}/>
-                  <div id="primary-internal-note">
-                    {primaryItemInternalNotesExpanded && <label className="mt-2 block text-sm font-medium">
-                      <textarea maxLength={1000} rows={2} value={primaryItemInternalNotes} onChange={(event) => setPrimaryItemInternalNotes(event.target.value)} placeholder="Chỉ dùng nội bộ, không gửi khách hàng" className="mt-1.5 w-full resize-y rounded-xl border border-slate-300 px-3 py-3" />
-                    </label>}
-                  </div>
-                </div>
-              </div>
               </div>
               </section>
             </div>
             <section className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h3 className="font-semibold text-slate-900">Danh sách hạng mục trong đơn</h3></div>
-                <button type="button" disabled={catalogProfiles.length === 0} onClick={openAddItemModal} className="inline-flex items-center gap-2 rounded-lg border border-tdh-300 bg-white px-3 py-2 text-sm font-semibold text-tdh-800 disabled:opacity-50"><ActionIcon name="plus"/>Thêm hạng mục</button>
+                <div><h3 className="font-semibold text-slate-900">Danh sách hạng mục</h3></div>
+                <button type="button" disabled={!databaseSpecificationSelectionRequired && catalogProfiles.length === 0} onClick={openAddItemModal} className="inline-flex items-center gap-2 rounded-lg border border-tdh-300 bg-white px-3 py-2 text-sm font-semibold text-tdh-800 disabled:opacity-50"><ActionIcon name="plus"/>Thêm hạng mục</button>
               </div>
               <div className="mt-4 space-y-3">
                 <article className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
                   <div className="flex min-w-0 items-center gap-3">
-                    {productCategory && <ProductReferenceGallery compact productCategory={productCategory}
-                      representativeProductCode={primaryRepresentativeProfile.productCode}
-                      representativeImageLabel={primaryRepresentativeProfile.label}
-                      representativeImageIsExact={primaryRepresentativeProfile.isExact}/>}
-                    <div className="min-w-0"><p className="font-semibold">Hạng mục #1 · {selectedProfile ? salesDisplayProductName(profileDisplayName(selectedProfile)) : `${salesDisplayCategory(productFamily)} · ${salesDisplayWoodName(woodFaceType)}`}</p><p className="mt-1 text-sm text-slate-500">{inputMode === "CUSTOM" ? `${formatDimensionMm(Number(thicknessMm))} × ${formatDimensionMm(Number(widthMm))} × ${formatDimensionMm(Number(lengthMm))} mm · tùy chỉnh` : selectedProfile ? profileDimensionSummary(selectedProfile) : "Chưa chọn quy cách"} · {coreMaterialLabel(selectedProfile?.coreMaterial ?? selectorCoreMaterial)} · {formatTdswSalesQuantity(Number(areaSqm || 0), primaryQuantityProfile ?? { productCategory, unit: "m²" })} · {firstFinishingOption === "UNFINISHED" ? "Ván mộc" : firstFinishingOption === "FINISHED" ? "Sơn hoàn thiện" : "Sơn + VTP"}</p>{primaryItemNotes.trim() && <details className="mt-1 text-sm text-slate-700"><summary className="cursor-pointer">Xem ghi chú khách</summary><p className="mt-1 whitespace-pre-wrap">{primaryItemNotes}</p></details>}</div>
+                    {databaseSpecificationSelectionRequired && selectedSpecificationImageProfiles[0]
+                      ? <SpecificationProfilePhoto compact specification={selectedSpecificationImageProfiles[0]}/>
+                      : selectedSpecification ? <SpecificationProfilePhoto compact specification={selectedSpecification}/>
+                      : productCategory && !WORKBOOK_SPECIFICATION_CATEGORIES.has(productCategory) && <ProductReferenceGallery compact productCategory={productCategory}
+                        representativeProductCode={primaryRepresentativeProfile.productCode}
+                        representativeImageLabel={primaryRepresentativeProfile.label}
+                        representativeImageIsExact={primaryRepresentativeProfile.isExact}/>}
+                    <div className="min-w-0">
+                      <p className="font-semibold">Hạng mục #1 · {databaseSpecificationSelectionRequired
+                        ? selectedSpecificationProductName || "Chưa chọn sản phẩm"
+                        : selectedProfile ? salesDisplayProductName(profileDisplayName(selectedProfile)) : `${salesDisplayCategory(productFamily)} · ${salesDisplayWoodName(woodFaceType)}`}</p>
+                      <p className="mt-1 text-sm text-slate-500">{databaseSpecificationSelectionRequired
+                        ? `${primaryMockSummary || "Chưa chọn quy cách"} · ${primaryQuantityLabel}`
+                        : `${inputMode === "CUSTOM" ? `${formatDimensionMm(Number(thicknessMm))} × ${formatDimensionMm(Number(widthMm))} × ${formatDimensionMm(Number(lengthMm))} mm · tùy chỉnh` : selectedProfile ? profileDimensionSummary(selectedProfile) : "Chưa chọn quy cách"} · ${coreMaterialLabel(selectedProfile?.coreMaterial ?? selectorCoreMaterial)} · ${primaryQuantityLabel} · ${firstFinishingOption === "UNFINISHED" ? "Ván mộc" : firstFinishingOption === "FINISHED" ? "Sơn hoàn thiện" : "Sơn + VTP"}`}</p>
+                    </div>
                   </div>
                   {additionalItems.length > 0 && <button type="button" aria-label="Xóa hạng mục 1" title="Xóa hạng mục" onClick={removePrimaryItem} className="shrink-0 rounded-lg border border-rose-200 p-2 text-rose-700 hover:bg-rose-50"><ActionIcon name="trash"/></button>}
                 </article>
                 {additionalItems.map((item, index) => {
                   const profile = catalogProfiles.find((candidate) => candidate.profileCode === item.profileCode);
+                  const itemSpecification = productSpecifications.find((specification) => specification.productCode === item.specificationCode);
                   const itemRepresentativeProfile = resolveRepresentativeProfileCode({
                     selectedProfile: profile,
                     productProfiles: catalogProfiles.filter((candidate) => candidate.productCategory === item.productCategory),
@@ -2567,22 +4202,39 @@ function SalesPortal() {
                     woodSpecies: item.woodSpecies,
                     structureType: item.structureType,
                   });
-                  const familyName = salesDisplayCategory(item.productCategory);
+                  const familyName = itemSpecification?.productName ?? salesDisplayCategory(item.productCategory);
+                  const itemMockSummary = itemSpecification ? [
+                    specificationImageLabel(itemSpecification),
+                    item.woodSpecies,
+                    item.treatmentOption ? tdswTreatmentDisplayLabel(item.treatmentOption) : "",
+                    specificationDimensionLabel(itemSpecification),
+                    item.surfaceFinish,
+                  ].filter(Boolean).join(" · ") : "";
+                  const itemQuantityProfile = profile ?? {
+                    productCategory: item.productCategory,
+                    unit: /^OUT_(?:11|12|13|14|15)$/.test(itemSpecification?.productCode ?? "") ? "Vỉ" : "m²",
+                  };
                   const finishingLabel = item.finishingOption === "UNFINISHED" ? "Ván mộc" : item.finishingOption === "FINISHED" ? "Sơn hoàn thiện" : "Sơn + VTP";
                   return <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4">
                     <div className="flex min-w-0 items-center gap-3">
-                      <ProductReferenceGallery compact productCategory={item.productCategory}
-                        representativeProductCode={itemRepresentativeProfile.productCode}
-                        representativeImageLabel={itemRepresentativeProfile.label}
-                        representativeImageIsExact={itemRepresentativeProfile.isExact}/>
-                      <div className="min-w-0"><p className="font-semibold">Hạng mục #{index + 2} · {profile ? salesDisplayProductName(profileDisplayName(profile)) : familyName}</p><p className="mt-1 text-sm text-slate-500">{item.customDimensions ? `${formatDimensionMm(Number(item.thicknessMm))} × ${formatDimensionMm(Number(item.widthMm))} × ${formatDimensionMm(Number(item.lengthMm))} mm · tùy chỉnh` : profile ? profileDimensionSummary(profile) : "Chưa chọn quy cách"} · {coreMaterialLabel(item.coreMaterial)} · {formatTdswSalesQuantity(Number(item.quantity), profile ?? { productCategory: item.productCategory, unit: "m²" })} · {finishingLabel}</p>{item.notes?.trim() && <details className="mt-1 text-sm text-slate-700"><summary className="cursor-pointer">Xem ghi chú khách</summary><p className="mt-1 whitespace-pre-wrap">{item.notes}</p></details>}</div>
+                      {itemSpecification ? <SpecificationProfilePhoto compact specification={itemSpecification}/>
+                        : WORKBOOK_SPECIFICATION_CATEGORIES.has(item.productCategory) ? <span className="grid h-14 w-14 shrink-0 place-items-center rounded-md border border-slate-200 bg-white px-1 text-center text-[9px] leading-tight text-slate-500">Chưa có ảnh</span>
+                          : <ProductReferenceGallery compact productCategory={item.productCategory}
+                            representativeProductCode={itemRepresentativeProfile.productCode}
+                            representativeImageLabel={itemRepresentativeProfile.label}
+                            representativeImageIsExact={itemRepresentativeProfile.isExact}/>}
+                      <div className="min-w-0"><p className="font-semibold">Hạng mục #{index + 2} · {profile ? salesDisplayProductName(profileDisplayName(profile)) : familyName}</p><p className="mt-1 text-sm text-slate-500">{itemSpecification
+                        ? `${itemMockSummary} · ${formatQuantityWithUnit(Number(item.quantity), item.quantityUnit)}`
+                        : `${item.customDimensions ? `${formatDimensionMm(Number(item.thicknessMm))} × ${formatDimensionMm(Number(item.widthMm))} × ${formatDimensionMm(Number(item.lengthMm))} mm · tùy chỉnh` : profile ? profileDimensionSummary(profile) : "Chưa chọn quy cách"} · ${coreMaterialLabel(item.coreMaterial)} · ${formatTdswSalesQuantity(Number(item.quantity), itemQuantityProfile)} · ${finishingLabel}`}</p></div>
                     </div>
                     <div className="flex shrink-0 gap-2"><button type="button" aria-label={`Sửa hạng mục ${index + 2}`} title="Sửa hạng mục" onClick={() => { setEditingAdditionalItemId(item.id); setItemModalOpen(true); }} className="rounded-lg border p-2 text-slate-700 hover:bg-slate-50"><ActionIcon name="edit"/></button><button type="button" aria-label={`Xóa hạng mục ${index + 2}`} title="Xóa hạng mục" onClick={() => { setAdditionalItems((rows) => rows.filter((row) => row.id !== item.id)); setResult(null); setCalculatedSignature(""); }} className="rounded-lg border border-rose-200 p-2 text-rose-700 hover:bg-rose-50"><ActionIcon name="trash"/></button></div>
                   </article>;
                 })}
               </div>
             </section>
-              {salesTerms && <details className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-4">
+            </div>
+            <div className="mt-5 grid gap-5">
+              {salesTerms && <details className="rounded-xl border border-slate-200 bg-white p-4">
                 <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold">
                   <span className="inline-flex items-center gap-2">Điều khoản và thanh toán<HelpTooltip text="Chọn nội dung điều khoản đã lưu; tỷ lệ thanh toán được nhập riêng cho báo giá này."/></span>
                   <span className="text-xs font-normal text-slate-500">
@@ -2647,8 +4299,7 @@ function SalesPortal() {
                   </section>
                 </div>
               </details>}
-              </div>
-              <section id="quotation-market-settings" className="sm:col-span-2 rounded-2xl border border-violet-100 bg-violet-50/30 p-4">
+              <section id="quotation-market-settings" className="rounded-2xl border border-violet-100 bg-violet-50/30 p-4">
                 <h3 className="text-base font-semibold text-slate-900">Điều khoản thanh toán và thị trường</h3>
                 <label className="mt-3 block max-w-md text-sm font-medium">Thị trường / tiền tệ báo giá
                   <select value={quotationCurrency} onChange={(event) => {
@@ -2662,12 +4313,20 @@ function SalesPortal() {
                 </label>
                 <p className="mt-2 text-xs text-slate-600">Tỷ giá, điều kiện giao hàng và phí CIF đang được trình bày trong phần tóm tắt báo giá.</p>
               </section>
-            <div className="mt-7 flex justify-end">
-              <button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-tdh-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-tdh-800 disabled:cursor-wait disabled:opacity-60 sm:w-auto">
-                <ActionIcon name="bolt"/>{busy ? "Đang tính…" : "Tính giá nhanh"}
+            <div className="mt-2 flex justify-end">
+              {/* {newQuotationDemoMode && <p role="status" className="mb-2 rounded-lg border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900">Chế độ demo cho báo giá mới: giá minh họa để kiểm thử luồng, không phải giá bán thật và không ghi database.</p>} */}
+              <button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-tdh-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-tdh-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto">
+                <ActionIcon name="bolt"/>{busy ? "Đang tính…" : newQuotationDemoMode ? "Tính giá demo" : "Tính giá nhanh"}
               </button>
             </div>
-            {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+            </div>
+            {error && <div role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+              <p>{error}</p>
+              {/đã thay đổi|không còn tồn tại|không còn hợp lệ|hết hiệu lực|tải lại/i.test(error) &&
+                <button type="button" disabled={catalogProfilesLoading} onClick={() => void reloadReferenceData()} className="mt-2 inline-flex items-center rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-semibold text-rose-800 disabled:opacity-50">
+                  {catalogProfilesLoading ? "Đang tải lại…" : "Tải lại dữ liệu tham chiếu"}
+                </button>}
+            </div>}
           </form>
 
           <section ref={quoteResultSectionRef} tabIndex={-1} className="tdh-card self-start p-4 outline-none focus-visible:ring-2 focus-visible:ring-tdh-600 md:p-6 lg:col-span-5 lg:sticky lg:top-24" aria-live="polite">
@@ -2702,8 +4361,8 @@ function SalesPortal() {
                 onClick={() => setDeliveryDetailsExpanded((expanded) => !expanded)}
                 className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-tdh-800 hover:text-tdh-900">
                 {deliveryDetailsExpanded ? "Ẩn điều kiện giao hàng" : "Điều kiện giao hàng"}
-                <HelpTooltip text="Chỉ nhập Incoterms, cảng đến và phí CIF khi áp dụng cho báo giá."/>
-                {(Number(freightVnd) > 0 || Number(insuranceVnd) > 0 || Number(otherCifFeesVnd) > 0) && <span className="text-xs text-slate-500">Đã nhập phí</span>}
+                <HelpTooltip text="Phụ phí là số tiền Sales nhập theo mẫu báo giá; hệ thống không tự tính thành phần phụ phí."/>
+                {deliveryFeesVnd > 0 && <span className="text-xs text-slate-500">Đã nhập phụ phí</span>}
               </button>
               {(deliveryDetailsExpanded || deliveryFeesVnd > 0) && <div className="mt-3 grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2">
                 <label className="text-sm font-medium sm:col-span-2">Điều kiện Incoterms
@@ -2714,30 +4373,26 @@ function SalesPortal() {
                   <input maxLength={120} value={destinationPort} onChange={(event) => setDestinationPort(event.target.value)}
                     placeholder="Ví dụ: Vancouver, Canada" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5" />
                 </label>
-                {([
-                  ["Cước vận chuyển (VND)", freightVnd, setFreightVnd],
-                  ["Bảo hiểm (VND)", insuranceVnd, setInsuranceVnd],
-                  ["Phí giao hàng khác (VND)", otherCifFeesVnd, setOtherCifFeesVnd],
-                ] as const).map(([label, value, setter]) => <label key={label} className="text-sm font-medium">
-                  {label}
-                  <input type="number" min="0" step="1" inputMode="decimal" value={value}
-                    onChange={(event) => setter(event.target.value)} placeholder="0"
+                <label className="text-sm font-medium sm:col-span-2">Phụ phí (tạm tính) · VND
+                  <input type="number" min="0" step="1" inputMode="decimal" value={otherCifFeesVnd}
+                    onChange={(event) => setOtherCifFeesVnd(event.target.value)} placeholder="0"
                     className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 tabular-nums" />
-                </label>)}
+                </label>
               </div>}
             </section>
             {result?.isCalculated && typeof result.proposedPriceVnd === "number" ? <>
+              {/* {result.isDemo && <div role="status" className="mt-4 rounded-xl border border-violet-300 bg-violet-50 p-3 text-sm text-violet-950"><strong>GIÁ DEMO — KHÔNG DÙNG CHÀO KHÁCH.</strong> Mọi hạng mục dùng đơn giá giả lập 1.000.000 VND/đơn vị. Báo giá chỉ lưu trên trình duyệt này; không gọi API lưu/duyệt và không ghi database.</div>} */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <span className="text-sm font-medium text-slate-700">Thuế GTGT</span>
                 <select aria-label="Thuế GTGT" value={vatRate} onChange={(event) => setVatRate(Number(event.target.value))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"><option value={0}>0%</option><option value={0.08}>8%</option><option value={0.1}>10%</option></select>
               </div>
-              {result.status === "CUSTOM_SPEC_PENDING" && <div role="status" className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-semibold">⚠️ {result.isWithinStandardRange === false ? "Quy cách ngoài dải tiêu chuẩn — Giá xưởng ướm tham khảo" : "Quy cách cần Kỹ thuật xác nhận"}</p><p className="mt-1">{result.message}</p>{result.dimensionGuardrails && <p className="mt-2 text-xs">Phạm vi tiêu chuẩn gần nhất: Dày {result.dimensionGuardrails.thicknessMm?.min ?? "—"}–{result.dimensionGuardrails.thicknessMm?.max ?? "—"} · Rộng {result.dimensionGuardrails.widthMm?.min ?? "—"}–{result.dimensionGuardrails.widthMm?.max ?? "—"} · Dài {result.dimensionGuardrails.lengthMm?.min ?? "—"}–{result.dimensionGuardrails.lengthMm?.max ?? "—"} mm</p>}{result.productProfile && <p className="mt-2 text-xs">Sản phẩm dùng làm giá tham khảo: {result.productProfile.productName}</p>}<p className="mt-2 text-xs font-semibold">Báo giá chuyển tới Phòng Kỹ thuật để xác nhận BOM; chưa thể xuất báo giá chính thức.</p></div>}
+              {result.status === "CUSTOM_SPEC_PENDING" && <div role="status" className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-semibold">⚠️ {result.isWithinStandardRange === false ? "Quy cách ngoài dải tiêu chuẩn — cần Kỹ thuật xác nhận" : "Quy cách cần Kỹ thuật xác nhận"}</p><p className="mt-1">{result.message}</p>{result.dimensionGuardrails && <p className="mt-2 text-xs">Phạm vi cấu hình tham chiếu: Dày {result.dimensionGuardrails.thicknessMm?.min ?? "—"}–{result.dimensionGuardrails.thicknessMm?.max ?? "—"} · Rộng {result.dimensionGuardrails.widthMm?.min ?? "—"}–{result.dimensionGuardrails.widthMm?.max ?? "—"} · Dài {result.dimensionGuardrails.lengthMm?.min ?? "—"}–{result.dimensionGuardrails.lengthMm?.max ?? "—"} mm</p>}{result.productProfile && <p className="mt-2 text-xs">Hồ sơ giá đã khớp: {result.productProfile.productName}</p>}<p className="mt-2 text-xs font-semibold">Báo giá chuyển tới Phòng Kỹ thuật để xác nhận BOM; chưa thể xuất báo giá chính thức.</p></div>}
               {quotePreviewItems.length > 0 && <section className="mt-5 space-y-3">
                 <h3 className="font-semibold text-slate-900">Bảng giá chi tiết</h3>
                 <QuoteLinePriceCards items={quotePreviewItems} getBusinessMultiplier={getQuoteLineBusinessMultiplier}
                   onMultiplierChange={updateQuoteLineMultiplier} formatMoney={formatPresentationMoney}/>
                 {quotationCurrency !== "VND" && <p className="text-xs text-slate-500">Tỷ giá trình bày: 1 {quotationCurrency} = {presentationExchangeRate?.toLocaleString("vi-VN")} VND.</p>}
-                {deliveryFeesVnd > 0 && <p className="text-xs text-slate-500">Phí giao hàng nhập bằng VND, quy đổi theo tỷ giá trình bày và không phân bổ vào đơn giá sản phẩm.</p>}
+                {deliveryFeesVnd > 0 && <p className="text-xs text-slate-500">Phụ phí được nhập thủ công; hệ số toàn đơn áp dụng sau khi cộng tiền hàng và phụ phí.</p>}
               </section>}
               <QuotePriceSummary
                 listSubtotalVnd={resultListSubtotalVnd}
@@ -2755,40 +4410,38 @@ function SalesPortal() {
                 discountReason={discountReason}
                 onDiscountReasonChange={setDiscountReason}
                 discountReasonRequired={requiresPriceAdjustmentReason}/>
-              {!savedRfq?.id && result.isCalculated && <button type="button" onClick={openDraftPdfPreview} disabled={calculatedSignature !== currentSignature() || quotePreviewItems.length === 0}
+              {!result.isDemo && result.isCalculated && <button type="button" onClick={openDraftPdfPreview} disabled={calculatedSignature !== currentSignature() || quotePreviewItems.length === 0}
                 className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-tdh-300 bg-white px-4 py-3 text-sm font-semibold text-tdh-800 hover:bg-tdh-50 disabled:cursor-not-allowed disabled:opacity-50">
-                <ActionIcon name="pdf"/>Xem bản thảo PDF (Form 1)
+                <ActionIcon name="pdf"/>Xem bản nháp
               </button>}
               {typeof result.baselineCostPriceRatio === "number" && <p className="mt-2 text-xs text-slate-500">Tỷ lệ NVLVT trên giá xưởng gốc: {roundPercent(result.baselineCostPriceRatio * 100).toFixed(2)}% (mốc 54%).</p>}
               {effectiveApprovalLevelPreview && <div className="mt-4">
-                <span className={`inline-flex rounded-full border px-3 py-1 text-sm font-semibold ${effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : effectiveApprovalLevelPreview === "SALES_MANAGER" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-rose-200 bg-rose-50 text-rose-900"}`}>
-                  {effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "Tự động duyệt" : effectiveApprovalLevelPreview === "SALES_MANAGER" ? "Trình duyệt: Giám đốc Điều hành và Kinh doanh" : "Trình duyệt: Tổng Giám đốc"}
+                <span className={`inline-flex rounded-full border px-3 py-1 text-sm font-semibold ${effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : effectiveApprovalLevelPreview === "SALES_DIRECTOR" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-rose-200 bg-rose-50 text-rose-900"}`}>
+                  {effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "Tự động duyệt" : effectiveApprovalLevelPreview === "SALES_DIRECTOR" ? "Trình duyệt: Giám đốc Điều hành và Kinh doanh" : "Trình duyệt: Tổng Giám đốc"}
                 </span>
                 {effectiveApprovalReasonPreview && effectiveApprovalLevelPreview !== "AUTO_APPROVED" && <p role="status" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{effectiveApprovalReasonPreview}</p>}
               </div>}
               {savedRfq?.rfqCode ? <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm">Báo giá {savedRfq.rfqCode} · {savedRfq.status ?? savedRfq.approvalStatus}
-                {savedRfq.approvalStatus && ["AUTO_APPROVED", "APPROVED"].includes(savedRfq.approvalStatus) ? <button onClick={() => setPdfPreviewOpen(true)} className="ml-3 inline-flex items-center gap-2 rounded bg-tdh-700 px-3 py-2 font-semibold text-white"><ActionIcon name="pdf"/>Xem PDF</button> : savedRfq.approvalStatus === "UNCONFIGURED" ? <p className="mt-2 text-xs font-medium text-amber-800">Đã chuyển xử lý thủ công; hệ thống chưa tính hoặc phát hành giá.</p> : <p className="mt-2 text-xs font-medium text-amber-800">Chờ hoàn tất phê duyệt để xuất Báo giá</p>}
-              </div> : result.isCalculated && <><button disabled={busy || !customerName.trim() || calculatedSignature !== currentSignature()} onClick={() => editingRfqId !== null ? setRevisionReasonDialogOpen(true) : void saveQuotation()} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white disabled:opacity-50"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu" : editingRfqId !== null ? "Cập nhật báo giá" : "Lưu báo giá"}</button></>}
-            </> : result?.status === "UNCONFIGURED" ? <div role="status" className="mt-8 rounded-2xl border border-amber-300 bg-amber-50 p-6 text-amber-950"><p className="text-lg font-semibold">⚠️ Phương án này chưa có đủ dữ liệu để tính giá tự động</p><p className="mt-2 text-sm">{result.message}</p>{!savedRfq?.id && <button type="button" disabled={busy || !customerName.trim()} onClick={() => void saveManualReviewRequest()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><ActionIcon name="arrowRight"/>Gửi yêu cầu thủ công</button>}</div> : <div className="mt-8 rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Kết quả báo giá sẽ hiển thị ở đây.</div>}
+                {savedRfq.isDemo ? <p className="mt-2 text-xs font-semibold text-violet-800">Đã lưu cục bộ để kiểm thử. Mở đúng tài khoản demo ở bước tiếp theo để duyệt.</p>
+                  : savedRfq.approvalStatus && ["AUTO_APPROVED", "APPROVED"].includes(savedRfq.approvalStatus) ? <button onClick={() => setPdfPreviewOpen(true)} className="ml-3 inline-flex items-center gap-2 rounded bg-tdh-700 px-3 py-2 font-semibold text-white"><ActionIcon name="pdf"/>Xem PDF</button> : savedRfq.approvalStatus === "UNCONFIGURED" ? <p className="mt-2 text-xs font-medium text-amber-800">Đã chuyển xử lý thủ công; hệ thống chưa tính hoặc phát hành giá.</p> : <p className="mt-2 text-xs font-medium text-amber-800">Chờ hoàn tất phê duyệt để xuất Báo giá</p>}
+              </div> : result.isCalculated && <><button disabled={busy || !customerName.trim() || calculatedSignature !== currentSignature()} onClick={() => editingRfqId !== null ? setRevisionReasonDialogOpen(true) : void saveQuotation()} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white disabled:opacity-50"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.isDemo ? "Lưu demo & trình duyệt" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu" : editingRfqId !== null ? "Cập nhật báo giá" : "Lưu báo giá"}</button></>}
+            </> : result?.status === "UNCONFIGURED" ? <div role="status" className="mt-8 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:p-6"><p className="text-lg font-semibold">Chưa có dữ liệu tính giá</p><p className="mt-2 text-sm">{result.message}</p>{!savedRfq?.id && <button type="button" disabled={busy || !customerName.trim()} onClick={() => void saveManualReviewRequest()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><ActionIcon name="arrowRight"/>Gửi yêu cầu thủ công</button>}</div> : <div className="mt-8 rounded-2xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 sm:p-8">Kết quả báo giá sẽ hiển thị ở đây.</div>}
           </section>
         </div>}
         {section === "rfqs" && <div>
           <div className="mb-3 flex justify-end"><CurrencySelector/></div>
-          <RfqHistoryTable compactFilters headerTitle={role === "SALES_MANAGER" ? "Danh sách báo giá" : "Báo giá của tôi"} detailLabel={role === "SALES_MANAGER" ? "Mở" : "Chi tiết"} onDetail={role === "SALES_MANAGER" ? setApprovalDetailId : setSalesDetailId} onRevise={startRevision} />
+          <RfqHistoryTable compactFilters headerTitle={role === "SALES_DIRECTOR" ? "Danh sách báo giá Sales" : role === "SALES_TEAM_LEAD" ? "Báo giá của nhóm" : "Báo giá của tôi"} detailLabel={role === "SALES_DIRECTOR" ? "Mở" : "Chi tiết"} onDetail={role === "SALES_DIRECTOR" ? setApprovalDetailId : setSalesDetailId} onRevise={startRevision} />
         </div>}
       </div>
       {quotePreviewOpen && result?.isCalculated && <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/55 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setQuotePreviewOpen(false); }}>
         <section ref={quotePreviewDialogRef} role="dialog" aria-modal="true" aria-labelledby="sales-quote-preview-title" tabIndex={-1} className="flex max-h-[92vh] w-[96vw] max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl outline-none">
-          <header className="flex items-center justify-between gap-3 border-b px-5 py-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-tdh-700">Báo giá chào khách</p><h2 id="sales-quote-preview-title" className="mt-1 text-lg font-bold text-slate-900">Bảng giá nhanh{savedRfq?.rfqCode ? ` · ${savedRfq.rfqCode}` : " · Bản xem trước"}</h2></div><button type="button" onClick={() => setQuotePreviewOpen(false)} className="rounded-lg border px-3 py-2 text-sm font-medium">Đóng</button></header>
+          <header className="flex items-center justify-between gap-3 border-b px-5 py-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-tdh-700">{result.isDemo ? "Bản demo · giá giả lập" : "Báo giá chào khách"}</p><h2 id="sales-quote-preview-title" className="mt-1 text-lg font-bold text-slate-900">Bảng giá nhanh{savedRfq?.rfqCode ? ` · ${savedRfq.rfqCode}` : " · Bản xem trước"}</h2></div><button type="button" onClick={() => setQuotePreviewOpen(false)} className="rounded-lg border px-3 py-2 text-sm font-medium">Đóng</button></header>
           <div className="min-h-0 flex-1 overflow-auto p-5">
+            {result.isDemo && <div role="status" className="mb-4 rounded-xl border border-violet-300 bg-violet-50 p-3 text-sm text-violet-950"><strong>Chỉ dùng demo:</strong> giá minh họa, không có giá trị chào khách. Lưu sẽ chỉ ghi vào localStorage của trình duyệt.</div>}
             {result.status === "CUSTOM_SPEC_PENDING" && <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><strong>Quy cách cần thẩm định:</strong> giá dưới đây chỉ là giá tham khảo; chưa phát hành báo giá chính thức.</div>}
             {quotePreviewItems.length > 0 && <QuoteLinePriceTable items={quotePreviewItems}
               getBusinessMultiplier={getQuoteLineBusinessMultiplier} onMultiplierChange={updateQuoteLineMultiplier}
               formatMoney={formatPresentationMoney}/>}
-            {customerNotes.trim() && <details className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
-              <summary className="cursor-pointer font-semibold">Xem ghi chú chung</summary>
-              <p className="mt-2 whitespace-pre-wrap">{customerNotes}</p>
-            </details>}
             <div className="mt-4">
               <article className="max-w-xs rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                 <label className="block text-sm font-semibold text-slate-800">Thuế GTGT
@@ -2813,8 +4466,8 @@ function SalesPortal() {
               onDiscountReasonChange={setDiscountReason}
               discountReasonRequired={requiresPriceAdjustmentReason}/>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <div className={`inline-flex rounded-full border px-3 py-1.5 text-sm font-semibold ${effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : effectiveApprovalLevelPreview === "SALES_MANAGER" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-rose-200 bg-rose-50 text-rose-900"}`}>
-                {effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "Tự động duyệt" : effectiveApprovalLevelPreview === "SALES_MANAGER" ? "Chờ Giám đốc Điều hành và Kinh doanh duyệt" : effectiveApprovalLevelPreview === "EXECUTIVE" ? "Chờ Tổng Giám đốc duyệt ngoại lệ" : "Cần thẩm định"}
+              <div className={`inline-flex rounded-full border px-3 py-1.5 text-sm font-semibold ${effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : effectiveApprovalLevelPreview === "SALES_DIRECTOR" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-rose-200 bg-rose-50 text-rose-900"}`}>
+                {effectiveApprovalLevelPreview === "AUTO_APPROVED" ? "Tự động duyệt" : effectiveApprovalLevelPreview === "SALES_DIRECTOR" ? "Chờ Giám đốc Điều hành và Kinh doanh duyệt" : effectiveApprovalLevelPreview === "EXECUTIVE" ? "Chờ Tổng Giám đốc duyệt ngoại lệ" : "Cần thẩm định"}
               </div>
               {calculatedSignature !== currentSignature() && <span role="status" className="text-sm text-amber-800">Đang cập nhật giá…</span>}
             </div>
@@ -2825,7 +4478,7 @@ function SalesPortal() {
               setQuotePreviewOpen(false);
               if (editingRfqId !== null) setRevisionReasonDialogOpen(true);
               else void saveQuotation();
-            }} className="tdh-primary-button"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu thẩm định" : editingRfqId !== null ? "Cập nhật báo giá" : "Gửi báo giá trình duyệt"}</button>}
+            }} className="tdh-primary-button"><ActionIcon name="save"/>{busy ? "Đang lưu…" : result.isDemo ? "Tạo báo giá demo" : result.status === "CUSTOM_SPEC_PENDING" ? "Gửi yêu cầu thẩm định" : editingRfqId !== null ? "Cập nhật báo giá" : "Gửi báo giá trình duyệt"}</button>}
           </footer>
         </section>
       </div>}
@@ -2834,13 +4487,44 @@ function SalesPortal() {
       {draftPdfPreviewOpen && draftPdfData && <DocumentPreviewModal kind="pdf" rfqCode="BẢN NHÁP"
         draftData={draftPdfData} onClose={() => setDraftPdfPreviewOpen(false)}/>}
       {salesDetailId !== null && <SalesRfqDetailModal quotationId={salesDetailId} onClose={() => setSalesDetailId(null)} onPreviewPdf={(code) => { setSalesDetailId(null); setHistoryPdfPreview({ id: salesDetailId, code }); }} />}
-      {itemModalOpen && <ItemDetailModal key={editingAdditionalItem?.id ?? `new-${additionalItems.length}`} itemNumber={editingAdditionalItem ? additionalItems.findIndex((item) => item.id === editingAdditionalItem.id) + 2 : additionalItems.length + 2} profiles={salesSelectableProfiles} apiToken={apiToken} initialItem={editingAdditionalItem} onSave={saveAdditionalItem} onClose={() => { setItemModalOpen(false); setEditingAdditionalItemId(null); }} />}
+      {itemModalOpen && <ItemDetailModal key={editingAdditionalItem?.id ?? `new-${additionalItems.length}`} itemNumber={editingAdditionalItem ? additionalItems.findIndex((item) => item.id === editingAdditionalItem.id) + 2 : additionalItems.length + 2} profiles={salesSelectableProfiles} specifications={productSpecifications} apiToken={apiToken} initialItem={editingAdditionalItem}
+        defaultItem={editingAdditionalItem ? null : databaseSpecificationSelectionRequired ? {
+          id: `item-${Date.now()}`,
+          profileCode: selectedProfile?.profileCode
+            ?? (selectedSpecificationPricingProfiles.length === 1 ? selectedSpecificationPricingProfiles[0].profileCode : selectedProfileCode),
+          profileVersion: selectedProfile?.profileVersion
+            ?? (selectedSpecificationPricingProfiles.length === 1 ? selectedSpecificationPricingProfiles[0].profileVersion : undefined),
+          productDirection: salesProductDirection || "INDOOR",
+          productCategory: selectedSpecification?.productCategory ?? productCategory,
+          specificationCode: selectedSpecification?.productCode ?? selectedSpecificationCode,
+          specificationProductName: selectedSpecification?.productName ?? selectedSpecificationProductName,
+          specificationFinishedWidthMm: selectedSpecificationFinishedWidth,
+          treatmentOption: effectiveTreatment,
+          surfaceFinish: effectiveSurfaceFinish,
+          woodSpecies: woodFaceType,
+          structureType: specType,
+          coreMaterial: selectorCoreMaterial,
+          thermalProcess: effectiveThermalProcess,
+          customDimensions: false,
+          thicknessMm: effectiveSpecificationThickness,
+          widthMm: selectedSpecificationOverallWidth,
+          lengthMm: effectiveSpecificationLength,
+          quantity: areaSqm || "1",
+          quantityUnit: primaryQuantityUnit,
+          finishingOption: effectiveDatabaseFinishingOption ?? "",
+          subFramePackage: subFramePackage,
+          businessMultiplier: "1.00",
+          notes: "",
+          internalNotes: "",
+          coastalEnvironment,
+        } : null}
+        onSave={saveAdditionalItem} onClose={() => { setItemModalOpen(false); setEditingAdditionalItemId(null); }} />}
       {revisionReasonDialogOpen && <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/40 p-4"><section role="dialog" aria-modal="true" aria-labelledby="revision-reason-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl"><h2 id="revision-reason-title" className="text-lg font-bold">Lý do cập nhật đơn hàng<RequiredMark/></h2><p className="mt-1 text-sm text-slate-500">Ghi chú này sẽ được lưu trong lịch sử phiên bản báo giá.</p><textarea autoFocus required value={revisionReason} onChange={(event) => setRevisionReason(event.target.value)} className="mt-4 w-full rounded-xl border border-slate-300 p-3 text-sm" rows={3} placeholder="Ví dụ: Khách đổi khối lượng hoặc quy cách"/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setRevisionReasonDialogOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Hủy</button><button type="button" disabled={!revisionReason.trim() || busy} onClick={() => { setRevisionReasonDialogOpen(false); void saveQuotation(); }} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Lưu cập nhật</button></div></section></div>}
-      {role === "SALES_MANAGER" && approvalDetailId !== null && <ExecutiveRfqDetailModal quotationId={approvalDetailId} onClose={() => setApprovalDetailId(null)} />}
+      {["SALES_DIRECTOR", "SALES_TEAM_LEAD"].includes(role) && approvalDetailId !== null && <ExecutiveRfqDetailModal quotationId={approvalDetailId} onClose={() => setApprovalDetailId(null)} />}
     </main>
   );
 }
 
 export default function SalesPage() {
-  return <RoleGate allowed={["SALES_STAFF", "SALES_MANAGER"]}><SalesPortal /></RoleGate>;
+  return <RoleGate allowed={["SALES_STAFF", "SALES_TEAM_LEAD", "SALES_DIRECTOR"]}><SalesPortal /></RoleGate>;
 }

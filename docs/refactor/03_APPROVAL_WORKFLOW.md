@@ -24,11 +24,10 @@ Mỗi quote có hai nhóm trạng thái riêng:
 ### ApprovalStatus
 
 - `DRAFT`
-- `PENDING_TEAM`
 - `PENDING_PRICING`
 - `PENDING_TECHNICAL`
-- `PENDING_SALES_MANAGER`
-- `PENDING_EXECUTIVE`
+- `PENDING_SALES_MGR` (trạng thái API hiện có cho phê duyệt Sales; người duyệt đích là Director)
+- `PENDING_EXEC` (người duyệt đích là Executive)
 - `APPROVED`
 - `REJECTED`
 - `REVISION_REQUIRED`
@@ -41,70 +40,43 @@ Mỗi quote có hai nhóm trạng thái riêng:
 
 Không để `LOST` thay cho trạng thái từ chối hoặc ngược lại.
 
-## 3. Luồng sales staff
+## 3. Luồng báo giá theo vai trò
 
 ```text
-Tao/Sua draft
- -> Submit
- -> Chon approver theo scope va routing policy
- -> Phê duyệt
+SALES_STAFF tạo/gửi
+ -> Team Lead được gán (User.managerId) kiểm tra
+ -> Director hoặc Executive theo trạng thái/điều kiện chính sách
  -> Bản chính thức
 
-Tao/Sua draft
- -> Submit
- -> Approver tra lai
- -> Sales sua
- -> Submit lai
- -> Approver tiep tuc tu stage da duoc reset
+SALES_TEAM_LEAD tạo/gửi
+ -> Director hoặc Executive theo trạng thái/điều kiện chính sách
 ```
 
-Sales Staff chỉ gửi cho phê duyệt khi tất cả hạng mục đã có giá hợp lệ.
+Khi Team Lead duyệt yêu cầu của nhân viên, hệ thống chuyển cùng approval status và giao tiếp cho người duyệt cấp 1 tương ứng. Team Lead chỉ có thể thao tác với yêu cầu được gán cho chính họ; Director/Executive chỉ được thao tác khi đến stage và được giao. Nếu trả lại, phải ghi lý do và báo giá quay về người phụ trách để cập nhật. SALES_STAFF chưa được gán Team Lead sẽ bị chặn khi tạo luồng duyệt, không tự chuyển sang approver khác.
+
+Technical và Pricing vẫn giữ các stage chuyên môn trước phê duyệt Sales. Sau khi hoàn tất Pricing, báo giá được chuyển tới Team Lead trước (nếu owner là SALES_STAFF), hoặc tới người duyệt cấp 1 tương ứng (nếu owner là Team Lead).
 
 ## 4. Luồng approval
 
-### Trường hợp giá bình thường
+### Quy tắc cấp phê duyệt sau Team Lead
 
-- Giá <= policy cost/price.
-- Hệ số >= 1.00.
-- Tổng đơn < 500 triệu.
-- Tạm ứng >= 50%.
-- Không có trigger ngoại lệ.
+| Điều kiện/approval status | Người duyệt cấp 1 |
+|---|---|
+| `PENDING_EXEC`: đơn đạt ngưỡng giá trị, hệ số dưới ngưỡng Executive hoặc trigger Executive khác | Executive (Sếp Hiếu) |
+| `PENDING_SALES_MGR`: bao gồm giảm giá thông thường hoặc báo giá bình thường cần Director review | Sales Director (Chị Dung) |
 
-Kết quả: auto approved hoặc chỉ cần Trưởng team/Phòng Báo giá tùy cấu hình cuối cùng. Trường hợp này không được tự động gửi Sếp Hiếu.
+Ngưỡng mặc định của policy hiện hành: tổng đơn từ 500 triệu VND hoặc hệ số dưới 0.95 sẽ vào `PENDING_EXEC`. Các giá trị cấu hình policy hiện hành vẫn được áp dụng; không hardcode người duyệt theo tên. Quy trình Sales mới không tự kết thúc ở `AUTO_APPROVED`: trạng thái được chuyển vào approval để Team Lead (nếu là báo giá nhân viên) và cấp 1 duyệt.
 
-### Trường hợp giảm giá
-
-- Hệ số < 1.00 phải có lý do.
-- Trưởng team/Phòng Báo giá phải xem.
-- Chị Dung duyệt nếu hệ số >= 0.95 và không có ngoại lệ.
-- Sếp Hiếu duyệt nếu hệ số < 0.95.
-
-### Trường hợp đơn lớn
-
-- Tổng đơn >= 500 triệu trước VAT: gửi Sếp Hiếu.
-- Sếp Hiếu xem toàn bộ quote và có thể duyệt hoặc trả lại.
-
-### Trường hợp tạm ứng
-
-- 50%/50% là mặc định.
-- Tạm ứng > 50%: không tạo approval riêng chỉ vì tỷ lệ cao hơn.
-- Tạm ứng < 50%: gửi Chị Dung duyệt, trừ trigger Executive giá trị lớn hoặc hệ số < 0.95 thì Executive được ưu tiên.
-- Quy trình chính thức chỉ dùng **50%**. Yêu cầu demo trước đây ghi 40% là chưa thống nhất và phải được khóa lại.
+Điều khoản thanh toán mặc định 50% tạm ứng/50% tất toán. Tạm ứng dưới 50% bắt buộc có lý do và, nếu không có trigger ưu tiên Executive, sẽ chuyển thành `PENDING_SALES_MGR`; mức từ 50% trở lên không phát sinh trigger riêng. Trigger thanh toán được áp dụng trong luồng tạo mới, gửi lại và tính lại báo giá.
 
 ## 5. Thứ tự routing
 
-Thứ tự routing ưu tiên:
+1. Dữ liệu chưa đủ hoặc cần thẩm định Technical: chuyển stage chuyên môn tương ứng.
+2. Pricing hoàn tất và owner là SALES_STAFF: giao cho Team Lead được gán.
+3. Sau khi Team Lead duyệt, hoặc khi owner là Team Lead: giữ nguyên trạng thái trigger và giao cho Director hoặc Executive tương ứng.
+4. Executive trigger ưu tiên Executive; không hiển thị Director là người duyệt cuối nếu `PENDING_EXEC`.
 
-1. Data chưa đủ hoặc Technical chưa duyệt.
-2. Hệ số < 0.95.
-3. Tổng đơn >= 500 triệu.
-4. Cost/price vượt policy.
-5. Hệ số < 1.00 hoặc <threshold cấu hình.
-6. Tạm ứng < 50%.
-7. Team scope / trưởng phòng review.
-8. Auto-approved.
-
-Executive trigger luôn ưu tiên route Executive. Sales Manager không được thể hiện là người duyệt cuối nếu Executive đã được kích hoạt.
+Các request không được coi là hoàn tất chỉ bởi thao tác hoàn tất Technical/Pricing; Sales approval dùng endpoint quyết định approval.
 
 ## 6. Hành động của approver
 

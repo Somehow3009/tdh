@@ -9,25 +9,29 @@ export type AppSessionUser = {
 };
 
 const roleAssignments = {
-  SYSTEM_ADMIN: { departmentCode: "ADMIN", positionLevel: "MANAGER" },
-  SALES_STAFF: { departmentCode: "SALES", positionLevel: "STAFF" },
-  SALES_MANAGER: { departmentCode: "SALES", positionLevel: "MANAGER" },
-  TECH_STAFF: { departmentCode: "TECHNICAL", positionLevel: "STAFF" },
-  TECH_MANAGER: { departmentCode: "TECHNICAL", positionLevel: "MANAGER" },
-  PRICING_STAFF: { departmentCode: "PRICING", positionLevel: "STAFF" },
-  PRICING_MANAGER: { departmentCode: "PRICING", positionLevel: "MANAGER" },
-  EXECUTIVE: { departmentCode: "EXECUTIVE", positionLevel: "MANAGER" },
+  SYSTEM_ADMIN: { departmentCode: "ADMIN", positionLevel: "LEVEL_1" },
+  SALES_STAFF: { departmentCode: "SALES", positionLevel: "LEVEL_3" },
+  SALES_TEAM_LEAD: { departmentCode: "SALES", positionLevel: "LEVEL_2" },
+  SALES_DIRECTOR: { departmentCode: "SALES", positionLevel: "LEVEL_1" },
+  TECH_STAFF: { departmentCode: "TECHNICAL", positionLevel: "LEVEL_3" },
+  TECH_MANAGER: { departmentCode: "TECHNICAL", positionLevel: "LEVEL_2" },
+  PRICING_STAFF: { departmentCode: "PRICING", positionLevel: "LEVEL_3" },
+  PRICING_MANAGER: { departmentCode: "PRICING", positionLevel: "LEVEL_1" },
+  EXECUTIVE: { departmentCode: "EXECUTIVE", positionLevel: "LEVEL_1" },
+  EXECUTIVE_APPROVER: { departmentCode: "EXECUTIVE", positionLevel: "LEVEL_1" },
 } as const;
 
 const roleDestinations: Record<keyof typeof roleAssignments, string> = {
   SYSTEM_ADMIN: "/admin/users",
   SALES_STAFF: "/sales",
-  SALES_MANAGER: "/sales",
+  SALES_TEAM_LEAD: "/sales",
+  SALES_DIRECTOR: "/sales-manager",
   TECH_STAFF: "/technical",
   TECH_MANAGER: "/technical",
   PRICING_STAFF: "/pricing",
   PRICING_MANAGER: "/pricing",
   EXECUTIVE: "/executive",
+  EXECUTIVE_APPROVER: "/executive",
 };
 
 export type SessionInspection =

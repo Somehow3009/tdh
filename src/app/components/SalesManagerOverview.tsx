@@ -55,7 +55,7 @@ export default function SalesManagerOverview({ onOpenApproval }: { onOpenApprova
   useLiveRefresh(refreshSafely);
   const salesMetrics = data?.salesMetrics;
 
-  return <section className="space-y-4">
+  return <section className="board-ui-dashboard space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-xl font-semibold tracking-tight text-slate-900">Tổng quan</h1>
       <div className="flex items-center gap-2">
@@ -76,21 +76,21 @@ export default function SalesManagerOverview({ onOpenApproval }: { onOpenApprova
       <ActionIcon name="refresh" className="h-5 w-5 animate-spin"/><span>Đang tải số liệu Kinh doanh…</span>
     </div> : data && <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Giá trị đang xử lý<HelpTooltip text="Tổng giá trị báo giá đang xử lý hoặc đã duyệt; chưa đồng nghĩa với doanh thu đã chốt."/></p>
-          <MoneyDisclosure value={salesMetrics?.pipelineForecastVnd ?? 0} className="mt-1 text-xl font-semibold text-slate-900"/>
+        <article className="board-kpi">
+          <p className="text-xs text-slate-500">Đang xử lý</p>
+          <MoneyDisclosure value={salesMetrics?.pipelineForecastVnd ?? 0} className="board-kpi-value mt-2 text-xl font-semibold text-slate-900"/>
         </article>
-        <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Doanh thu đã chốt<HelpTooltip text="Giá trị báo giá đã có kết quả WIN."/></p>
-          <MoneyDisclosure value={salesMetrics?.recognizedRevenueVnd ?? 0} className="mt-1 text-xl font-semibold text-slate-900"/>
+        <article className="board-kpi">
+          <p className="text-xs text-slate-500">Đã chốt</p>
+          <MoneyDisclosure value={salesMetrics?.recognizedRevenueVnd ?? 0} className="board-kpi-value mt-2 text-xl font-semibold text-slate-900"/>
         </article>
-        <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Tỷ lệ chốt<HelpTooltip text="Số báo giá WIN chia cho tổng WIN và LOST."/></p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{roundPercent(salesMetrics?.winRatePercent ?? 0).toFixed(2)}%</p>
+        <article className="board-kpi">
+          <p className="text-xs text-slate-500">Tỷ lệ chốt</p>
+          <p className="board-kpi-value mt-2 text-xl font-semibold text-slate-900">{roundPercent(salesMetrics?.winRatePercent ?? 0).toFixed(2)}%</p>
         </article>
-        <article className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="flex items-center gap-1 truncate text-xs text-slate-500">Tổng số báo giá<HelpTooltip text="Số báo giá được tính trong phạm vi dữ liệu của Sales."/></p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{(data?.kpiSummary.totalRfqs ?? 0).toLocaleString("vi-VN")}</p>
+        <article className="board-kpi">
+          <p className="text-xs text-slate-500">Báo giá</p>
+          <p className="board-kpi-value mt-2 text-xl font-semibold text-slate-900">{(data?.kpiSummary.totalRfqs ?? 0).toLocaleString("vi-VN")}</p>
         </article>
       </div>
 

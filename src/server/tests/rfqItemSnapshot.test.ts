@@ -42,6 +42,7 @@ test("multi-item approval value is the stored subtotal, not the VAT-inclusive to
         id: "item-1",
         productFamily: "INDOOR_FLOORING",
         productSpec: "12x100x1200",
+        productApplication: "Độ bền bề mặt phù hợp với các khu vực mật độ sử dụng cao",
         finishingOption: "FINISHED",
         quantity: 1,
         quantityUnit: "m²",
@@ -56,4 +57,5 @@ test("multi-item approval value is the stored subtotal, not the VAT-inclusive to
 
   assert.ok(snapshot);
   assert.equal(multiItemApprovalValueVnd(snapshot), 500_000_000);
+  assert.equal(snapshot.items[0].productApplication, "Độ bền bề mặt phù hợp với các khu vực mật độ sử dụng cao");
 });

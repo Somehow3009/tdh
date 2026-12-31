@@ -26,7 +26,7 @@ export function resolveSalesRevisionApproval(input: {
   const baseTargetPriceVnd = input.baseTargetPriceVnd ?? input.proposedPriceVnd / input.salesMultiplier;
   const costPriceRatio = input.baselineCostPriceRatio ?? input.factoryCostVnd / baseTargetPriceVnd;
   const discountIncreased = input.salesMultiplier < input.previousSalesMultiplier;
-  const approvalStatus: RfqApprovalStatus = resolveRfqApprovalStatus(costPriceRatio, input.salesMultiplier, input.totalOrderValueVnd, input.approvalPolicy ?? DEFAULT_APPROVAL_POLICY);
+  const approvalStatus: RfqApprovalStatus = resolveRfqApprovalStatus(1, input.salesMultiplier, input.approvalPolicy ?? DEFAULT_APPROVAL_POLICY);
   const requiresReapproval = approvalStatus !== "AUTO_APPROVED" || discountIncreased;
   return { approvalStatus, costPriceRatio, requiresReapproval };
 }

@@ -16,7 +16,8 @@ type NavItem = { href: string; label: string; icon: ActionIconName; section?: Wo
 const roleLabels: Record<string, string> = {
   SYSTEM_ADMIN: "Quản trị hệ thống",
   SALES_STAFF: "Nhân viên Kinh doanh",
-  SALES_MANAGER: "Giám đốc Điều hành và Kinh doanh",
+  SALES_TEAM_LEAD: "Trưởng nhóm Kinh doanh",
+  SALES_DIRECTOR: "Giám đốc Vận hành và Kinh doanh",
   TECH_STAFF: "Nhân viên Kỹ thuật",
   TECH_MANAGER: "Quản lý Kỹ thuật",
   PRICING_STAFF: "Nhân viên Báo giá",
@@ -29,7 +30,7 @@ const routeLabels: Record<string, string> = {
   "/sales": "Báo giá",
   "/sales/terms": "Điều khoản thương mại",
   "/sales-manager": "Báo giá",
-  "/technical": "Không gian Kỹ thuật",
+  "/technical": "Không gian làm việc Kỹ thuật",
   "/technical-manager": "Dashboard Kỹ thuật",
   "/pricing": "Ngân hàng giá và báo giá",
   "/pricing-manager": "Tổng quan phòng Báo giá",
@@ -37,7 +38,7 @@ const routeLabels: Record<string, string> = {
 };
 
 function pageLabelForUser(user: AppSessionUser, pathname: string, activeSection: WorkspaceSection): string {
-  if (user.role === "SALES_MANAGER" && (pathname === "/sales" || pathname === "/sales-manager")) {
+  if (["SALES_TEAM_LEAD", "SALES_DIRECTOR"].includes(user.role) && (pathname === "/sales" || pathname === "/sales-manager")) {
     return activeSection === "rfqs" ? "Lịch sử báo giá" : "Tổng quan Kinh doanh";
   }
   if (user.role === "EXECUTIVE" && pathname === "/executive") {
@@ -45,7 +46,7 @@ function pageLabelForUser(user: AppSessionUser, pathname: string, activeSection:
     if (activeSection === "rfqs") return "Danh sách báo giá";
     return "Tổng quan điều hành";
   }
-  return routeLabels[pathname] ?? "Workplace";
+  return routeLabels[pathname] ?? "Không gian làm việc";
 }
 
 function navigationForUser(user: AppSessionUser): NavItem[] {
@@ -53,11 +54,18 @@ function navigationForUser(user: AppSessionUser): NavItem[] {
     return [{ href: "/admin/users", label: "Người dùng", icon: "users" }];
   }
   if (user.departmentCode === "SALES") {
-    return user.role === "SALES_MANAGER"
-      ? [
+    if (user.role === "SALES_DIRECTOR") {
+      return [
         { href: "/sales", section: "overview", label: "Tổng quan", icon: "dashboard" },
+        { href: "/sales", section: "rfqs", label: "Tất cả báo giá Kinh doanh", icon: "list" },
+        { href: "/sales/terms", label: "Điều khoản thương mại", icon: "settings" },
+      ];
+    }
+    return user.role === "SALES_TEAM_LEAD"
+      ? [
         { href: "/sales", section: "rfqs", label: "Lịch sử báo giá", icon: "list" },
         { href: "/sales/terms", label: "Điều khoản thương mại", icon: "settings" },
+        { href: "/sales", section: "create", label: "Tạo báo giá", icon: "file" },
       ]
       : [
         { href: "/sales", section: "create", label: "Tạo báo giá", icon: "file" },
@@ -131,7 +139,7 @@ export default function AppShell({ user, onLogout, children }: {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<WorkspaceSection>(user.departmentCode === "SALES"
-    ? user.role === "SALES_MANAGER" ? "overview" : "create"
+    ? user.role === "SALES_DIRECTOR" ? "overview" : "create"
     : "overview");
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const items = navigationForUser(user);
@@ -205,20 +213,23 @@ export default function AppShell({ user, onLogout, children }: {
               <span className="truncate font-semibold text-slate-900">{currentLabel}</span>
             </div>
           </div>
-          <div className="relative shrink-0" ref={profileMenuRef}>
-            <button type="button" aria-label="Mở hồ sơ người dùng" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)} className="rounded-full focus-visible:outline-offset-2">
-              <ProfileAvatar/>
-            </button>
-            {profileOpen && <div role="menu" aria-label="Hồ sơ người dùng" className="absolute right-0 top-full z-[80] mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2">
-              <div className="border-b border-slate-100 px-3 py-2">
-                <p className="truncate text-sm font-semibold text-slate-900">{user.fullName || user.username}</p>
-                <p className="mt-0.5 break-words text-xs text-slate-500">{roleLabel}</p>
-              </div>
-              <Link href="/change-password" role="menuitem" onClick={() => setProfileOpen(false)} className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-sm text-slate-700 hover:bg-slate-50">
-                <ActionIcon name="lock" className="h-4 w-4"/>Đổi mật khẩu
-              </Link>
-              <button type="button" role="menuitem" aria-label="Đăng xuất" title="Đăng xuất" onClick={onLogout} className="mt-1 grid h-10 w-full place-items-center rounded-lg text-slate-700 hover:bg-slate-50"><ActionIcon name="logout"/></button>
-            </div>}
+          <div className="flex shrink-0 items-center gap-2">
+            <div id="notification-center-slot" className="shrink-0" />
+            <div className="relative shrink-0" ref={profileMenuRef}>
+              <button type="button" aria-label="Mở hồ sơ người dùng" aria-haspopup="menu" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)} className="rounded-full focus-visible:outline-offset-2">
+                <ProfileAvatar/>
+              </button>
+              {profileOpen && <div role="menu" aria-label="Hồ sơ người dùng" className="absolute right-0 top-full z-[80] mt-2 w-[min(16rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-2">
+                <div className="border-b border-slate-100 px-3 py-2">
+                  <p className="truncate text-sm font-semibold text-slate-900">{user.fullName || user.username}</p>
+                  <p className="mt-0.5 break-words text-xs text-slate-500">{roleLabel}</p>
+                </div>
+                <Link href="/change-password" role="menuitem" onClick={() => setProfileOpen(false)} className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-sm text-slate-700 hover:bg-slate-50">
+                  <ActionIcon name="lock" className="h-4 w-4"/>Đổi mật khẩu
+                </Link>
+                <button type="button" role="menuitem" aria-label="Đăng xuất" title="Đăng xuất" onClick={onLogout} className="mt-1 grid h-10 w-full place-items-center rounded-lg text-slate-700 hover:bg-slate-50"><ActionIcon name="logout"/></button>
+              </div>}
+            </div>
           </div>
         </div>
       </header>

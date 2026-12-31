@@ -37,7 +37,7 @@ test("loads all bundled product reference images and both quotation logos", asyn
 });
 
 const items = [
-  { id: "a", productCode: "INT_01", productFamily: "Ván sàn Ash", productSpec: "13 x 100 x 600", description: "Ván sàn Ash 2 lớp", finishingOption: "FINISHED", thicknessMm: 13, widthMm: 100, lengthMm: 600, quantity: 10, quantityUnit: "m²", baseUnitPrice: 1_000_000, quotedUnitPrice: 900_000, lineDiscountPercent: 10, lineDiscountAmountVnd: 1_000_000, subtotalAmountVnd: 9_000_000, notes: "Quy cách theo xác nhận của khách" },
+  { id: "a", productCode: "INT_01", productFamily: "Ván sàn Ash", productSpec: "13 x 100 x 600", description: "Ván sàn Ash 2 lớp", treatmentOption: "Thermo S", surfaceFinish: "Tự nhiên", productApplication: "Độ bền bề mặt phù hợp với các khu vực mật độ sử dụng cao", finishingOption: "FINISHED", thicknessMm: 13, widthMm: 100, lengthMm: 600, quantity: 10, quantityUnit: "m²", baseUnitPrice: 1_000_000, quotedUnitPrice: 900_000, lineDiscountPercent: 10, lineDiscountAmountVnd: 1_000_000, subtotalAmountVnd: 9_000_000, notes: "Quy cách theo xác nhận của khách" },
   { id: "b", productCode: "TD_SW_P01", productFamily: "Ván vách Oak", productSpec: "12 x 120 x 1200", description: "Ván vách Oak", finishingOption: "UNFINISHED", thicknessMm: 12, widthMm: 120, lengthMm: 1200, quantity: 5, quantityUnit: "m²", baseUnitPrice: 800_000, quotedUnitPrice: 760_000, lineDiscountPercent: 5, lineDiscountAmountVnd: 200_000, subtotalAmountVnd: 3_800_000 },
 ];
 
@@ -57,11 +57,13 @@ test("exports multi-item quotation using the Form BG layout and computed totals"
   assert.equal(FORM_BG_TERMS.length, 5);
   assert.deepEqual(legalTermsFromSalesTerms(SYSTEM_DEFAULT_SALES_TERMS).map((term) => term.split("\n")[0]), [...FORM_BG_TERMS]);
   assert.equal(sheet.getCell("C1").value, "CÔNG TY CỔ PHẦN GIẢI PHÁP XÂY DỰNG XANH TDH (TRẦN ĐỨC HOMES)");
-  assert.equal(sheet.getCell("G15").value, "Chiều dày (mm)");
+  assert.equal(sheet.getCell("G15").value, "Độ dày (mm)");
   assert.equal(sheet.getCell("H15").value, "Chiều rộng (mm)");
   assert.equal(sheet.getCell("I15").value, "Chiều dài (m)");
   assert.equal(sheet.getCell("D16").value, "Ván sàn Ash");
   assert.equal(sheet.getCell("D17").value, "Ván vách Oak");
+  assert.equal(sheet.getCell("E16").value, "Ván sàn Ash 2 lớp\nCông nghệ: Thermo S\nỨng dụng: Độ bền bề mặt phù hợp với các khu vực mật độ sử dụng cao");
+  assert.equal(sheet.getCell("F16").value, "Tự nhiên · Sơn hoàn thiện");
   assert.equal(sheet.getCell("I16").value, 0.6);
   assert.equal(sheet.getCell("L16").value, 1_000_000);
   assert.equal(sheet.getCell("M16").value, 0.9);
@@ -74,11 +76,12 @@ test("exports multi-item quotation using the Form BG layout and computed totals"
   assert.equal(sheet.getCell("P21").value, 12_800_000);
   assert.equal(sheet.getCell("P22").value, 1_280_000);
   assert.equal(sheet.getCell("P23").value, 11_520_000);
-  assert.equal(sheet.getCell("P26").value, 11_520_000);
-  assert.equal(sheet.getCell("P27").value, 921_600);
-  assert.equal(sheet.getCell("P28").value, 12_441_600);
-  assert.match(String(sheet.getCell("A30").value), /Điều khoản và điều kiện thương mại/i);
-  assert.match(String(sheet.getCell("A42").value), /DỰ THẢO/);
+  assert.equal(sheet.getCell("P24").value, 0);
+  assert.equal(sheet.getCell("P25").value, 11_520_000);
+  assert.equal(sheet.getCell("P26").value, 921_600);
+  assert.equal(sheet.getCell("P27").value, 12_441_600);
+  assert.match(String(sheet.getCell("A29").value), /Điều khoản và điều kiện thương mại/i);
+  assert.match(sheet.getRows(1, sheet.rowCount)?.map((row) => String(row.getCell(1).value ?? "")).join("\n") ?? "", /DỰ THẢO/);
   assert.equal(sheet.getImages().length, 2);
   assert.equal(sheet.getCell("A16").value, 1);
 });
@@ -93,8 +96,8 @@ test("exports a legacy single-item RFQ and applies the selected VAT rate", async
   assert.equal(sheet.getCell("A16").value, 1);
   assert.equal(sheet.getCell("L16").value, 500_000);
   assert.equal(sheet.getCell("P16").value, 1_000_000);
-  assert.equal(sheet.getCell("P26").value, 100_000);
-  assert.equal(sheet.getCell("P27").value, 1_100_000);
+  assert.equal(sheet.getCell("P25").value, 100_000);
+  assert.equal(sheet.getCell("P26").value, 1_100_000);
   assert.ok(!sheet.getRows(1, sheet.rowCount)?.some((row) => String(row.getCell(1).value ?? "").includes("DỰ THẢO")));
 });
 
@@ -110,10 +113,11 @@ test("exports the mandatory payment clause even when legacy input disables it", 
   assert.ok(exportedText.includes(FORM_BG_TERMS[2]));
 });
 
-test("exports an AUD CIF quotation with the saved exchange rate and separate delivery charges", async () => {
+test("exports an AUD quotation with one fee row after the order multiplier", async () => {
   const buffer = await generateCustomerQuotationSpreadsheet({
     ...baseInput, items, currency: "AUD", exchangeRateVndPerUnit: 20_000, vatRate: 0,
-    incoterm: "CIF Incoterms 2020", destinationPort: "Vancouver, Canada", freightVnd: 100_000, insuranceVnd: 20_000,
+    incoterm: "CIF Incoterms 2020", destinationPort: "Vancouver, Canada", freightVnd: 100_000,
+    insuranceVnd: 20_000, orderDiscountPercent: 10,
   });
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(asArrayBuffer(buffer));
@@ -123,11 +127,11 @@ test("exports an AUD CIF quotation with the saved exchange rate and separate del
   assert.equal(sheet.getCell("L16").value, 50);
   assert.equal(sheet.getCell("P16").value, 450);
   assert.match(String(sheet.getCell("A9").value), /CIF Incoterms 2020.*Vancouver, Canada/);
-  assert.match(String(sheet.getCell("K26").value), /Cước vận chuyển CIF/);
-  assert.equal(sheet.getCell("P26").value, 5);
-  assert.equal(sheet.getCell("P27").value, 1);
-  assert.equal(sheet.getCell("P29").value, 646);
-  assert.match(String(sheet.getCell("A33").value), /1 AUD = 20\.000 VND/);
+  assert.equal(sheet.getCell("K24").value, "Phụ phí (tạm tính)");
+  assert.equal(sheet.getCell("P24").value, 5.4);
+  assert.equal(sheet.getCell("P25").value, 581.4);
+  assert.equal(sheet.getCell("P27").value, 581.4);
+  assert.ok(sheet.getRows(1, sheet.rowCount)?.some((row) => String(row.getCell(1).value ?? "").includes("1 AUD = 20.000 VND")));
   await assert.rejects(
     generateCustomerQuotationSpreadsheet({ ...baseInput, currency: "CAD", exchangeRateVndPerUnit: undefined }),
     /positive VND-per-currency-unit exchange rate is required/,

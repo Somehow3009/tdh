@@ -36,14 +36,14 @@ test("payment terms always include exactly two stages and cannot be disabled", (
   assert.equal(requiresSalesManagerPaymentApproval(historicalTerms), false);
 });
 
-test("only advances below 50 percent require separate Sales Manager approval", () => {
+test("advance below 50 percent requires Sales Director approval", () => {
   assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 49.9 })), true);
   assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 50 })), false);
   assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 50.1 })), false);
   assert.equal(requiresSalesManagerPaymentApproval(salesTermsForQuotation({ deposit1Percent: 20, paymentTermsEnabled: false })), true);
 });
 
-test("payment approval only overrides auto-approved routes and keeps higher-priority approvals", () => {
+test("payment terms route below-50 percent deposits to Sales Director unless Executive has priority", () => {
   const belowThreshold = salesTermsForQuotation({ deposit1Percent: 49.9 });
   const atThreshold = salesTermsForQuotation({ deposit1Percent: 50 });
   assert.equal(applyPaymentApprovalRoute("AUTO_APPROVED", belowThreshold), "PENDING_SALES_MGR");

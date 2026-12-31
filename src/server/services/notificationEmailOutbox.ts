@@ -12,6 +12,8 @@ export type NotificationEmailOutboxEntry = {
   nextAttemptAt: Date;
   lockedUntil: Date | null;
   recipientEmail: string;
+  subject: string | null;
+  bodyHtml: string | null;
   notification: NotificationCandidate;
 };
 
@@ -81,6 +83,8 @@ const prismaStore: NotificationEmailOutboxStore = {
         nextAttemptAt: row.nextAttemptAt,
         lockedUntil: row.lockedUntil,
         recipientEmail: row.recipientEmail,
+        subject: row.subject,
+        bodyHtml: row.bodyHtml,
         notification: toNotificationCandidate(row.notification),
       };
     });
@@ -115,10 +119,13 @@ export async function enqueueSalesManagerNotificationEmail(
   transaction: Prisma.TransactionClient,
   notificationId: bigint,
   eventKey: string,
+  recipientEmail = SALES_MANAGER_NOTIFICATION_RECIPIENT,
+  subject?: string,
+  bodyHtml?: string,
 ): Promise<void> {
   await transaction.notificationEmailOutbox.upsert({
     where: { eventKey },
-    create: { notificationId, recipientEmail: SALES_MANAGER_NOTIFICATION_RECIPIENT, eventKey },
+    create: { notificationId, recipientEmail, eventKey, subject: subject ?? null, bodyHtml: bodyHtml ?? null },
     update: {},
   });
 }
@@ -130,7 +137,7 @@ function notificationErrorCode(error: unknown): string {
 
 export async function processNotificationEmailOutboxBatch(
   store: NotificationEmailOutboxStore = prismaStore,
-  deliver: (notification: NotificationCandidate, recipientEmail: string) => Promise<void> = sendSalesManagerNotificationEmail,
+  deliver: (notification: NotificationCandidate, recipientEmail: string, subject: string | null, bodyHtml: string | null) => Promise<void> = sendSalesManagerNotificationEmail,
   now = new Date(),
 ): Promise<{ sent: number; retried: number }> {
   const dueEntries = await store.findDue(now, batchSize);
@@ -140,7 +147,7 @@ export async function processNotificationEmailOutboxBatch(
     if (!await store.claim(entry, now)) continue;
     const attemptCount = entry.attemptCount + 1;
     try {
-      await deliver(entry.notification, entry.recipientEmail);
+      await deliver(entry.notification, entry.recipientEmail, entry.subject, entry.bodyHtml);
       await store.markSent(entry, new Date());
       sent += 1;
     } catch (error) {

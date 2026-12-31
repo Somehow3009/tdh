@@ -22,17 +22,17 @@ $$\text{Proposed Price per m}^2 = \left( \frac{\text{Factory Cost per m}^2}{0.54
 
 - **Financial Ratios:** Cost/Price Ratio = **54.0%**, Gross Margin = **35.0%**, EBIT = **18.0%**.
 - **Rounding Rule:** Price per m² is rounded to the nearest **5,000 VND**.
-- **Total Order Value:** $\text{Total Value} = \text{Proposed Price per m}^2 \times \text{Area (m}^2\text{)}$. For multi-item quotations, this is the sum of item subtotals.
-- **Approval threshold:** Compare total order value before VAT with the configured Executive threshold. VAT is calculated and shown separately; it does not change the approval level.
+- **Total Order Value:** For multi-item quotations, calculate the item subtotals first, add the manually entered estimated-fee amount, then apply the order business multiplier. The resulting pre-VAT amount is the approval value.
+- **Approval threshold:** Compare the pre-VAT total, including the fee contribution after the order multiplier, with the configured Executive threshold. VAT is calculated and shown separately; it does not change the approval level.
 
 ### 1.3 Quotation Price Factors, VAT, and Deal Status
 - Use the same **business multiplier** for each line and for the order. Display it as a ratio: `1.00` keeps the system price, `0.90` lowers it by 10%, and `1.10` raises it by 10%.
-- Line subtotal = rounded quoted unit price after the line business multiplier × quantity. Apply the order business multiplier to the sum of line subtotals.
+- Line subtotal = rounded quoted unit price after the line business multiplier × quantity. Add the manually entered estimated fees to the line subtotals, then apply the order business multiplier to that combined amount.
 - For each line, the stored legacy `lineDiscountPercent` field is the adjustment from 100: the multiplier is `1 - lineDiscountPercent / 100`. A negative stored adjustment represents a price above the system price. `orderDiscountPercent` follows the same mapping.
-- For a multi-item quotation, the effective multiplier used by approval is the pre-tax product subtotal after line and order factors divided by the original list-price subtotal; it is a derived approval metric, not another Sales input.
+- For a multi-item quotation, the effective multiplier used by approval is the pre-tax total after line and order factors divided by the original list-price subtotal plus the entered fees; it is a derived approval metric, not another Sales input.
 - Approval routing uses the unrounded effective multiplier. Exactly `1.00` does not trigger approval by itself; a value below `1.00` requires Sales Manager review, and a value below the configured Executive threshold requires Executive review. Displayed percentages must not hide a below-threshold value through rounding (for example, `0.9999×` must not be presented only as `100.0%`).
 - Any item-level multiplier below `1.00` requires Sales Manager review even if another item's markup or the order factor offsets the reduction and leaves the overall multiplier at or above `1.00`. Existing Executive triggers retain precedence.
-- Payable total = adjusted pre-tax total × (1 + VAT). VAT choices are 0%, 8% (default), and 10%.
+- The order multiplier applies to products plus estimated fees before VAT. Payable total = adjusted pre-tax total × (1 + VAT). VAT choices are 0%, 8% (default), and 10%.
 - Any line or order factor other than `1.00` requires a Sales-provided `discountReason` (displayed as the reason for price adjustment). Sales Manager factor edits are saved in version history and the adjustment audit; if the revised price requires Executive review, route it to Executive instead of approving it.
 - The customer quotation uses the five clauses in `docs/qa/BAANG BAO GIA.pdf`. Sales can create reusable commercial-term templates for delivery, progress, payment wording, validity, guarantee, and other clauses. Payment percentages are not stored in templates: set the agreed advance on each quotation. New and revised quotations always include the payment clause and two stages; the remaining percentage is `100% - advance`. Existing saved quotation snapshots remain unchanged until revised.
 - An advance of 50% or more does not require separate Sales Manager approval under the payment rule. An advance below 50% requires a Sales Manager review and a distinct `paymentTermsReason`; this does not bypass other Cost/Price, price-adjustment, or order-value approval rules.

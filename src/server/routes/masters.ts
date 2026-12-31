@@ -13,24 +13,24 @@ const router = Router();
 router.use(requireAuth);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const approvalAssigneeSettings = {
-  salesManager: "APPROVAL_DEFAULT_SALES_MANAGER_USER_ID",
+  salesDirector: "APPROVAL_DEFAULT_SALES_MANAGER_USER_ID",
   executive: "APPROVAL_DEFAULT_EXECUTIVE_USER_ID",
 } as const;
 
 router.get("/settings", async (request: AuthenticatedRequest, response) => {
   if (!allow(request, response, ["SYSTEM_ADMIN", "PRICING_STAFF", "PRICING_MANAGER"])) return;
-  const rows = await prisma.systemSetting.findMany({ where: { settingKey: { in: ["USD_VND_RATE", "COST_PRICE_RATIO", ...Object.values(APPROVAL_POLICY_SETTING_KEYS), ...Object.values(approvalAssigneeSettings)] } } });
+  const rows = await prisma.systemSetting.findMany({ where: { settingKey: { in: ["USD_VND_RATE", "COST_PRICE_RATIO", ...Object.values(approvalAssigneeSettings)] } } });
   const settings = Object.fromEntries(rows.map((row) => [row.settingKey, row.numberValue]));
   const policy = approvalPolicyFromSettings(rows);
   const approvalAssigneeChoices = request.auth!.role === "SYSTEM_ADMIN" ? await Promise.all([
-    prisma.user.findMany({ where: { role: "SALES_MANAGER", isActive: true }, orderBy: [{ fullName: "asc" }, { id: "asc" }], select: { id: true, username: true, fullName: true } }),
+    prisma.user.findMany({ where: { role: { in: ["SALES_DIRECTOR", "SALES_MANAGER"] }, isActive: true }, orderBy: [{ fullName: "asc" }, { id: "asc" }], select: { id: true, username: true, fullName: true, role: true } }),
     prisma.user.findMany({ where: { role: "EXECUTIVE", isActive: true }, orderBy: [{ fullName: "asc" }, { id: "asc" }], select: { id: true, username: true, fullName: true } }),
   ]) : undefined;
-  response.json({ USD_VND_RATE: settings.USD_VND_RATE ?? 26_100, COST_PRICE_RATIO: settings.COST_PRICE_RATIO ?? DEFAULT_APPROVAL_POLICY.maxBaselineCostPriceRatio,
+  response.json({ USD_VND_RATE: settings.USD_VND_RATE ?? 26_100, COST_PRICE_RATIO: settings.COST_PRICE_RATIO ?? 0.54,
     approvalPolicy: policy,
     ...(request.auth!.role === "SYSTEM_ADMIN" ? {
-      approvalAssignees: { salesManagerUserId: settings[approvalAssigneeSettings.salesManager] ?? 0, executiveUserId: settings[approvalAssigneeSettings.executive] ?? 0 },
-      ...(approvalAssigneeChoices ? { approvalAssigneeChoices: { salesManagers: approvalAssigneeChoices[0].map((user) => ({ ...user, id: user.id.toString() })), executives: approvalAssigneeChoices[1].map((user) => ({ ...user, id: user.id.toString() })) } } : {}),
+      approvalAssignees: { salesDirectorUserId: settings[approvalAssigneeSettings.salesDirector] ?? 0, executiveUserId: settings[approvalAssigneeSettings.executive] ?? 0 },
+      ...(approvalAssigneeChoices ? { approvalAssigneeChoices: { salesDirectors: approvalAssigneeChoices[0].map((user) => ({ ...user, id: user.id.toString(), role: user.role === "SALES_MANAGER" ? "SALES_DIRECTOR" : user.role })), executives: approvalAssigneeChoices[1].map((user) => ({ ...user, id: user.id.toString() })) } } : {}),
     } : {}),
   });
 });
@@ -47,8 +47,8 @@ router.put("/settings", async (request: AuthenticatedRequest, response) => {
     response.status(400).json({ error: "usdVndRate must be positive and costPriceRatio must be in (0, 1]" });
     return;
   }
-  const assigneeInputs: Array<{ role: "SALES_MANAGER" | "EXECUTIVE"; settingKey: string; rawId: unknown }> = [
-    { role: "SALES_MANAGER", settingKey: approvalAssigneeSettings.salesManager, rawId: approvalAssignees?.salesManagerUserId },
+  const assigneeInputs: Array<{ role: "SALES_DIRECTOR" | "EXECUTIVE"; settingKey: string; rawId: unknown }> = [
+    { role: "SALES_DIRECTOR", settingKey: approvalAssigneeSettings.salesDirector, rawId: approvalAssignees?.salesDirectorUserId ?? approvalAssignees?.salesManagerUserId },
     { role: "EXECUTIVE", settingKey: approvalAssigneeSettings.executive, rawId: approvalAssignees?.executiveUserId },
   ];
   if (approvalAssignees !== undefined) {
@@ -59,29 +59,18 @@ router.put("/settings", async (request: AuthenticatedRequest, response) => {
         response.status(400).json({ error: "Mã tài khoản người duyệt không hợp lệ." }); return;
       }
       if (numericId > 0) {
-        const user = await prisma.user.findFirst({ where: { id: BigInt(numericId), role: input.role, isActive: true }, select: { id: true } });
+        const roleFilter = input.role === "SALES_DIRECTOR" ? { in: ["SALES_DIRECTOR", "SALES_MANAGER"] } : input.role;
+        const user = await prisma.user.findFirst({ where: { id: BigInt(numericId), role: roleFilter, isActive: true }, select: { id: true } });
         if (!user) { response.status(400).json({ error: `Tài khoản được chọn phải đang hoạt động và có vai trò ${input.role}.` }); return; }
       }
       input.rawId = numericId;
     }
   }
-  const settingRows = await prisma.systemSetting.findMany({ where: { settingKey: { in: Object.values(APPROVAL_POLICY_SETTING_KEYS) } } });
-  const existingPolicy = approvalPolicyFromSettings(settingRows);
-  const bodyPolicy = request.body?.approvalPolicy && typeof request.body.approvalPolicy === "object" ? request.body.approvalPolicy : {};
-  const approvalPolicy = approvalPolicyFromSettings([
-    { settingKey: APPROVAL_POLICY_SETTING_KEYS.maxBaselineCostPriceRatio, numberValue: typeof bodyPolicy.maxBaselineCostPriceRatio === "number" ? bodyPolicy.maxBaselineCostPriceRatio : costPriceRatio },
-    { settingKey: APPROVAL_POLICY_SETTING_KEYS.executiveMinMultiplier, numberValue: typeof bodyPolicy.executiveMinMultiplier === "number" ? bodyPolicy.executiveMinMultiplier : existingPolicy.executiveMinMultiplier },
-    { settingKey: APPROVAL_POLICY_SETTING_KEYS.executiveMinContractVnd, numberValue: typeof bodyPolicy.executiveMinContractVnd === "number" ? bodyPolicy.executiveMinContractVnd : existingPolicy.executiveMinContractVnd },
-    { settingKey: APPROVAL_POLICY_SETTING_KEYS.managerMaxFactoryCostIncreasePercent, numberValue: typeof bodyPolicy.managerMaxFactoryCostIncreasePercent === "number" ? bodyPolicy.managerMaxFactoryCostIncreasePercent : existingPolicy.managerMaxFactoryCostIncreasePercent },
-  ]);
+  const approvalPolicy = approvalPolicyFromSettings([]);
   const updatedAt = new Date();
   const result = await prisma.$transaction([
     prisma.systemSetting.upsert({ where: { settingKey: "USD_VND_RATE" }, update: { numberValue: usdVndRate, updatedAt }, create: { settingKey: "USD_VND_RATE", numberValue: usdVndRate } }),
     prisma.systemSetting.upsert({ where: { settingKey: "COST_PRICE_RATIO" }, update: { numberValue: costPriceRatio, updatedAt }, create: { settingKey: "COST_PRICE_RATIO", numberValue: costPriceRatio } }),
-    ...Object.entries(APPROVAL_POLICY_SETTING_KEYS).map(([policyKey, settingKey]) => prisma.systemSetting.upsert({
-      where: { settingKey }, update: { numberValue: approvalPolicy[policyKey as keyof typeof approvalPolicy], updatedAt },
-      create: { settingKey, numberValue: approvalPolicy[policyKey as keyof typeof approvalPolicy] },
-    })),
     ...(approvalAssignees !== undefined ? assigneeInputs.map((input) => prisma.systemSetting.upsert({
       where: { settingKey: input.settingKey }, update: { numberValue: input.rawId as number, updatedAt },
       create: { settingKey: input.settingKey, numberValue: input.rawId as number },

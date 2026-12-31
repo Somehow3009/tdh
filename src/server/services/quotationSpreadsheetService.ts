@@ -6,6 +6,7 @@ import { calculateCustomerQuotationTotals } from "./customerQuotationTotals";
 
 export type ExportLineItem = {
   id: string; productCode?: string; productFamily: string; productSpec: string; description?: string;
+  treatmentOption?: string; surfaceFinish?: string; productApplication?: string;
   finishingOption: string; thicknessMm?: number | null; widthMm?: number | null; lengthMm?: number | null;
   quantity: number; quantityUnit: string; baseUnitPrice: number; quotedUnitPrice: number; subtotalAmountVnd: number;
   lineDiscountPercent?: number; lineDiscountAmountVnd?: number; notes?: string;
@@ -112,7 +113,7 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
     sheet.getCell(cell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF334155" } };
     sheet.getCell(cell).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
   }
-  sheet.getCell("G15").value = "Chiều dày (mm)"; sheet.getCell("H15").value = "Chiều rộng (mm)"; sheet.getCell("I15").value = "Chiều dài (m)";
+  sheet.getCell("G15").value = "Độ dày (mm)"; sheet.getCell("H15").value = "Chiều rộng (mm)"; sheet.getCell("I15").value = "Chiều dài (m)";
   for (const cell of ["G15", "H15", "I15"]) {
     sheet.getCell(cell).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 8 };
     sheet.getCell(cell).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF334155" } };
@@ -129,8 +130,11 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
       UNFINISHED: "Ván mộc", FINISHED: "Sơn hoàn thiện", FINISHED_WITH_ACCESSORIES: "Sơn + VTP",
     };
     const values: Array<string | number | null> = [
-      index + 1, null, item.productCode ?? "", item.productFamily, item.description ?? item.productSpec,
-      finishLabels[item.finishingOption] ?? item.finishingOption, item.thicknessMm ?? null, item.widthMm ?? null,
+      index + 1, null, item.productCode ?? "", item.productFamily,
+      [item.description ?? item.productSpec, item.treatmentOption ? `Công nghệ: ${item.treatmentOption}` : "",
+        item.productApplication ? `Ứng dụng: ${item.productApplication}` : ""].filter(Boolean).join("\n"),
+      [item.surfaceFinish, finishLabels[item.finishingOption] ?? item.finishingOption].filter(Boolean).join(" · "),
+      item.thicknessMm ?? null, item.widthMm ?? null,
       item.lengthMm == null ? null : item.lengthMm / 1_000, item.quantityUnit, item.quantity, money(item.baseUnitPrice),
       1 - lineDiscountPercent / 100, money(lineDiscountAmountVnd), money(item.quotedUnitPrice), money(item.subtotalAmountVnd), item.notes ?? "",
     ];
@@ -161,13 +165,7 @@ export async function generateCustomerQuotationSpreadsheet(input: CustomerQuotat
     ["Tiền hàng sau hệ số từng hạng mục", money(quoteTotals.lineDiscountedSubtotalVnd)],
     [`Hệ số kinh doanh toàn đơn (${(100 - quoteTotals.orderDiscountPercent).toFixed(2)}%)`, money(quoteTotals.orderDiscountAmountVnd)],
     ["TỔNG TIỀN HÀNG", money(quoteTotals.subtotalVnd)],
-    ["Chi phí thi công lắp đặt", installationFee ? money(installationFee) : "Không bao gồm"],
-    ["Chi phí vận chuyển", transportationFee ? money(transportationFee) : "Không bao gồm"],
-    ...(input.incoterm?.trim() ? [
-      [`Cước vận chuyển ${input.incoterm.trim()}`, freight ? money(freight) : "Không bao gồm"] as [string, number | string],
-      ["Bảo hiểm", insurance ? money(insurance) : "Không bao gồm"] as [string, number | string],
-      ["Phí CIF khác", otherCifFees ? money(otherCifFees) : "Không bao gồm"] as [string, number | string],
-    ] : []),
+    ["Phụ phí (tạm tính)", money(quoteTotals.feesVnd)],
     ["CỘNG TRƯỚC THUẾ (SUB-TOTAL BEFORE VAT)", money(quoteTotals.beforeVatVnd)],
     [`Thuế GTGT (VAT ${Math.round(vatRate * 100)}%)`, money(quoteTotals.vatVnd)],
     ["TỔNG CỘNG THANH TOÁN (GRAND TOTAL)", money(quoteTotals.grandTotalVnd)],

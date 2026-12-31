@@ -17,6 +17,7 @@ import {
   buildManufacturingProcessSteps,
   applyFinishingOption,
   calculateMultiItemTotals,
+  resolveSalesPriceApprovalStatus,
 } from "../services/costingEngine";
 import { calculateProductMetrics, createProductDimensionBomItem, deriveDimensionGuardrails, isWithinDimensionGuardrails } from "../services/productDimensions";
 
@@ -96,14 +97,14 @@ test("supports multi-item totals, VAT options, and approval thresholds before VA
     orderDiscountPercent: 0, orderDiscountAmountVnd: 0,
     subtotalVnd: 340_710_000, vatRate: 0.08, vatVnd: 27_256_800, grandTotalVnd: 367_966_800,
     effectiveSalesMultiplier: 340_710_000 / 343_000_000,
-    approvalStatus: "PENDING_SALES_MGR",
+    approvalStatus: "PENDING_EXEC",
   });
   assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 0.94, lineDiscountPercent: 6,
     quotedUnitPrice: 1_522_800, subtotalAmountVnd: 228_420_000 }], 0.1).approvalStatus, "PENDING_EXEC");
-  assert.equal(calculateMultiItemTotals([{ ...items[0], subtotalAmountVnd: 500_000_000 }], 0.1).approvalStatus, "PENDING_EXEC");
+  assert.equal(calculateMultiItemTotals([{ ...items[0], subtotalAmountVnd: 500_000_000 }], 0.1).approvalStatus, "AUTO_APPROVED");
   for (const vatRate of [0.08, 0.1]) {
     assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 499_995_000 }], vatRate).approvalStatus, "AUTO_APPROVED");
-    assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 500_000_000 }], vatRate).approvalStatus, "PENDING_EXEC");
+    assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 500_000_000 }], vatRate).approvalStatus, "AUTO_APPROVED");
   }
   assert.equal(calculateMultiItemTotals([{ ...items[0], multiplier: 1, subtotalAmountVnd: 455_000_000 }], 0.1).approvalStatus, "AUTO_APPROVED");
   const offsetLineDiscount = calculateMultiItemTotals([{ ...items[0], multiplier: 0.9, lineDiscountPercent: 10,
@@ -112,6 +113,13 @@ test("supports multi-item totals, VAT options, and approval thresholds before VA
   assert.equal(offsetLineDiscount.approvalStatus, "PENDING_SALES_MGR");
   assert.equal(calculateMultiItemTotals([{ ...items[0], baselineCostPriceRatio: 0.541 }], 0.1).approvalStatus, "PENDING_EXEC");
   assert.throws(() => calculateMultiItemTotals(items, 0.09), RangeError);
+});
+
+test("routes sales price by the base/plus-five-percent matrix", () => {
+  assert.equal(resolveSalesPriceApprovalStatus(1_000, 1_050), "AUTO_APPROVED");
+  assert.equal(resolveSalesPriceApprovalStatus(1_000, 1_049), "PENDING_SALES_MGR");
+  assert.equal(resolveSalesPriceApprovalStatus(1_000, 1_000), "PENDING_SALES_MGR");
+  assert.equal(resolveSalesPriceApprovalStatus(1_000, 999), "PENDING_EXEC");
 });
 
 test("applies line discount before order discount, then calculates VAT including zero VAT", () => {
@@ -129,6 +137,26 @@ test("applies line discount before order discount, then calculates VAT including
   assert.equal(totals.grandTotalVnd, 207_765_000);
   assert.equal(totals.effectiveSalesMultiplier, 0.855);
   assert.equal(totals.approvalStatus, "PENDING_EXEC");
+});
+
+test("applies the order factor to estimated fees and includes them in approval value", () => {
+  const item = { id: "fee", productFamily: "INDOOR_FLOORING", productSpec: "13x100x1200",
+    finishingOption: "FINISHED" as const, quantity: 1, quantityUnit: "m²", multiplier: 1,
+    lineDiscountPercent: 0, baseUnitPrice: 900_000, quotedUnitPrice: 900_000,
+    baselineCostPriceRatio: 0.54, subtotalAmountVnd: 900_000 };
+  const discounted = calculateMultiItemTotals([item], 0.08, undefined, 4, 100_000);
+  assert.equal(discounted.orderDiscountAmountVnd, 40_000);
+  assert.equal(discounted.subtotalVnd, 960_000);
+  assert.equal(discounted.vatVnd, 76_800);
+  assert.equal(discounted.grandTotalVnd, 1_036_800);
+  assert.equal(discounted.effectiveSalesMultiplier, 0.96);
+  assert.equal(discounted.approvalStatus, "AUTO_APPROVED");
+
+  const threshold = calculateMultiItemTotals([{
+    ...item, baseUnitPrice: 499_900_000, quotedUnitPrice: 499_900_000, subtotalAmountVnd: 499_900_000,
+  }], 0, undefined, 0, 100_000);
+  assert.equal(threshold.subtotalVnd, 500_000_000);
+  assert.equal(threshold.approvalStatus, "PENDING_SALES_MGR");
 });
 
 test("supports mixed item price factors and both directions of order-level adjustment", () => {
@@ -168,8 +196,9 @@ test("unfinished finishing removes paint and applies its labor share of base tar
 test("keeps approval anchored to direct materials before customer-price rounding", () => {
   const costing = calculateQuotationCosting({ directMaterialCostVnd: 449_280, costPriceRatio: 0.54 });
   assert.equal(costing.baselineCostPriceRatio, 0.54);
-  assert.equal(resolveRfqApprovalStatus(0.54, 1, 243_000_000), "AUTO_APPROVED");
-  assert.equal(resolveRfqApprovalStatus(0.54, 0.96, 243_000_000), "PENDING_SALES_MGR");
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_050), "AUTO_APPROVED");
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_049), "PENDING_SALES_MGR");
+  assert.equal(resolveRfqApprovalStatus(1_000, 999), "PENDING_EXEC");
 });
 
 test("calculates total order value from rounded unit price", () => {
@@ -182,10 +211,9 @@ test("routes approval requests directly to their approver when BOM recalculation
   assert.equal(resolveInitialRfqStage("PENDING_SALES_MGR", false), "SALES");
   assert.equal(resolveInitialRfqStage("PENDING_SALES_MGR", true), "TECHNICAL");
   assert.equal(resolveInitialRfqStage("AUTO_APPROVED", false), "TECHNICAL");
-  assert.equal(resolveRfqApprovalStatus(0.54, 0.95, 499_999_999), "PENDING_SALES_MGR");
-  assert.equal(resolveRfqApprovalStatus(0.54, 0.949, 100_000_000), "PENDING_EXEC");
-  assert.equal(resolveRfqApprovalStatus(0.541, 1, 100_000_000), "PENDING_EXEC");
-  assert.equal(resolveRfqApprovalStatus(0.54, 1, 500_000_000), "PENDING_EXEC");
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_049), "PENDING_SALES_MGR");
+  assert.equal(resolveRfqApprovalStatus(1_000, 999), "PENDING_EXEC");
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_050), "AUTO_APPROVED");
 });
 
 test("rejects invalid costing inputs", () => {
@@ -355,36 +383,28 @@ test("converts raw plywood sheet price to its catalog VND/m2 price", () => {
   assert.ok(Math.abs(convertPricePerPlywoodSheetToSqm(325_000) - 109_177.640419) < 0.001);
 });
 
-test("uses the unified approval policy at Cost/Price, multiplier and order-value boundaries", () => {
-  assert.equal(resolveRfqApprovalStatus(0.54, 1, 499_999_999), "AUTO_APPROVED");
-  assert.equal(resolveRfqApprovalStatus(0.54, 0.99, 100_000_000), "PENDING_SALES_MGR");
-  assert.equal(resolveRfqApprovalStatus(0.54, 0.95, 100_000_000), "PENDING_SALES_MGR");
-  assert.equal(resolveRfqApprovalStatus(0.54, 0.9499, 100_000_000), "PENDING_EXEC");
-  assert.equal(resolveRfqApprovalStatus(0.540001, 1, 100_000_000), "PENDING_EXEC");
-  assert.equal(resolveRfqApprovalStatus(0.40, 1, 500_000_000), "PENDING_EXEC");
+test("uses Base Price and the 5 percent Sales margin boundaries", () => {
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_050), "AUTO_APPROVED");
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_049), "PENDING_SALES_MGR");
+  assert.equal(resolveRfqApprovalStatus(1_000, 1_000), "PENDING_SALES_MGR");
+  assert.equal(resolveRfqApprovalStatus(1_000, 999), "PENDING_EXEC");
 });
 
 test("explains Executive precedence without assigning mixed-risk discounts to Sales Manager", () => {
-  const mixedRiskReason = explainRfqApproval(0.5406, 0.96, 243_000_000);
-  assert.doesNotMatch(mixedRiskReason, /Hệ số tổng hợp/);
-  assert.match(mixedRiskReason, /Cost\/Price gốc 54\.06% vượt ngưỡng 54%/);
+  const mixedRiskReason = explainRfqApproval(1_000, 999);
   assert.match(mixedRiskReason, /Tổng Giám đốc/);
   assert.doesNotMatch(mixedRiskReason, /Giám đốc Điều hành và Kinh doanh/);
 
-  const managerReason = explainRfqApproval(0.54, 0.96, 243_000_000);
-  assert.match(managerReason, /Hệ số tổng hợp 0\.960000× \(96\.0000% giá gốc\), thấp hơn giá gốc./);
-  assert.match(managerReason, /Giám đốc Điều hành và Kinh doanh/);
-  assert.match(explainRfqApproval(0.54, 1.02, 243_000_000, undefined, true), /giảm giá riêng ở ít nhất một hạng mục/);
-  assert.match(explainRfqApproval(0.54, 0.94, 243_000_000), /Tổng Giám đốc/);
-  assert.match(explainRfqApproval(0.54, 1, 243_000_000), /Không cần duyệt bổ sung/);
-  assert.doesNotMatch(explainRfqApproval(0.54, 1.18, 500_000_000), /Hệ số tổng hợp.*thấp hơn/);
-  assert.match(explainRfqApproval(0.54, 1.18, 500_000_000), /Giá trị trước VAT 500\.000\.000 VNĐ đạt\/vượt ngưỡng/);
+  const managerReason = explainRfqApproval(1_000, 1_020);
+  assert.match(managerReason, /Chị Dung/);
+  assert.match(explainRfqApproval(1_000, 999), /Tổng Giám đốc/);
+  assert.match(explainRfqApproval(1_000, 1_000), /Chị Dung/);
+  assert.match(explainRfqApproval(1_000, 1_050), /Tự động duyệt/);
 });
 
-test("approval explanation shows a near-100-percent multiplier precisely and names the actual manager threshold", () => {
-  const explanation = explainRfqApproval(0.54, 0.9999, 243_000_000);
-  assert.match(explanation, /0\.999900× \(99\.9900% giá gốc\), thấp hơn giá gốc./);
-  assert.match(explanation, /Giám đốc Điều hành và Kinh doanh/);
+test("approval explanation names the Base Price and Sales margin matrix", () => {
+  assert.match(explainRfqApproval(1_000, 1_049), /Chị Dung/);
+  assert.match(explainRfqApproval(1_000, 999), /Chủ tịch/);
 });
 
 test("returns UNCONFIGURED for product categories and wood species without approved catalog mappings", () => {
@@ -443,12 +463,11 @@ test("assesses the approval Cost/Price threshold against base target price, not 
   assert.equal(assessment.compliant, true);
 });
 
-test("cost-price assessment uses the configured policy threshold on the raw ratio", () => {
-  const policy = { maxBaselineCostPriceRatio: 0.56, executiveMinMultiplier: 0.95,
-    executiveMinContractVnd: 500_000_000, managerMaxFactoryCostIncreasePercent: 5 };
+test("cost-price assessment remains informational and does not route approval", () => {
+  const policy = { defaultSalesMargin: 1.05, basePriceThreshold: 1 };
   const assessment = assessCostPriceRatio({ factoryCostVnd: 560_000.001, baseTargetPriceVnd: 1_000_000,
     proposedPriceVnd: 1_000_000, baselineCostPriceRatio: 0.560000001, salesMultiplier: 1, bomItems: [], approvalPolicy: policy });
-  assert.equal(assessment.thresholdPercent, 56);
+  assert.equal(assessment.thresholdPercent, 54);
   assert.equal(assessment.ratioPercent, 56);
   assert.equal(assessment.compliant, false);
 });

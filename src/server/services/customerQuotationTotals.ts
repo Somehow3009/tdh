@@ -33,11 +33,14 @@ export function calculateCustomerQuotationTotals(input: CustomerQuotationTotalsI
 
   const listSubtotalExact = items.reduce((sum, item) => sum + item.baseUnitPrice * item.quantity, 0);
   const lineDiscountedSubtotalExact = items.reduce((sum, item) => sum + item.subtotalAmountVnd, 0);
+  const enteredFeesVnd = roundVND(fees.reduce((sum, fee) => sum + fee, 0));
+  const orderAmountBeforeAdjustment = lineDiscountedSubtotalExact + enteredFeesVnd;
+  const orderAdjustmentFactor = 1 - orderDiscountPercent / 100;
   const lineDiscountAmountVnd = roundVND(listSubtotalExact - lineDiscountedSubtotalExact);
-  const orderDiscountAmountVnd = roundVND(lineDiscountedSubtotalExact * orderDiscountPercent / 100);
-  const subtotalVnd = roundVND(lineDiscountedSubtotalExact - orderDiscountAmountVnd);
-  const feesVnd = roundVND(fees.reduce((sum, fee) => sum + fee, 0));
-  const beforeVatVnd = roundVND(subtotalVnd + feesVnd);
+  const orderDiscountAmountVnd = roundVND(orderAmountBeforeAdjustment * orderDiscountPercent / 100);
+  const subtotalVnd = roundVND(lineDiscountedSubtotalExact * orderAdjustmentFactor);
+  const beforeVatVnd = roundVND(orderAmountBeforeAdjustment * orderAdjustmentFactor);
+  const feesVnd = beforeVatVnd - subtotalVnd;
   const vatVnd = roundVND(beforeVatVnd * vatRate);
 
   return {

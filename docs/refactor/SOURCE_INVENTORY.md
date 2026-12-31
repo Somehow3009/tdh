@@ -4,8 +4,22 @@
 
 | File | Vai tro |
 |---|---|
-| `docs/qa/2026_Bang quy cách TD SHIELDWOOD.xlsx` | Quy cách/TDSW catalog hiện tại |
-| `docs/qa/BAANG BAO GIA.pdf` | Mẫu báo giá chính |
+| `docs/refactor/newdocs/1- Van vach trong 1225.xlsx` | Bộ workbook 3012 hiện hành cho vách/trần trong nhà |
+| `docs/refactor/newdocs/2- Van san trong nha 1225.xlsx` | Bộ workbook 3012 hiện hành cho ván sàn trong nhà |
+| `docs/refactor/newdocs/3- Van vach ngoai 1225.xlsx` | Bộ workbook 3012 hiện hành cho vách/trần ngoài nhà |
+| `docs/refactor/newdocs/4- Decking + Gach go 1225.xlsx` | Bộ workbook 3012 hiện hành cho decking |
+| `docs/refactor/docs/1- Van vach trong_R1.xlsx` | Workbook vách/trần trong nhà R1 |
+| `docs/refactor/docs/2- Van san trong nha_R1.xlsx` | Workbook ván sàn trong nhà R1 |
+| `docs/refactor/docs/3- Van vach ngoai_R1.xlsx` | Workbook vách/trần ngoài nhà R1 |
+| `docs/refactor/docs/4- Decking_R1.xlsx` | Workbook decking R1 |
+| `docs/refactor/docs/5-` đến `9-` workbook | Workbook legacy để tham chiếu quote cũ |
+| `docs/refactor/docs/BOM Van san trong nha.xlsx` | BOM tham chiếu ván sàn |
+| `docs/refactor/docs/Ma vat tu + Don gia.xlsx` | Price Bank |
+| `docs/refactor/docs/GLT.xlsx`, `CLT - Go Spruce.xlsx` | Dòng GLT/CLT riêng |
+| `docs/refactor/docs/Form BG.xlsx  -  Read-Only.pdf` | Mẫu báo giá |
+| `docs/refactor/docs/TD ShieldWood Interior & Outdoor_Update Sep 2026.pdf` | Catalog/specification tham khảo |
+| `docs/qa/2026_Bang quy cách TD SHIELDWOOD.xlsx` | Quy cách/TDSW catalog bổ sung |
+| `docs/qa/BAANG BAO GIA.pdf` | Mẫu báo giá hiện có để đối chiếu |
 | `TDH_ShieldWood_Yeu_cau_sau_demo_20261221.xlsx` | Yêu cầu sau demo và xung đột 40/50 |
 | `docs/13_BRD_TDH_FAST_ESTIMATION.md` | BRD hiện có |
 | `docs/01_REQUIREMENTS.md` | Functional/NFR hiện có |
@@ -30,7 +44,7 @@
 
 ### 2. Dữ liệu catalog
 
-- Workbook quy cách mới nhất đã ký duyệt.
+- Bộ workbook 3012 đã được chỉ định làm nguồn selectable hiện hành; xác nhận/ghi nhận phê duyệt và ngày hiệu lực trước khi apply vào database.
 - Danh sách profile code.
 - Hình ảnh/galleries.
 - Quy tắc tên sản phẩm và profile.
@@ -51,6 +65,13 @@
 - Phạm vi trưởng team.
 - Nguồn duyệt Chị Dung/Sếp Hiếu.
 - Danh sách người thay thế/delegation.
+
+## Quy tắc dùng các workbook mới
+
+- Mặc định tooling đọc workbooks từ `docs/refactor/docs/`.
+- Bộ 3012 được đọc từ `docs/refactor/newdocs/`; R1 vẫn được giữ cho RFQ lịch sử nhưng không selectable cho báo giá mới.
+- Workbook mới chỉ thành runtime master sau quy trình preview, xác minh backup và phê duyệt.
+- Profile có trong workbook nhưng chưa có đủ giá/định mức vẫn có thể hiện trong catalog; phải báo "Chưa có data để tính", không dùng dòng gần nhất để ước giá.
 
 ### 5. Business approval
 

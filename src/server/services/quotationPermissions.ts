@@ -1,11 +1,11 @@
 import type { Prisma } from "@prisma/client";
 
 export function canCreateQuotation(role: string): boolean {
-  return role === "SALES_STAFF";
+  return role === "SALES_STAFF" || role === "SALES_TEAM_LEAD";
 }
 
 export function canModifyOwnQuotation(role: string, actorUserId: bigint, quotationOwnerUserId: bigint): boolean {
-  return role === "SALES_STAFF" && actorUserId === quotationOwnerUserId;
+  return (role === "SALES_STAFF" || role === "SALES_TEAM_LEAD") && actorUserId === quotationOwnerUserId;
 }
 
 export function isClosedQuotationStatus(approvalStatus: string, dealStatus?: string | null): boolean {
@@ -16,11 +16,45 @@ export function canReviseQuotationStatus(approvalStatus: string, dealStatus?: st
   return !isClosedQuotationStatus(approvalStatus, dealStatus);
 }
 
-export function salesManagerQuotationScope(): Prisma.RfqQuotationWhereInput {
+export function salesDirectorQuotationScope(): Prisma.RfqQuotationWhereInput {
   return { createdBy: { departmentCode: "SALES" } };
 }
 
-export function salesManagerApprovalScope(userId: bigint, isDesignatedApprover: boolean): Prisma.RfqQuotationWhereInput {
+export function salesTeamLeadQuotationScope(teamLeadUserId: bigint): Prisma.RfqQuotationWhereInput {
+  return {
+    createdBy: {
+      departmentCode: "SALES",
+      managerId: teamLeadUserId,
+    },
+  };
+}
+
+export function salesTeamLeadApprovalScope(teamLeadUserId: bigint): Prisma.RfqQuotationWhereInput {
+  return {
+    approvalStatus: { in: ["PENDING_SALES_MGR", "PENDING_EXEC"] },
+    currentStageDepartment: "SALES",
+    completedAt: null,
+    assignedManagerId: teamLeadUserId,
+    createdBy: { departmentCode: "SALES", managerId: teamLeadUserId },
+  };
+}
+
+export function delegatedQuotationScope(
+  actorUserId: bigint,
+  allowedTeamLeadIds: readonly bigint[],
+): Prisma.RfqQuotationWhereInput {
+  if (allowedTeamLeadIds.length === 0) {
+    return { createdBy: { managerId: actorUserId } };
+  }
+  return {
+    createdBy: {
+      departmentCode: "SALES",
+      managerId: { in: [actorUserId, ...allowedTeamLeadIds] },
+    },
+  };
+}
+
+export function salesDirectorApprovalScope(userId: bigint, isDesignatedApprover: boolean): Prisma.RfqQuotationWhereInput {
   return {
     approvalStatus: "PENDING_SALES_MGR",
     currentStageDepartment: "SALES",

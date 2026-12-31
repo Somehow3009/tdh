@@ -17,12 +17,14 @@ export type UserImportIssue = { row: number; message: string };
 const roleAssignment: Record<SystemRole, { departmentCode: DepartmentCode; positionLevel: PositionLevel }> = {
   SYSTEM_ADMIN: { departmentCode: DepartmentCode.ADMIN, positionLevel: PositionLevel.MANAGER },
   SALES_STAFF: { departmentCode: DepartmentCode.SALES, positionLevel: PositionLevel.STAFF },
-  SALES_MANAGER: { departmentCode: DepartmentCode.SALES, positionLevel: PositionLevel.MANAGER },
+  SALES_TEAM_LEAD: { departmentCode: DepartmentCode.SALES, positionLevel: PositionLevel.MANAGER },
+  SALES_DIRECTOR: { departmentCode: DepartmentCode.SALES, positionLevel: PositionLevel.MANAGER },
   TECH_STAFF: { departmentCode: DepartmentCode.TECHNICAL, positionLevel: PositionLevel.STAFF },
   TECH_MANAGER: { departmentCode: DepartmentCode.TECHNICAL, positionLevel: PositionLevel.MANAGER },
   PRICING_STAFF: { departmentCode: DepartmentCode.PRICING, positionLevel: PositionLevel.STAFF },
   PRICING_MANAGER: { departmentCode: DepartmentCode.PRICING, positionLevel: PositionLevel.MANAGER },
   EXECUTIVE: { departmentCode: DepartmentCode.EXECUTIVE, positionLevel: PositionLevel.MANAGER },
+  EXECUTIVE_APPROVER: { departmentCode: DepartmentCode.EXECUTIVE, positionLevel: PositionLevel.MANAGER },
 };
 
 function cellText(value: ExcelJS.CellValue): string {
@@ -92,6 +94,7 @@ export function validateUserImportRows(rawRows: Array<Record<string, string>>, e
       const expected = roleAssignment[role];
       if (expected.departmentCode !== departmentCode || expected.positionLevel !== positionLevel) issue("Phòng ban/cấp bậc không khớp với role.");
     }
+    if (role === SystemRole.SALES_STAFF && !managerUsername) issue("Nhân viên Kinh doanh phải được gán managerUsername của một Trưởng nhóm Kinh doanh.");
     if (managerUsername && positionLevel === PositionLevel.MANAGER) issue("Tài khoản quản lý không nhận managerUsername.");
     if (username && (existingUsernames.has(username) || seen.has(username))) issue("Username đã tồn tại hoặc bị lặp trong file.");
     if (username) seen.add(username);
@@ -123,9 +126,9 @@ export function createUserImportTemplate(): ExcelJS.Workbook {
     ["Cột", "Quy tắc"],
     ["username", "3–50 ký tự; chữ thường, số, dấu chấm, gạch ngang hoặc gạch dưới; phải duy nhất."],
     ["fullName", "Họ tên 2–120 ký tự."],
-    ["role", "SYSTEM_ADMIN, SALES_STAFF, SALES_MANAGER, TECH_STAFF, TECH_MANAGER, PRICING_STAFF, PRICING_MANAGER, EXECUTIVE."],
+    ["role", "SYSTEM_ADMIN, SALES_STAFF, SALES_TEAM_LEAD, SALES_DIRECTOR, TECH_STAFF, TECH_MANAGER, PRICING_STAFF, PRICING_MANAGER, EXECUTIVE."],
     ["departmentCode / positionLevel", "Phải khớp với role; xem hai dòng ví dụ."],
-    ["managerUsername", "Không bắt buộc; phải là quản lý đang hoạt động cùng phòng ban."],
+    ["managerUsername", "Bắt buộc với SALES_STAFF và phải trỏ tới SALES_TEAM_LEAD đang hoạt động; không áp dụng cho tài khoản quản lý."],
     ["Mật khẩu", "Không nhập mật khẩu trong file. Hệ thống sinh mật khẩu tạm và yêu cầu đổi khi đăng nhập đầu tiên."],
   ]);
   guide.getColumn(1).width = 30;

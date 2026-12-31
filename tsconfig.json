@@ -36,7 +36,8 @@
     "src/**/*.tsx",
     ".next-dev-codex/types/**/*.ts",
     ".next-codex-check/types/**/*.ts",
-    ".next-qa/types/**/*.ts"
+    ".next-qa/types/**/*.ts",
+    ".next-pricing-offline/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

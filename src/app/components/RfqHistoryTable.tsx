@@ -10,7 +10,7 @@ import RfqDetailShell from "./RfqDetailShell";
 import { notifyRfqUpdated, useLiveRefresh, useRfqDeepLink } from "../lib/liveRefresh";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { roundVND } from "../../server/services/mathUtils";
-import { canSalesManagerDecide } from "../../server/services/approvalPolicy";
+import { canSalesApproverAct } from "../../server/services/approvalPolicy";
 import { canReviseQuotationStatus, isClosedQuotationStatus } from "../../server/services/quotationPermissions";
 import { formatRfqHistoryQuantity } from "../lib/rfqHistoryFormat";
 import { confirmAction, notifyActionComplete, requestTextInput } from "../lib/actionFeedback";
@@ -29,6 +29,7 @@ type Quotation = {
   slaStatus: string; createdAt: string; rejectionReason?: string | null; dealLossReason?: string | null;
   pricingApprovedAt?: string | null; executiveApprovedAt?: string | null;
   currentStageDepartment?: string | null; stageDeadline?: string | null; completedAt?: string | null;
+  assignedManagerId?: string | null;
   totalDurationMinutes?: number | null; elapsedMinutes?: number | null; stageSlaStatus?: string; isPriority?: boolean;
   workflowStatus?: string; isCustomSpecPending?: boolean;
   createdBy?: { fullName?: string };
@@ -53,6 +54,8 @@ function rowProductLabel(row: Quotation): string {
 function compactApprovalLabel(status: string) {
   const labels: Record<string, string> = {
     CUSTOM_SPEC_PENDING: "Chờ kỹ thuật",
+    TEAM_LEAD_REVIEW: "Chờ Trưởng nhóm",
+    SALES_DIRECTOR_REVIEW: "Chờ Giám đốc",
     PENDING_SALES_MGR: "Chờ duyệt Sales",
     PENDING_PRICING: "Chờ Báo giá",
     PENDING_EXEC: "Chờ Tổng Giám đốc",
@@ -68,12 +71,24 @@ function compactApprovalLabel(status: string) {
   return labels[status] ?? approvalStatusLabel(status);
 }
 
+function approvalLabelForViewer(row: Quotation, role: string, actorUserId: string): string {
+  if (row.currentStageDepartment === "SALES") {
+    if (role === "SALES_TEAM_LEAD" && row.assignedManagerId === actorUserId) return "TEAM_LEAD_REVIEW";
+    if (role === "SALES_DIRECTOR" && row.assignedManagerId === actorUserId) return "SALES_DIRECTOR_REVIEW";
+    if (role === "SALES_TEAM_LEAD" && row.approvalStatus === "PENDING_SALES_MGR" && row.assignedManagerId !== actorUserId) {
+      return "SALES_DIRECTOR_REVIEW";
+    }
+  }
+  return row.workflowStatus ?? row.approvalStatus;
+}
+
 export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "Mở chi tiết", largeOrPending = false, approvalStatusOverride, compactFilters = false, headerTitle, onAnalyze }: {
   onDetail?: (id: string) => void; onRevise?: (id: string) => void; detailLabel?: string; largeOrPending?: boolean; approvalStatusOverride?: string; compactFilters?: boolean;
   headerTitle?: string; onAnalyze?: () => void;
 } = {}) {
   const [rows, setRows] = useState<Quotation[]>([]);
   const [role, setRole] = useState("");
+  const [actorUserId, setActorUserId] = useState("");
   const [error, setError] = useState("");
   const [summaryId, setSummaryId] = useState<string | null>(null);
   const [summaryDetail, setSummaryDetail] = useState<Quotation | null>(null);
@@ -106,6 +121,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     if (!hasLoadedRef.current) setInitialLoading(true);
     const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}");
     setRole(user.role ?? "");
+    setActorUserId(typeof user.id === "string" ? user.id : "");
     const params = new URLSearchParams({ page: String(page), limit: filters.limit });
     Object.entries(filters).forEach(([key, value]) => { if (value && key !== "limit") params.set(key, value); });
     if (largeOrPending) params.set("largeOrPending", "true");
@@ -138,7 +154,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
   }, [reload]);
   useLiveRefresh(() => reload(pagination.page).catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được lịch sử"))));
   useEffect(() => {
-    if (!["EXECUTIVE", "SALES_MANAGER", "PRICING_MANAGER", "TECH_MANAGER", "SYSTEM_ADMIN"].includes(role)) return;
+    if (!["EXECUTIVE", "SALES_DIRECTOR", "PRICING_MANAGER", "TECH_MANAGER", "SYSTEM_ADMIN"].includes(role)) return;
     fetch("/api/v1/quotations/sales-users", { headers: apiHeaders() }).then((response) => response.json()).then((body) => setSalesUsers(body.users ?? [])).catch(() => setSalesUsers([]));
   }, [role]);
 
@@ -160,7 +176,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
       const now = new Date().toISOString();
       const next = { ...previous };
       if (decision === "REJECT") next.approvalStatus = "REJECTED";
-      else if (previous.approvalStatus === "PENDING_SALES_MGR") next.approvalStatus = "APPROVED";
+      else if (previous.approvalStatus === "PENDING_SALES_MGR" && role === "SALES_DIRECTOR") next.approvalStatus = "APPROVED";
       else if (role === "PRICING_MANAGER") {
         next.pricingApprovedAt = now;
         if (previous.executiveApprovedAt) next.approvalStatus = "APPROVED";
@@ -266,18 +282,18 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
   function changeFilter(key: keyof typeof filters, value: string) { setFilters((current) => ({ ...current, [key]: value })); }
   const showFinancials = role !== "TECH_STAFF" && role !== "TECH_MANAGER";
   const columnCount = showFinancials ? 7 : 6;
-  const selectClass = "rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-tdh-500 focus:ring-2 focus:ring-orange-100";
+  const selectClass = "h-9 rounded-lg border border-slate-200/70 bg-white px-3 text-sm text-slate-700 outline-none focus:border-tdh-500";
   const dateLabel = (value: string) => {
     const [year, month, day] = value.split("-");
     return `${day}/${month}/${year}`;
   };
   const dateRange = `Từ ${filters.startDate ? dateLabel(filters.startDate) : "không giới hạn"} đến ${filters.endDate ? dateLabel(filters.endDate) : "không giới hạn"}`;
   const updateLabel = refreshing ? "Đang làm mới…" : lastUpdated ? `Cập nhật lúc ${lastUpdated.toLocaleTimeString("vi-VN")}` : "";
-  return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+  return <section className="board-ui-dashboard overflow-hidden rounded-xl border border-slate-200/70 bg-white">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 px-4 py-3 sm:px-5">
       <div className="min-w-0">
         <h2 className="truncate text-sm font-semibold text-slate-900">{headerTitle ?? (largeOrPending ? "Đơn hàng lớn và chờ duyệt" : "Lịch sử báo giá")}</h2>
-        <p className="mt-1 text-[11px] text-slate-500" aria-live="polite">{dateRange} · {pagination.total.toLocaleString("vi-VN")} hồ sơ{updateLabel ? ` · ${updateLabel}` : ""}</p>
+        <p className="mt-1 text-[11px] text-slate-500" aria-live="polite">{pagination.total.toLocaleString("vi-VN")} hồ sơ{updateLabel ? ` · ${updateLabel}` : ""}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {onAnalyze && <button type="button" aria-label="Mở phân tích" title="Phân tích" onClick={onAnalyze} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"><ActionIcon name="chart"/></button>}
@@ -285,7 +301,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
         <label className="shrink-0 text-xs font-medium text-slate-500">Hiển thị<select aria-label="Số dòng mỗi trang" className={`${selectClass} ml-2`} value={filters.limit} onChange={(event) => changeFilter("limit", event.target.value)}><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label>
       </div>
     </div>
-    <div className={`flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white ${compactFilters ? "p-3" : "p-3 sm:p-4"}`}>
+    <div className={`flex flex-wrap items-center gap-2 border-b border-slate-200/70 bg-white ${compactFilters ? "p-3" : "p-3"}`}>
       <input aria-label="Tìm mã báo giá hoặc khách hàng" placeholder="Tìm mã báo giá, khách hàng" className={`${selectClass} min-w-[180px] flex-1`} value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
       <select aria-label="Trạng thái duyệt" className={`${selectClass} min-w-[140px] flex-1 sm:flex-none`} value={filters.approvalStatus} onChange={(event) => changeFilter("approvalStatus", event.target.value)}><option value="">Mọi trạng thái duyệt</option>{["CUSTOM_SPEC_PENDING", "AUTO_APPROVED", "PENDING_SALES_MGR", "PENDING_PRICING", "PENDING_EXEC", "PENDING_PRICING_AND_EXEC", "APPROVED", "REJECTED"].map((status) => <option key={status} value={status}>{compactFilters ? compactApprovalLabel(status) : approvalStatusLabel(status)}</option>)}</select>
       <select aria-label="Tình trạng đơn hàng" className={`${selectClass} min-w-[140px] flex-1 sm:flex-none`} value={filters.dealStatus} onChange={(event) => changeFilter("dealStatus", event.target.value)}><option value="">Mọi tình trạng đơn</option>{["PENDING", "WIN", "LOST"].map((status) => <option key={status} value={status}>{compactApprovalLabel(status)}</option>)}</select>
@@ -318,15 +334,17 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
       ].map(({ label, icon }) => <th key={label}><ResponsiveColumnHeading label={label} icon={icon}/></th>)}</tr></thead>
       <tbody>      {rows.map((row) => {
         const isClosed = isClosedQuotationStatus(row.approvalStatus, row.dealStatus);
-        const canDecide = !isClosed && ((role === "SALES_MANAGER" && canSalesManagerDecide(row.approvalStatus, row.currentStageDepartment)) || (role === "EXECUTIVE" && ((row.approvalStatus === "PENDING_PRICING_AND_EXEC" && !row.executiveApprovedAt) || row.approvalStatus === "PENDING_EXEC")) || (role === "PRICING_MANAGER" && row.approvalStatus === "PENDING_PRICING_AND_EXEC" && !row.pricingApprovedAt));
+        const approvalLabel = approvalLabelForViewer(row, role, actorUserId);
+        const canDecide = !isClosed && (canSalesApproverAct(role, row.approvalStatus, row.currentStageDepartment,
+          row.assignedManagerId, actorUserId) || (role === "EXECUTIVE" && ((row.approvalStatus === "PENDING_PRICING_AND_EXEC" && !row.executiveApprovedAt) || row.approvalStatus === "PENDING_EXEC")) || (role === "PRICING_MANAGER" && row.approvalStatus === "PENDING_PRICING_AND_EXEC" && !row.pricingApprovedAt));
         const value = row.proposedPriceVnd === undefined ? null : row.proposedTotalVnd ?? row.proposedPriceVnd * row.areaSqm;
-        const canCompleteStage = !isClosed && ((role === "TECH_MANAGER" && row.currentStageDepartment === "TECHNICAL") || (role === "PRICING_MANAGER" && row.currentStageDepartment === "PRICING") || (role === "SALES_MANAGER" && row.currentStageDepartment === "SALES"));
+        const canCompleteStage = !isClosed && ((role === "TECH_MANAGER" && row.currentStageDepartment === "TECHNICAL") || (role === "PRICING_MANAGER" && row.currentStageDepartment === "PRICING"));
         const canTrackDeal = !isClosed && role === "SALES_STAFF" && ["APPROVED", "AUTO_APPROVED"].includes(row.approvalStatus) && (row.dealStatus ?? "PENDING") === "PENDING";
-        const canViewHistory = ["SALES_STAFF", "SALES_MANAGER", "TECH_STAFF", "TECH_MANAGER"].includes(role);
+        const canViewHistory = ["SALES_STAFF", "SALES_TEAM_LEAD", "SALES_DIRECTOR", "TECH_STAFF", "TECH_MANAGER"].includes(role);
         const canRevise = role === "SALES_STAFF" && Boolean(onRevise) && !row.isLocked && canReviseQuotationStatus(row.approvalStatus, row.dealStatus);
         const canManageLock = role === "PRICING_MANAGER" && !isClosed;
-        const canDecideInMenu = canDecide && role !== "SALES_MANAGER";
-        const canExportInMenu = role === "SALES_MANAGER" && ["AUTO_APPROVED", "APPROVED"].includes(row.approvalStatus);
+        const canDecideInMenu = canDecide && role !== "SALES_DIRECTOR";
+        const canExportInMenu = role === "SALES_DIRECTOR" && ["AUTO_APPROVED", "APPROVED"].includes(row.approvalStatus);
         const canReprice = ["PRICING_MANAGER", "SYSTEM_ADMIN"].includes(role) && row.approvalStatus !== "UNCONFIGURED"
           && !row.isLocked && !row.isCustomSpecPending
           && (Boolean(row.costingProfileCode) || row.productCategory === "MULTI_ITEM")
@@ -337,7 +355,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
             <td className="px-2 py-2"><div title={row.customerName} className="truncate font-medium text-slate-800">{row.customerName}</div>{row.projectName && <div title={row.projectName} className="mt-0.5 truncate text-xs text-tdh-700">{row.projectName}</div>}<div title={row.createdBy?.fullName ?? "Sales"} className="mt-0.5 truncate text-xs text-slate-500">{row.createdBy?.fullName ?? "Sales"}</div></td>
             <td className="px-2 py-2"><div title={rowProductLabel(row)} className="truncate font-medium">{rowProductLabel(row)}</div><div title={rowQuantityLabel(row)} className="mt-0.5 truncate whitespace-nowrap text-xs tabular-nums text-slate-500">{rowQuantityLabel(row)}</div></td>
             {showFinancials && <td className="whitespace-nowrap px-2 py-2 text-xs font-medium tabular-nums">{row.approvalStatus === "UNCONFIGURED" ? "Chưa tính" : value === null ? "—" : `${money.format(roundVND(value))} ₫`}</td>}
-            <td className="px-2 py-2 text-xs font-medium"><span title={approvalStatusLabel(row.workflowStatus ?? row.approvalStatus)} className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-2 py-1 text-[11px] leading-4 ${statusBadgeClass(row.workflowStatus ?? row.approvalStatus)}`}>{compactApprovalLabel(row.workflowStatus ?? row.approvalStatus)}</span>{row.dealStatus && <div className="mt-1 text-[10px] text-slate-600">{compactApprovalLabel(row.dealStatus)}</div>}{row.dealStatus === "LOST" && row.lostReason && <div className="mt-1 truncate text-[10px] leading-4 text-rose-700" title={row.lostReason}>{row.lostReason}</div>}</td>
+            <td className="px-2 py-2 text-xs font-medium"><span title={compactApprovalLabel(approvalLabel)} className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-2 py-1 text-[11px] leading-4 ${statusBadgeClass(row.workflowStatus ?? row.approvalStatus)}`}>{compactApprovalLabel(approvalLabel)}</span>{row.dealStatus && <div className="mt-1 text-[10px] text-slate-600">{compactApprovalLabel(row.dealStatus)}</div>}{row.dealStatus === "LOST" && row.lostReason && <div className="mt-1 truncate text-[10px] leading-4 text-rose-700" title={row.lostReason}>{row.lostReason}</div>}</td>
             <td className="whitespace-nowrap px-2 py-2 text-[11px] text-slate-500">{formatIctDate(row.createdAt)}</td>
             <td className="px-1 py-2"><div className="flex flex-wrap items-center gap-1">
               {onDetail ? <button type="button" aria-label={`${detailLabel} báo giá ${row.rfqCode}`} title={detailLabel} onClick={() => onDetail(row.id)} className="grid h-8 w-8 place-items-center rounded-md border border-indigo-200 text-indigo-800 hover:bg-indigo-50"><ActionIcon name="eye" className="h-3.5 w-3.5"/></button> : <button type="button" aria-label={`Xem chi tiết báo giá ${row.rfqCode}`} title="Chi tiết" onClick={() => { setSummaryId(row.id); setSummaryDetail(row); }} className="grid h-8 w-8 place-items-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"><ActionIcon name="eye" className="h-3.5 w-3.5"/></button>}
@@ -357,7 +375,7 @@ export default function RfqHistoryTable({ onDetail, onRevise, detailLabel = "M�
     <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-sm"><span className="text-slate-500">Trang {pagination.page} / {pagination.pages} · {pagination.total.toLocaleString("vi-VN")} kết quả</span><div className="flex gap-2"><button type="button" aria-label="Trang trước" title="Trang trước" disabled={pagination.page <= 1} onClick={() => void reload(pagination.page - 1)} className="grid h-9 w-9 place-items-center rounded-lg border px-2 disabled:opacity-40"><ActionIcon name="chevronLeft"/></button><button type="button" aria-label="Trang tiếp theo" title="Trang tiếp theo" disabled={pagination.page >= pagination.pages} onClick={() => void reload(pagination.page + 1)} className="grid h-9 w-9 place-items-center rounded-lg border px-2 disabled:opacity-40"><ActionIcon name="chevronRight"/></button></div></footer>
     {documentPreview && <DocumentPreviewModal kind={documentPreview.kind} quotationId={documentPreview.id} rfqCode={documentPreview.code} details={documentPreview.details} onClose={() => setDocumentPreview(null)} />}
     {summaryId !== null && (() => { const row = summaryDetail?.id === summaryId ? summaryDetail : rows.find((item) => item.id === summaryId); if (!row) return null;
-      const isSales = role === "SALES_STAFF" || role === "SALES_MANAGER";
+      const isSales = ["SALES_STAFF", "SALES_TEAM_LEAD", "SALES_DIRECTOR"].includes(role);
       const canExport = isSales && ["AUTO_APPROVED", "APPROVED"].includes(row.approvalStatus);
       const canShowPending = isSales && (row.approvalStatus.startsWith("PENDING_") || row.approvalStatus === "CUSTOM_SPEC_PENDING");
        return <RfqDetailShell label={`Tổng quan báo giá ${row.rfqCode}`} title={`${row.rfqCode} · Tổng quan`} subtitle={row.customerName} version={row.quoteVersion} status={row.approvalStatus} masterVersions={row.masterVersions} activeTab="overview" onTabChange={() => undefined} availableTabs={["overview"]} onClose={() => { setSummaryId(null); setSummaryDetail(null); }}

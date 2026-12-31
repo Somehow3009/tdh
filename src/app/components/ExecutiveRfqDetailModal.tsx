@@ -14,7 +14,7 @@ import { notifyRfqUpdated, openRfqFromNotification, useLiveRefresh } from "../li
 import { CurrencySelector, useCurrency } from "../lib/currency";
 import { confirmAction, notifyActionComplete } from "../lib/actionFeedback";
 import ActionIcon from "./ActionIcon";
-import { canSalesManagerDecide } from "../../server/services/approvalPolicy";
+import { canSalesApproverAct } from "../../server/services/approvalPolicy";
 import type { MasterVersions } from "./MasterVersionBadges";
 import { formatCompactNumber, formatDimensionMm, formatVolumeM3 } from "../lib/numberFormat";
 import { displayQuantityUnit } from "../../shared/quantityUnits";
@@ -61,7 +61,7 @@ type Details = {
   costPriceRatioPercent?: number; grossMarginPercent?: number;
   approvalReason?: string;
   slaStatus: string; slaDeadline: string | null; approvalStatus: string; workflowStatus?: string; isCustomSpecPending?: boolean;
-  currentStageDepartment: string | null; completedAt: string | null; dealStatus?: string | null;
+  currentStageDepartment: string | null; assignedManagerId?: string | null; completedAt: string | null; dealStatus?: string | null;
   pricingApprovedAt?: string | null; executiveApprovedAt?: string | null;
   bomItems: Array<{ componentName: string; costCategory: string; thicknessMm: number | null; yieldFactor: number; netVolumeM3: number | null; grossVolumeM3: number | null; totalCostVnd: number }>;
   costBreakdown: Record<string, number> | null;
@@ -95,6 +95,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
   const { format: formatMoney } = useCurrency();
   const [detail, setDetail] = useState<Details | null>(null);
   const [role, setRole] = useState("");
+  const [actorUserId, setActorUserId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -121,7 +122,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     setDiscountEditsDirty(false);
     setError("");
   }, [quotationId]);
-  useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); setCreatorNoticeSent(false); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))); }, [refresh]);
+  useEffect(() => { const user = JSON.parse(sessionStorage.getItem("tdh_user") ?? "{}"); setRole(user.role ?? ""); setActorUserId(typeof user.id === "string" ? user.id : ""); setCreatorNoticeSent(false); void refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))); }, [refresh]);
   useLiveRefresh(() => refresh().catch((cause) => setError(friendlyErrorMessage(cause, "Không tải được báo giá"))), 4_000, !discountEditsDirty);
 
   async function decide(decision: "APPROVE" | "REJECT") {
@@ -144,7 +145,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
 
     setBusy(true); setError("");
     try {
-      const discountChanges = decision === "APPROVE" && role === "SALES_MANAGER" && discountEditsDirty
+      const discountChanges = decision === "APPROVE" && role === "SALES_DIRECTOR" && discountEditsDirty
         ? { orderDiscountPercent: 100 - Number(orderBusinessMultiplier) * 100, discountReason,
           items: discountItems.map(({ id, businessMultiplier }) => ({ id, lineDiscountPercent: 100 - Number(businessMultiplier) * 100 })) }
         : undefined;
@@ -156,7 +157,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
   }
 
   async function notifyQuotationCreator() {
-    if (!detail || role !== "SALES_MANAGER" || creatorNoticeBusy || creatorNoticeSent) return;
+    if (!detail || role !== "SALES_DIRECTOR" || creatorNoticeBusy || creatorNoticeSent) return;
     if (!await confirmAction(`Gửi thông báo mẫu tới người tạo báo giá ${detail.rfqCode}? Trạng thái duyệt sẽ không thay đổi.`, {
       title: "Nhắc người tạo kiểm tra báo giá trùng",
       confirmLabel: "Gửi thông báo",
@@ -180,17 +181,19 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     }
   }
 
-  const canApprove = (role === "SALES_MANAGER" && detail !== null && !detail.completedAt
-    && canSalesManagerDecide(detail.approvalStatus, detail.currentStageDepartment))
+  const canApprove = (detail !== null && !detail.completedAt
+    && canSalesApproverAct(role, detail.approvalStatus, detail.currentStageDepartment, detail.assignedManagerId, actorUserId))
     || (role === "EXECUTIVE" && ["PENDING_PRICING_AND_EXEC", "PENDING_EXEC"].includes(detail?.approvalStatus ?? ""))
     || (role === "PRICING_MANAGER" && detail?.approvalStatus === "PENDING_PRICING_AND_EXEC");
-  const managerCanAdjustFactors = canApprove && role === "SALES_MANAGER" && detail?.isMultiItem === true
+  const managerCanAdjustFactors = canApprove && role === "SALES_DIRECTOR" && detail?.isMultiItem === true
     && (detail.items?.some((item) => typeof item.id === "string") ?? false);
-  const waitingForSalesStage = role === "SALES_MANAGER" && detail?.approvalStatus === "PENDING_SALES_MGR"
+  const waitingForSalesStage = role === "SALES_DIRECTOR" && detail?.approvalStatus === "PENDING_SALES_MGR"
     && detail.currentStageDepartment !== "SALES" && !detail.completedAt;
   const hasPendingApproval = ["PENDING_SALES_MGR", "PENDING_EXEC", "PENDING_PRICING_AND_EXEC"].includes(detail?.approvalStatus ?? "");
   const approvalReasons = hasPendingApproval ? approvalReasonLines(detail?.approvalReason) : [];
-  const approvalDestination = detail?.approvalStatus === "PENDING_SALES_MGR" ? "Giám đốc Điều hành và Kinh doanh"
+  const approvalDestination = role === "SALES_TEAM_LEAD" && detail?.assignedManagerId === actorUserId
+    ? "Trưởng nhóm Kinh doanh"
+    : detail?.approvalStatus === "PENDING_SALES_MGR" ? "Giám đốc Điều hành và Kinh doanh"
     : detail?.approvalStatus === "PENDING_EXEC" ? "Tổng Giám đốc"
       : detail?.approvalStatus === "PENDING_PRICING_AND_EXEC" ? "Quản lý Báo giá và Tổng Giám đốc" : null;
   const discountRows = discountItems.map((item) => {
@@ -234,11 +237,11 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
     && typeof duplicateWarning.customerSimilarity === "number" && typeof duplicateWarning.matchPercent === "number");
   return <RfqDetailShell label="Chi tiết" title={`${detail?.rfqCode ?? "Đang tải báo giá"} · Chi tiết`} subtitle={detail ? `${detail.customerName} · ${detail.productCategory} / ${detail.specType} / ${detail.woodFaceType}` : "Tổng Giám đốc"}
     version={detail?.quoteVersion} status={detail?.workflowStatus ?? detail?.approvalStatus} masterVersions={detail?.masterVersions} activeTab={tab} onTabChange={setTab} onClose={onClose}
-    footer={<div className="flex flex-wrap items-center justify-between gap-3"><CurrencySelector />{canApprove && <div className="flex flex-1 flex-wrap items-center justify-end gap-2"><input aria-label="Lý do từ chối" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Nhập lý do từ chối" className="min-w-56 rounded-lg border px-3 py-2.5 text-sm"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 font-semibold text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white"><ActionIcon name="check"/>Phê duyệt</button></div>}</div>}>
+    footer={<div className="flex w-full flex-col items-stretch justify-between gap-3 sm:flex-row sm:flex-wrap sm:items-center"><CurrencySelector />{canApprove && <div className="flex flex-1 flex-col items-stretch justify-end gap-2 sm:flex-row sm:flex-wrap"><input aria-label="Lý do từ chối" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="Lý do từ chối" className="h-9 w-full rounded-lg border border-slate-200 px-3 text-sm sm:min-w-56 sm:w-auto"/><button disabled={busy || !rejectionReason.trim()} onClick={() => void decide("REJECT")} className="h-9 rounded-lg border border-rose-200 px-3 text-sm font-medium text-rose-700"><ActionIcon name="close"/>Từ chối</button><button disabled={busy} onClick={() => void decide("APPROVE")} className="h-9 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white"><ActionIcon name="check"/>Duyệt</button></div>}</div>}>
     {error && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}
     {!detail && !error && <p className="text-sm text-slate-500">Đang tải dữ liệu…</p>}
     {detail && tab === "overview" && <div className="space-y-5">
-      {waitingForSalesStage && <p role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đến lượt Sales Manager duyệt.<HelpTooltip text="Sales Manager có thể quyết định khi các công đoạn trước hoàn tất và báo giá được chuyển sang Sales."/></p>}
+      {waitingForSalesStage && <p role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa đến lượt Giám đốc Kinh doanh duyệt.<HelpTooltip text="Giám đốc Kinh doanh có thể quyết định khi các công đoạn trước hoàn tất và báo giá được chuyển sang Sales."/></p>}
       {detail.isCustomSpecPending && <section role="status" className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950">Quy cách chờ Kỹ thuật xác nhận.<HelpTooltip text="Giá hiện tại chỉ để tham khảo; cần xác nhận BOM trước khi phát hành báo giá."/></section>}
       <section aria-label="Tóm tắt báo giá" className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -255,7 +258,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
           <div className="flex flex-wrap gap-2">
             {duplicateWarning.rfqId && <button type="button" onClick={() => openRfqFromNotification(duplicateWarning.rfqId!, "DETAIL")}
               className="rounded-lg border border-orange-300 bg-white px-3 py-2 text-sm font-medium text-orange-900 hover:bg-orange-100">Mở báo giá đối chiếu</button>}
-            {role === "SALES_MANAGER" && detail.approvalStatus === "AUTO_APPROVED"
+            {role === "SALES_DIRECTOR" && detail.approvalStatus === "AUTO_APPROVED"
               && detail.dealStatus !== "WIN" && detail.dealStatus !== "LOST" && <button type="button"
                 disabled={creatorNoticeBusy || creatorNoticeSent} onClick={() => void notifyQuotationCreator()}
                 className="rounded-lg border border-orange-700 bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">
@@ -285,7 +288,7 @@ export default function ExecutiveRfqDetailModal({ quotationId, onClose }: { quot
           </table>
         </div>}
         <p className="mt-2 text-xs text-orange-900">Cảnh báo để Sales Manager kiểm tra; hệ thống không tự thay đổi trạng thái duyệt.</p>
-        {creatorNoticeSent && <p role="status" className="mt-2 text-xs font-medium text-emerald-800">Thông báo in-app đã được gửi (hoặc đã gửi trước đó) tới người tạo.</p>}
+        {creatorNoticeSent && <p role="status" className="mt-2 text-xs font-medium text-emerald-800"></p>}
       </section>}
       <CostPriceRatioBadge assessment={detail.ratioAssessment} />
       {showApprovalSummary && <section aria-label="Yêu cầu phê duyệt" className="rounded-xl border border-amber-300 bg-amber-50 p-4">

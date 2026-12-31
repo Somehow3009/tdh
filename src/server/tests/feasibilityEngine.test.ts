@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   TDSW_LEGACY_WORKBOOKS,
+  TDSW_3012_WORKBOOKS,
+  TDSW_R1_WORKBOOKS,
   TDSW_RUNTIME_CATEGORY_LABELS,
   TDSW_RUNTIME_WORKBOOKS,
   TDSW_SALES_SELECTABLE_WORKBOOKS,
@@ -11,6 +13,8 @@ import { assessProductFeasibility, type FeasibilityProfile } from "../services/f
 const commonJsCatalog = require("../../shared/tdswCatalog.js") as {
   TDSW_RUNTIME_WORKBOOKS: string[];
   TDSW_LEGACY_WORKBOOKS: string[];
+  TDSW_3012_WORKBOOKS: string[];
+  TDSW_R1_WORKBOOKS: string[];
   TDSW_SALES_SELECTABLE_WORKBOOKS: string[];
   TDSW_RUNTIME_CATEGORY_LABELS: Record<string, string>;
 };
@@ -35,14 +39,18 @@ const configured = (overrides: Partial<FeasibilityProfile> = {}): FeasibilityPro
 
 test("runtime catalogue includes configured workbook families for GLT and CLT", () => {
   const selectableWorkbooks = new Set<string>(TDSW_SALES_SELECTABLE_WORKBOOKS);
-  assert.equal(TDSW_RUNTIME_WORKBOOKS.length, 11);
+  assert.equal(TDSW_RUNTIME_WORKBOOKS.length, 15);
   assert.ok(TDSW_RUNTIME_WORKBOOKS.includes("GLT.xlsx"));
   assert.ok(TDSW_RUNTIME_WORKBOOKS.includes("CLT - Go Spruce.xlsx"));
   assert.equal(TDSW_RUNTIME_CATEGORY_LABELS.GLT, "Dầm gỗ ghép GLT");
   assert.equal(TDSW_RUNTIME_CATEGORY_LABELS.CLT, "Tấm gỗ khối CLT");
   assert.ok(TDSW_LEGACY_WORKBOOKS.every((filename) => !selectableWorkbooks.has(filename)));
+  assert.ok(TDSW_3012_WORKBOOKS.every((filename) => selectableWorkbooks.has(filename)));
+  assert.ok(TDSW_R1_WORKBOOKS.every((filename) => !selectableWorkbooks.has(filename)));
   assert.deepEqual(commonJsCatalog.TDSW_RUNTIME_WORKBOOKS, TDSW_RUNTIME_WORKBOOKS);
   assert.deepEqual(commonJsCatalog.TDSW_LEGACY_WORKBOOKS, TDSW_LEGACY_WORKBOOKS);
+  assert.deepEqual(commonJsCatalog.TDSW_3012_WORKBOOKS, TDSW_3012_WORKBOOKS);
+  assert.deepEqual(commonJsCatalog.TDSW_R1_WORKBOOKS, TDSW_R1_WORKBOOKS);
   assert.deepEqual(commonJsCatalog.TDSW_SALES_SELECTABLE_WORKBOOKS, TDSW_SALES_SELECTABLE_WORKBOOKS);
   assert.deepEqual(commonJsCatalog.TDSW_RUNTIME_CATEGORY_LABELS, TDSW_RUNTIME_CATEGORY_LABELS);
 });

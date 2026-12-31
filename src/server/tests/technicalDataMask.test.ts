@@ -25,6 +25,17 @@ test("sales masking strips direct and derived financial fields recursively but p
     nested: { discountPercent: 3 },
     items: [{ quotedUnitPrice: 970_000 }],
   });
+
+  test("all Sales management roles receive the same factory-cost masking", () => {
+    for (const role of ["SALES_TEAM_LEAD", "SALES_DIRECTOR"] as const) {
+      const response = salesDataMask({
+        customerPrice: 1_000_000,
+        calculatedFactoryCost: 540_000,
+        grossMarginPercent: 35,
+      }, role);
+      assert.deepEqual(response, { customerPrice: 1_000_000 });
+    }
+  });
 });
 
 test("technical masking retains production measurements and strips financial fields recursively", () => {

@@ -43,7 +43,7 @@ export default function RfqDetailShell({
   useEscapeKey(onClose);
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-label={label} className="flex h-full w-full max-w-5xl flex-col bg-white shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-label={label} className="board-ui-dashboard flex h-full w-full max-w-5xl flex-col border-l border-slate-200/70 bg-white shadow-none">
         <header className="app-modal-header items-start px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <p className="truncate text-lg font-semibold text-slate-950">{title}</p>
@@ -56,7 +56,7 @@ export default function RfqDetailShell({
           </div>
           <button onClick={onClose} aria-label="Đóng" className="shrink-0 rounded-lg border px-3 py-2 text-sm">Đóng</button>
         </header>
-        <nav role="tablist" aria-label="Chi tiết báo giá" className="flex flex-nowrap gap-1 overflow-x-auto border-b px-4 whitespace-nowrap sm:px-5">
+        <nav role="tablist" aria-label="Chi tiết báo giá" className="flex h-12 flex-nowrap gap-1 overflow-x-auto border-b border-slate-200/70 px-4 whitespace-nowrap sm:px-5">
           {tabs.filter((tab) => availableTabs.includes(tab.id)).map((tab) => <button key={tab.id} role="tab" aria-selected={activeTab === tab.id} onClick={() => onTabChange(tab.id)} className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium ${activeTab === tab.id ? "border-tdh-700 text-tdh-800" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{tab.label}</button>)}
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">{children}</div>

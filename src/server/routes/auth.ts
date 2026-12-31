@@ -2,6 +2,7 @@ import { Router } from "express";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { normalizeSystemRole } from "../../shared/domainEnums";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
 
 const prisma = new PrismaClient();
@@ -12,14 +13,19 @@ function issueAccessToken(user: {
   role: string;
   departmentCode: string;
   positionLevel: string;
+  username: string;
+  identityVersion?: number;
   passwordChangedAt?: Date | null;
   mustChangePassword?: boolean;
 }, secret: string): string {
+  const role = normalizeSystemRole(user.role);
   return jwt.sign({
     userId: user.id.toString(),
-    role: user.role,
+    role: role ?? user.role,
     departmentCode: user.departmentCode,
     positionLevel: user.positionLevel,
+    username: user.username,
+    identityVersion: user.identityVersion ?? 0,
     mustChangePassword: Boolean(user.mustChangePassword),
     passwordChangedAt: user.passwordChangedAt?.getTime() ?? null,
   }, secret, { subject: String(user.id), expiresIn: "8h" });
@@ -45,12 +51,14 @@ router.post("/login", async (request, response) => {
     let user: {
       id: bigint; username: string; passwordHash: string; fullName: string;
       role: string; departmentCode: string; positionLevel: string; isActive: boolean;
+      identityVersion?: number;
       mustChangePassword?: boolean; passwordChangedAt?: Date | null;
     } | null;
     try {
       user = await prisma.user.findUnique({ where: { username }, select: {
         id: true, username: true, passwordHash: true, fullName: true,
         role: true, departmentCode: true, positionLevel: true, isActive: true,
+        identityVersion: true,
         mustChangePassword: true, passwordChangedAt: true,
       } });
     } catch {
@@ -75,7 +83,7 @@ router.post("/login", async (request, response) => {
         id: user.id,
         username: user.username,
         fullName: user.fullName,
-        role: user.role,
+        role: normalizeSystemRole(user.role) ?? user.role,
         departmentCode: user.departmentCode,
         positionLevel: user.positionLevel,
         mustChangePassword,
@@ -119,9 +127,10 @@ router.post("/change-password", requireAuth, async (request: AuthenticatedReques
     const updated = await prisma.user.update({
       where: { id: user.id },
       data: { passwordHash: await bcrypt.hash(newPassword, 12), mustChangePassword: false, passwordChangedAt },
-      select: { id: true, username: true, fullName: true, role: true, departmentCode: true, positionLevel: true, mustChangePassword: true, passwordChangedAt: true },
+      select: { id: true, username: true, identityVersion: true, fullName: true, role: true, departmentCode: true, positionLevel: true, mustChangePassword: true, passwordChangedAt: true },
     });
-    response.json({ success: true, token: issueAccessToken(updated, secret), expiresIn: 28_800, user: updated });
+    response.json({ success: true, token: issueAccessToken(updated, secret), expiresIn: 28_800,
+      user: { ...updated, role: normalizeSystemRole(updated.role) ?? updated.role } });
   } catch {
     response.status(500).json({ error: "Không thể cập nhật mật khẩu." });
   }

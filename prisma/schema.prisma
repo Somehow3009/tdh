@@ -10,6 +10,8 @@ datasource db {
 model User {
   id                               BigInt                       @id @default(autoincrement())
   username                         String                       @unique @db.NVarChar(100)
+  recipientEmail                   String?                      @unique @db.NVarChar(255)
+  identityVersion                  Int                          @default(0)
   passwordHash                     String
   fullName                         String
   role                             String                       @db.NVarChar(32)
@@ -27,6 +29,12 @@ model User {
   lastPasswordResetById            BigInt?
   lastPasswordResetBy              User?                        @relation("PasswordResetActor", fields: [lastPasswordResetById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   passwordsReset                   User[]                       @relation("PasswordResetActor")
+  deletedAt                        DateTime?
+  deletedById                      BigInt?
+  deletedBy                        User?                        @relation("UserDeletionActor", fields: [deletedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  deletedUsers                     User[]                       @relation("UserDeletionActor")
+  accountAuditTargets              UserAccountAudit[]           @relation("UserAccountAuditTarget")
+  accountAuditActions              UserAccountAudit[]           @relation("UserAccountAuditActor")
   createdAt                        DateTime                     @default(now())
   createdPrices                    PriceBank[]                  @relation("PriceCreatedBy")
   approvedPrices                   PriceBank[]                  @relation("PriceApprovedBy")
@@ -40,13 +48,29 @@ model User {
   executiveApprovedRfqs            RfqQuotation[]               @relation("ExecutiveRfqApprover")
   bomRecalculations                RfqBomItem[]                 @relation("BomUpdatedBy")
   priceChanges                     PriceHistory[]
-  notifications                    RfqNotification[]             @relation("RfqNotificationRecipient")
-  createdNotifications              RfqNotification[]             @relation("RfqNotificationCreatedBy")
+  notifications                    RfqNotification[]            @relation("RfqNotificationRecipient")
+  createdNotifications             RfqNotification[]            @relation("RfqNotificationCreatedBy")
   termsPresets                     SalesTermsPreset[]           @relation("SalesTermsPresetOwner")
   discountAudits                   RfqDiscountAudit[]           @relation("RfqDiscountAuditActor")
   productProfileAuditActions       ProductCostingProfileAudit[] @relation("ProductProfileAuditActor")
   productProfileTechnicalApprovals ProductCostingProfileAudit[] @relation("ProductProfileAuditTechnicalApprover")
   productProfilePricingApprovals   ProductCostingProfileAudit[] @relation("ProductProfileAuditPricingApprover")
+}
+
+model UserAccountAudit {
+  id            BigInt   @id @default(autoincrement())
+  targetUserId  BigInt
+  targetUser    User     @relation("UserAccountAuditTarget", fields: [targetUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actorUserId   BigInt
+  actor         User     @relation("UserAccountAuditActor", fields: [actorUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  action        String   @db.NVarChar(32)
+  oldValuesJson String?  @db.NVarChar(Max)
+  newValuesJson String   @db.NVarChar(Max)
+  reason        String?  @db.NVarChar(500)
+  createdAt     DateTime @default(now())
+
+  @@index([targetUserId, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 model PriceBank {
@@ -96,18 +120,21 @@ model PriceHistory {
 }
 
 model TechnicalNorm {
-  id              BigInt   @id @default(autoincrement())
-  structureType   String   @db.NVarChar(100)
-  woodYieldFactor Float
-  glueNormKgSqm   Float
-  normVersion     String   @default("norm_v2026.1") @db.NVarChar(50)
-  status          String   @default("ACTIVE") @db.NVarChar(32)
-  isActive        Boolean  @default(true)
-  createdById     BigInt?
-  createdBy       User?    @relation("NormCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  approvedById    BigInt?
-  approvedBy      User?    @relation("NormApprovedBy", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  updatedAt       DateTime @updatedAt
+  id               BigInt   @id @default(autoincrement())
+  structureType    String   @db.NVarChar(100)
+  woodYieldFactor  Float
+  glueNormKgSqm    Float
+  minLengthMm      Int?
+  maxLengthMm      Int?
+  extraYieldFactor Float?
+  normVersion      String   @default("norm_v2026.1") @db.NVarChar(50)
+  status           String   @default("ACTIVE") @db.NVarChar(32)
+  isActive         Boolean  @default(true)
+  createdById      BigInt?
+  createdBy        User?    @relation("NormCreatedBy", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  approvedById     BigInt?
+  approvedBy       User?    @relation("NormApprovedBy", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  updatedAt        DateTime @updatedAt
 
   @@unique([structureType, normVersion])
 }
@@ -125,6 +152,7 @@ model ProductCostingProfile {
   widthMm                Float?
   lengthMm               Float?
   unit                   String?
+  supportedUnitsJson     String?  @db.NVarChar(500)
   sourceCurrency         String?
   sourceExchangeRate     Float?
   baselineCostVnd        Float?
@@ -142,11 +170,67 @@ model ProductCostingProfile {
   isActive               Boolean  @default(true)
   updatedAt              DateTime @updatedAt
 
-  quotations   RfqQuotation[]
-  auditHistory ProductCostingProfileAudit[]
+  quotations            RfqQuotation[]
+  auditHistory          ProductCostingProfileAudit[]
+  specificationMappings ProductSpecificationCostingProfile[]
 
   @@unique([profileCode, profileVersion])
   @@index([productCategory, isActive, status])
+}
+
+model ProductSpecification {
+  id                   BigInt                               @id @default(autoincrement())
+  productCode          String                               @db.NVarChar(100)
+  productCategory      String                               @db.NVarChar(100)
+  productName          String                               @db.NVarChar(500)
+  structureType        String?                              @db.NVarChar(100)
+  woodSpecies          String?                              @db.NVarChar(500)
+  thicknessMm          Float?
+  finishedWidthMm      Float?
+  overallWidthMm       Float?
+  lengthMm             Float?
+  lengthSpecification  String                               @db.NVarChar(250)
+  lengthOptionsJson    String                               @db.NVarChar(Max)
+  finishLayer          String?                              @db.NVarChar(500)
+  treatment            String?                              @db.NVarChar(500)
+  treatmentOptionsJson String                               @db.NVarChar(Max)
+  surfaceOptionsJson   String                               @db.NVarChar(Max)
+  application          String?                              @db.NVarChar(500)
+  imageCode            String?                              @db.NVarChar(100)
+  sourceWorkbook       String                               @db.NVarChar(255)
+  sourceWorkbookSha256 String                               @db.NVarChar(64)
+  sourceWorksheet      String                               @db.NVarChar(255)
+  sourceRow            Int
+  specificationVersion String                               @db.NVarChar(80)
+  status               String                               @default("ACTIVE") @db.NVarChar(32)
+  isActive             Boolean                              @default(true)
+  createdAt            DateTime                             @default(now())
+  updatedAt            DateTime                             @updatedAt
+  costingMappings      ProductSpecificationCostingProfile[]
+
+  @@unique([sourceWorkbook, sourceWorksheet, sourceRow, specificationVersion])
+  @@index([productCode, productCategory, status, isActive])
+  @@index([specificationVersion, isActive, status])
+}
+
+model ProductSpecificationCostingProfile {
+  id                      BigInt                @id @default(autoincrement())
+  productSpecificationId  BigInt
+  productSpecification    ProductSpecification  @relation(fields: [productSpecificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  productCostingProfileId BigInt
+  productCostingProfile   ProductCostingProfile @relation(fields: [productCostingProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  mappedLengthMm          Int
+  finishingOption         String                @db.NVarChar(24)
+  effectiveVersion        String                @db.NVarChar(50)
+  lengthMatchPolicy       String                @default("EXACT") @db.NVarChar(40)
+  status                  String                @default("ACTIVE") @db.NVarChar(32)
+  isActive                Boolean               @default(true)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  @@unique([productSpecificationId, mappedLengthMm, finishingOption, effectiveVersion, productCostingProfileId])
+  @@index([productSpecificationId, status, isActive, finishingOption, mappedLengthMm])
+  @@index([productCostingProfileId, status, isActive])
 }
 
 model ProductCostingProfileAudit {
@@ -186,6 +270,8 @@ model RfqQuotation {
   areaSqm                    Float
   quantity                   Float?
   quantityUnit               String?
+  salesSku                   String?                @db.NVarChar(100)
+  surfaceFinishCode          String?                @db.NVarChar(100)
   costingProfileId           BigInt?
   costingProfileCode         String?
   costingProfileSnapshotJson String?                @db.NVarChar(Max)
@@ -241,6 +327,25 @@ model RfqQuotation {
   @@index([isPriority, stageDeadline])
 }
 
+model SalesProductCatalog {
+  id                      BigInt  @id @default(autoincrement())
+  salesSku                String  @db.NVarChar(100)
+  productName             String  @db.NVarChar(500)
+  category                String  @db.NVarChar(50)
+  defaultCostingProfileId BigInt?
+  supportedUnitsJson      String? @db.NVarChar(500)
+  isActive                Boolean @default(true)
+}
+
+model SurfaceOperationPrice {
+  id                 BigInt  @id @default(autoincrement())
+  operationCode      String  @db.NVarChar(100)
+  operationName      String  @db.NVarChar(200)
+  unitPriceVndPerSqm Float?
+  unitPriceUsdPerSqm Float?
+  isActive           Boolean @default(true)
+}
+
 model RfqStatusLog {
   id              BigInt       @id @default(autoincrement())
   rfqId           BigInt
@@ -259,22 +364,22 @@ model RfqStatusLog {
 }
 
 model RfqNotification {
-  id              BigInt        @id @default(autoincrement())
+  id              BigInt                   @id @default(autoincrement())
   recipientUserId BigInt
-  recipientUser   User          @relation("RfqNotificationRecipient", fields: [recipientUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recipientUser   User                     @relation("RfqNotificationRecipient", fields: [recipientUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   createdByUserId BigInt?
-  createdBy       User?         @relation("RfqNotificationCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdBy       User?                    @relation("RfqNotificationCreatedBy", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   rfqId           BigInt?
-  eventKey        String        @db.NVarChar(200)
-  title           String        @db.NVarChar(255)
-  message         String        @db.NVarChar(Max)
-  severity        String        @db.NVarChar(16)
-  priority        Boolean       @default(false)
-  action          String?       @db.NVarChar(16)
-  createdAt       DateTime      @default(now())
+  eventKey        String                   @db.NVarChar(200)
+  title           String                   @db.NVarChar(255)
+  message         String                   @db.NVarChar(Max)
+  severity        String                   @db.NVarChar(16)
+  priority        Boolean                  @default(false)
+  action          String?                  @db.NVarChar(16)
+  createdAt       DateTime                 @default(now())
   readAt          DateTime?
   resolvedAt      DateTime?
-  quotation       RfqQuotation? @relation(fields: [rfqId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quotation       RfqQuotation?            @relation(fields: [rfqId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   emailOutbox     NotificationEmailOutbox?
 
   @@unique([recipientUserId, eventKey])
@@ -283,19 +388,21 @@ model RfqNotification {
 }
 
 model NotificationEmailOutbox {
-  id              BigInt        @id @default(autoincrement())
-  notificationId  BigInt        @unique
-  notification    RfqNotification @relation(fields: [notificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  recipientEmail  String        @db.NVarChar(320)
-  eventKey        String        @unique @db.NVarChar(200)
-  status          String        @default("PENDING") @db.NVarChar(16)
-  attemptCount    Int           @default(0)
-  nextAttemptAt   DateTime      @default(now())
-  lockedUntil     DateTime?
-  sentAt          DateTime?
-  lastErrorCode   String?       @db.NVarChar(100)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id             BigInt          @id @default(autoincrement())
+  notificationId BigInt          @unique
+  notification   RfqNotification @relation(fields: [notificationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recipientEmail String          @db.NVarChar(320)
+  eventKey       String          @unique @db.NVarChar(200)
+  subject        String?         @db.NVarChar(180)
+  bodyHtml       String?         @db.NVarChar(Max)
+  status         String          @default("PENDING") @db.NVarChar(16)
+  attemptCount   Int             @default(0)
+  nextAttemptAt  DateTime        @default(now())
+  lockedUntil    DateTime?
+  sentAt         DateTime?
+  lastErrorCode  String?         @db.NVarChar(100)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([status, nextAttemptAt])
   @@index([status, lockedUntil])

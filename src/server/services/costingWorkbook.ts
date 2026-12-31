@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import ExcelJS from "exceljs";
 import { calculateQuotationCosting } from "./costingEngine";
+import { TDSW_3012_WORKBOOKS } from "../../shared/tdswCatalog";
 
 export type WorkbookCurrency = "USD" | "VND" | null;
 
@@ -46,17 +47,6 @@ export interface ImportedCostingProfile {
   isActive: boolean;
 }
 
-/** Selects the workbook's matching price sheet without mixing finished and unfinished baselines. */
-export function workbookProfilesForFinishing<T extends { finishType: string | null }>(
-  profiles: T[],
-  finishingOption: "UNFINISHED" | "FINISHED" | "FINISHED_WITH_ACCESSORIES",
-): T[] {
-  const explicit = profiles.some((profile) => profile.finishType === "NONE" || profile.finishType === "FINISHED");
-  if (!explicit) return finishingOption === "FINISHED" ? profiles.filter((profile) => profile.finishType === null) : [];
-  const target = finishingOption === "UNFINISHED" ? "NONE" : "FINISHED";
-  return profiles.filter((profile) => profile.finishType === target);
-}
-
 export interface WorkbookImportResult {
   prices: ImportedWorkbookPrice[];
   profiles: ImportedCostingProfile[];
@@ -64,6 +54,10 @@ export interface WorkbookImportResult {
 }
 
 const workbookCategories: Record<string, string> = {
+  "1- Van vach trong 1225.xlsx": "INDOOR_WALL_CEILING",
+  "2- Van san trong nha 1225.xlsx": "INDOOR_FLOORING",
+  "3- Van vach ngoai 1225.xlsx": "OUTDOOR_WALL",
+  "4- Decking + Gach go 1225.xlsx": "OUTDOOR_DECKING",
   "1- Van vach trong_R1.xlsx": "INDOOR_WALL_CEILING",
   "2- Van san trong nha_R1.xlsx": "INDOOR_FLOORING",
   "3- Van vach ngoai_R1.xlsx": "OUTDOOR_WALL",
@@ -77,23 +71,17 @@ const workbookCategories: Record<string, string> = {
   "GLT.xlsx": "GLT",
 };
 
-const fold = (value: unknown) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
-/** Return explicit core/backing labels preserved from workbook BOM rows. */
-export function workbookProfileCoreMaterial(bomJson: string): string {
-  try {
-    const parsed = JSON.parse(bomJson) as { componentRows?: Array<{ values?: unknown[] }> };
-    const rows = (parsed.componentRows ?? []).map((row) => row.values?.[1])
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0);
-    const coreRows = rows.filter((name) => {
-      const normalized = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      return /van nen|de go|cot|plywood|\bh[34]\b/.test(normalized);
-    });
-    return coreRows.length ? [...new Set(coreRows)].join(" + ") : "Không tách cốt trong dòng BOM nguồn";
-  } catch {
-    return "Không tách cốt trong dòng BOM nguồn";
-  }
+function workbookRevision(filename: string): string {
+  if ((TDSW_3012_WORKBOOKS as readonly string[]).includes(filename)) return "3012";
+  return filename.endsWith("_R1.xlsx") ? "R1" : "BASELINE";
 }
 
+function profileVersion(filename: string): string {
+  const revision = workbookRevision(filename);
+  return revision === "BASELINE" ? "workbook_v1" : `workbook_${revision}`;
+}
+
+const fold = (value: unknown) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
 const scalar = (value: ExcelJS.CellValue): unknown => {
   if (value && typeof value === "object") {
     if ("result" in value) return value.result ?? null;
@@ -246,8 +234,11 @@ function catalogRows(workbook: ExcelJS.Workbook) {
 
 function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: number, fx: number | null): ImportedCostingProfile | null {
   const row = sheet.getRow(rowNumber);
+  // 1225 sheets include a separate product-code column before the name and dimensions.
+  const is3012Workbook = (TDSW_3012_WORKBOOKS as readonly string[]).includes(filename);
   const sourceCode = text(row.getCell(1).value);
-  const productName = text(row.getCell(2).value) || text(row.getCell(3).value);
+  const productName = text(row.getCell(is3012Workbook ? 3 : 2).value)
+    || text(row.getCell(is3012Workbook ? 2 : 3).value);
   if (!sourceCode || !productName || !/\d/.test(sourceCode)) return null;
 
   const headerRow = sheet.getRow(filename.startsWith("CLT") ? 11 : filename === "GLT.xlsx" ? 8 : 3);
@@ -272,11 +263,11 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
       : getColumn((label) => label.includes("don gia") && label.includes("vnd") && !label.includes("qui ra"));
   const ratioCol = getColumn((label) => label.includes("cost/ban") || label.includes("cost/price"));
   const ebitCol = getColumn((label) => label.includes("loi nhuan truoc thue") || label.includes("ebit"));
-  const unitCol = filename.startsWith("CLT") ? 8 : filename === "GLT.xlsx" ? 7 : 6;
+  const unitCol = filename.startsWith("CLT") ? 8 : filename === "GLT.xlsx" ? 7 : is3012Workbook ? 7 : 6;
   // CLT Q.EXW dimensions are ordered Dày/Rộng/Dài in columns E/F/G.
-  const thicknessCol = filename.startsWith("CLT") ? 5 : filename === "GLT.xlsx" ? 4 : 3;
-  const widthCol = filename.startsWith("CLT") ? 6 : filename === "GLT.xlsx" ? 5 : 4;
-  const lengthCol = filename.startsWith("CLT") ? 7 : filename === "GLT.xlsx" ? 6 : 5;
+  const thicknessCol = filename.startsWith("CLT") ? 5 : filename === "GLT.xlsx" ? 4 : is3012Workbook ? 4 : 3;
+  const widthCol = filename.startsWith("CLT") ? 6 : filename === "GLT.xlsx" ? 5 : is3012Workbook ? 5 : 4;
+  const lengthCol = filename.startsWith("CLT") ? 7 : filename === "GLT.xlsx" ? 6 : is3012Workbook ? 6 : 5;
   const sourceLengthCell = row.getCell(lengthCol);
   const sourceLengthMm = number(sourceLengthCell.value);
   const sourceLengthIsFormula = Boolean(sourceLengthCell.value && typeof sourceLengthCell.value === "object"
@@ -328,7 +319,7 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
     costPriceRatioColumn: ratioCol,
     ebitColumn: ebitCol,
     baselineFormulaAvailable: formulaCells.length > 0,
-    workbookRevision: filename.endsWith("_R1.xlsx") ? "R1" : "BASELINE",
+    workbookRevision: workbookRevision(filename),
     pricingOption: fold(sheet.name).includes("khong son") ? "UNFINISHED"
       : fold(sheet.name).includes("son ht") || fold(sheet.name).includes("son hoan thien") ? "FINISHED" : "SOURCE_DEFINED",
     sourceLaborRate,
@@ -364,7 +355,7 @@ function extractProfile(filename: string, sheet: ExcelJS.Worksheet, rowNumber: n
     sourceWorkbook: filename,
     sourceWorksheet: sheet.name,
     sourceRow: rowNumber,
-    profileVersion: filename.endsWith("_R1.xlsx") ? "workbook_R1" : "workbook_v1",
+    profileVersion: profileVersion(filename),
     status: (baselinePrice !== null || (baselinePriceUsd !== null && fx !== null))
       && (baselineCostVnd !== null || (baselineCostUsd !== null && fx !== null)) ? "ACTIVE" : "DRAFT",
     isActive: (baselinePrice !== null || (baselinePriceUsd !== null && fx !== null))
@@ -479,48 +470,4 @@ export async function parseCostingWorkbooks(files: Array<{ filename: string; buf
     }
   }
   return { prices, profiles, warnings };
-}
-
-export interface WorkbookProfileQuoteInput {
-  baselineUnitPriceUsd?: number | null;
-  baselineUnitPriceVnd: number | null;
-  baselineCostVnd: number | null;
-  baselineCostUsd: number | null;
-  sourceExchangeRate: number | null;
-  baselineCostPriceRatio: number | null;
-  salesMultiplier: number;
-  useMasterOverrides: boolean;
-  masterExchangeRate: number;
-  masterCostPriceRatio: number;
-}
-
-export function calculateWorkbookProfileQuote(input: WorkbookProfileQuoteInput) {
-  const values = [input.salesMultiplier, input.masterExchangeRate, input.masterCostPriceRatio];
-  if (!values.every(Number.isFinite) || input.salesMultiplier <= 0 || input.masterExchangeRate <= 0
-    || input.masterCostPriceRatio <= 0 || input.masterCostPriceRatio > 1) throw new RangeError("Invalid workbook costing parameters");
-  const sourceFx = input.useMasterOverrides ? input.masterExchangeRate : input.sourceExchangeRate;
-  const sourceCost = input.useMasterOverrides && input.baselineCostUsd !== null && input.baselineCostUsd !== undefined
-    ? input.baselineCostUsd * input.masterExchangeRate
-    : input.baselineCostVnd ?? (input.baselineCostUsd !== null && input.baselineCostUsd !== undefined && sourceFx
-      ? input.baselineCostUsd * sourceFx : null);
-  if (sourceCost === null || sourceCost === undefined || !Number.isFinite(sourceCost)) return { isCalculated: false as const, status: "UNCONFIGURED" as const };
-  const sourceUnitPriceVnd = input.baselineUnitPriceVnd
-    ?? (input.baselineUnitPriceUsd !== null && input.baselineUnitPriceUsd !== undefined && sourceFx
-      ? input.baselineUnitPriceUsd * sourceFx : null);
-  if (!input.useMasterOverrides && (sourceUnitPriceVnd === null || !Number.isFinite(sourceUnitPriceVnd) || sourceUnitPriceVnd <= 0)) {
-    return { isCalculated: false as const, status: "UNCONFIGURED" as const };
-  }
-  const unitPriceVnd = input.useMasterOverrides
-    ? calculateQuotationCosting({ directMaterialCostVnd: sourceCost,
-      costPriceRatio: input.masterCostPriceRatio, salesMultiplier: input.salesMultiplier }).proposedPriceVnd
-    : Math.round(sourceUnitPriceVnd! * input.salesMultiplier);
-  return {
-    isCalculated: true as const,
-    unitPriceVnd,
-    costBasisVnd: sourceCost,
-    approvalCostPriceRatio: input.useMasterOverrides
-      ? input.masterCostPriceRatio
-      : input.baselineCostPriceRatio ?? sourceCost / sourceUnitPriceVnd!,
-    source: input.useMasterOverrides ? "MASTER_OVERRIDE" as const : "WORKBOOK_BASELINE" as const,
-  };
 }

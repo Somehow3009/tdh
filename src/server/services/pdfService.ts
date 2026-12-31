@@ -83,7 +83,7 @@ export async function generateQuotationPdf(data: QuotationPdfData): Promise<Buff
     const startX = 30, pageRight = doc.page.width - 30, pageWidth = pageRight - startX;
     const widths = [20, 38, 63, 90, 43, 29, 29, 29, 25, 34, 65, 70];
     const headers = ["STT", "Mã sản phẩm", "Profile", "Mô tả sản phẩm", "Bề mặt hoàn thiện",
-      "Chiều dày (mm)", "Chiều rộng (mm)", "Chiều dài (m)", "Đơn vị", "Số lượng",
+      "Độ dày (mm)", "Chiều rộng (mm)", "Chiều dài (m)", "Đơn vị", "Số lượng",
       `Đơn giá (${currency})`, `Thành tiền (${currency})`];
     const tableWidth = widths.reduce((sum, width) => sum + width, 0);
     const tableHeaderHeight = 38;
@@ -140,9 +140,11 @@ export async function generateQuotationPdf(data: QuotationPdfData): Promise<Buff
       UNFINISHED: "Ván mộc", FINISHED: "Sơn hoàn thiện", FINISHED_WITH_ACCESSORIES: "Sơn + VTP",
     };
     lines.forEach((item, index) => {
-      const description = [item.description ?? item.productSpec, item.notes?.trim() ? `Ghi chú: ${item.notes.trim()}` : ""].filter(Boolean).join("\n");
+      const description = [item.description ?? item.productSpec, item.treatmentOption ? `Công nghệ: ${item.treatmentOption}` : "",
+        item.productApplication ? `Ứng dụng: ${item.productApplication}` : "",
+        item.notes?.trim() ? `Ghi chú: ${item.notes.trim()}` : ""].filter(Boolean).join("\n");
       const cells = [String(index + 1), item.productCode ?? "", productLabels[item.productFamily] ?? item.productFamily, description,
-        finishLabels[item.finishingOption] ?? item.finishingOption,
+        [item.surfaceFinish, finishLabels[item.finishingOption] ?? item.finishingOption].filter(Boolean).join(" · "),
         item.thicknessMm == null ? "—" : String(item.thicknessMm),
         item.widthMm == null ? "—" : String(item.widthMm),
         item.lengthMm == null ? "—" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(item.lengthMm / 1_000),

@@ -1,9 +1,17 @@
-/** Current TDSW workbook sources used for new sales quotations. */
+/** TDSW R1 sources retained for historical RFQs and profile compatibility. */
 export const TDSW_R1_WORKBOOKS = [
   "1- Van vach trong_R1.xlsx",
   "2- Van san trong nha_R1.xlsx",
   "3- Van vach ngoai_R1.xlsx",
   "4- Decking_R1.xlsx",
+] as const;
+
+/** Approved 3012 workbooks used for new Sales quotations. */
+export const TDSW_3012_WORKBOOKS = [
+  "1- Van vach trong 1225.xlsx",
+  "2- Van san trong nha 1225.xlsx",
+  "3- Van vach ngoai 1225.xlsx",
+  "4- Decking + Gach go 1225.xlsx",
 ] as const;
 
 export const TDSW_LEGACY_WORKBOOKS = [
@@ -16,6 +24,7 @@ export const TDSW_LEGACY_WORKBOOKS = [
 
 /** Profiles retained for calculations, imports, and compatibility with existing RFQs. */
 export const TDSW_RUNTIME_WORKBOOKS = [
+  ...TDSW_3012_WORKBOOKS,
   ...TDSW_R1_WORKBOOKS,
   ...TDSW_LEGACY_WORKBOOKS,
   "GLT.xlsx",
@@ -24,7 +33,7 @@ export const TDSW_RUNTIME_WORKBOOKS = [
 
 /** Workbooks whose configured profiles may be selected for new sales quotations. */
 export const TDSW_SALES_SELECTABLE_WORKBOOKS = [
-  ...TDSW_R1_WORKBOOKS,
+  ...TDSW_3012_WORKBOOKS,
   "GLT.xlsx",
   "CLT - Go Spruce.xlsx",
 ] as const;

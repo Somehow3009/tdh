@@ -9,12 +9,26 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { DataStatus } from "../src/shared/domainEnums";
-import { TDSW_LEGACY_WORKBOOKS, TDSW_RUNTIME_WORKBOOKS } from "../src/shared/tdswCatalog";
+import { TDSW_3012_WORKBOOKS, TDSW_LEGACY_WORKBOOKS } from "../src/shared/tdswCatalog";
 import { parseCostingWorkbooks } from "../src/server/services/costingWorkbook";
-import { sourceWorkbooksDirectory } from "../src/server/services/sourceWorkbookPaths";
+import {
+  isEligiblePriceForActivation,
+  loadImportEligibilityManifest,
+  partitionEligibleProfiles,
+  verifyEligibilitySourceWorkbooks,
+} from "../src/server/services/importEligibility";
+import {
+  assertPricingDevImportTarget,
+  PRICING_DEV_DATABASE_NAME,
+} from "../src/server/services/importTargetSafety";
+import { sourceWorkbookPath } from "../src/server/services/sourceWorkbookPaths";
 
 const prisma = new PrismaClient();
-const workbookNames = [...TDSW_RUNTIME_WORKBOOKS];
+const workbookNames = [
+  "1- Van vach trong 1225.xlsx",
+  "2- Van san trong nha 1225.xlsx",
+  "3- Van vach ngoai 1225.xlsx",
+] as const;
 const derivedLengthWorkbooks = new Set<string>(TDSW_LEGACY_WORKBOOKS.slice(0, 4));
 
 type FieldChange = { field: string; before: unknown; after: unknown };
@@ -47,7 +61,18 @@ function compactChanges(changes: FieldChange[]) {
   return changes.map(({ field, before, after }) => ({ field, before: displayValue(before), after: displayValue(after) }));
 }
 
+function duplicateKeys(values: string[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) duplicates.add(value);
+    seen.add(value);
+  }
+  return [...duplicates].sort();
+}
+
 function priceVersion(sourceWorkbook: string): string {
+  if ((TDSW_3012_WORKBOOKS as readonly string[]).includes(sourceWorkbook)) return "workbook_3012";
   return sourceWorkbook.endsWith("_R1.xlsx") ? "workbook_R1_2026.1" : "workbook_2026.1";
 }
 
@@ -64,10 +89,105 @@ async function main() {
   const apply = process.argv.includes("--apply");
   const lengthFixesOnly = process.argv.includes("--length-fixes-only");
   const backupReference = option("backup-reference");
-  const root = sourceWorkbooksDirectory();
-  const files = await Promise.all(workbookNames.map(async (filename) => ({ filename, buffer: await fs.readFile(path.join(root, filename)) })));
+  if (apply) {
+    const targetServer = option("target-server");
+    const targetDatabase = option("target-database");
+    if (targetDatabase !== PRICING_DEV_DATABASE_NAME || !targetServer?.trim()) {
+      throw new Error(`Apply requires --target-database=${PRICING_DEV_DATABASE_NAME} and the DBA-approved --target-server=<server>.`);
+    }
+    const identity = await prisma.$queryRaw<Array<{
+      databaseName: string | null;
+      serverName: string | null;
+      machineName: string | null;
+    }>>`
+      SELECT DB_NAME() AS databaseName,
+        CAST(SERVERPROPERTY('ServerName') AS nvarchar(128)) AS serverName,
+        CAST(SERVERPROPERTY('MachineName') AS nvarchar(128)) AS machineName
+    `;
+    const actualIdentity = identity[0] ?? { databaseName: null, serverName: null, machineName: null };
+    assertPricingDevImportTarget(actualIdentity, {
+      databaseName: targetDatabase,
+      serverName: targetServer,
+    });
+  }
+  if (lengthFixesOnly) throw new Error("--length-fixes-only is not supported by the 1225 three-workbook import.");
+  const files = await Promise.all(workbookNames.map(async (filename) => ({ filename, buffer: await fs.readFile(sourceWorkbookPath(filename)) })));
+  if (files.length !== 3 || files.some((file, index) => file.filename !== workbookNames[index])) {
+    throw new Error("This import is restricted to the three approved 1225 workbooks.");
+  }
+  const eligibility = await loadImportEligibilityManifest();
+  const goldenData = JSON.parse(await fs.readFile(path.resolve(process.cwd(), "GOLDEN_TEST_CASES.json"), "utf8")) as {
+    sourceFiles: Array<{ workbook: string; sha256: string; bytes: number }>;
+  };
+  verifyEligibilitySourceWorkbooks(eligibility, files, goldenData.sourceFiles);
   const imported = await parseCostingWorkbooks(files);
   if (!imported.profiles.length) throw new Error("No costing profiles were parsed from the source workbooks.");
+  if (imported.warnings.length) throw new Error(`Workbook parsing produced warnings: ${imported.warnings.join("; ")}`);
+  const { eligible: eligibleProfiles, excluded: excludedProfiles } = partitionEligibleProfiles(imported.profiles, eligibility);
+
+  const profileKeyDuplicates = duplicateKeys(imported.profiles.map((profile) => `${profile.profileCode}|${profile.profileVersion}`));
+  const priceKeyDuplicates = duplicateKeys(imported.prices.map((item) => `${item.materialCode}|${priceVersion(item.sourceWorkbook)}`));
+  const profileRowsMissingUnit = eligibleProfiles.filter((profile) => profile.isActive && !profile.unit?.trim()).length;
+  const profileRowsWithInvalidCosting = eligibleProfiles.filter((profile) => {
+    if (!profile.isActive) return false;
+    const hasPrice = (profile.baselineUnitPriceVnd !== null && profile.baselineUnitPriceVnd > 0)
+      || (profile.baselineUnitPriceUsd !== null && profile.baselineUnitPriceUsd > 0 && profile.sourceExchangeRate !== null && profile.sourceExchangeRate > 0);
+    const hasCost = (profile.baselineCostVnd !== null && profile.baselineCostVnd > 0)
+      || (profile.baselineCostUsd !== null && profile.baselineCostUsd > 0 && profile.sourceExchangeRate !== null && profile.sourceExchangeRate > 0);
+    return !hasPrice || !hasCost;
+  }).length;
+  const sourceCatalogCodes = [...new Set(imported.profiles.flatMap((profile) => {
+    const bom = JSON.parse(profile.bomJson) as { catalogProductCode?: unknown };
+    return typeof bom.catalogProductCode === "string" && bom.catalogProductCode.trim() ? [bom.catalogProductCode.trim()] : [];
+  }))].sort();
+  const profileVariantsByCatalogCode = new Map<string, Set<string>>();
+  const exactProfileVariantKeys: string[] = [];
+  for (const profile of imported.profiles) {
+    const bom = JSON.parse(profile.bomJson) as { catalogProductCode?: unknown };
+    if (typeof bom.catalogProductCode !== "string" || !bom.catalogProductCode.trim()) continue;
+    const variant = [profile.productCategory, profile.productName, profile.thicknessMm, profile.widthMm,
+      profile.lengthMm, profile.finishType, profile.structureType, profile.woodSpecies].join("|");
+    const variants = profileVariantsByCatalogCode.get(bom.catalogProductCode) ?? new Set<string>();
+    variants.add(variant);
+    profileVariantsByCatalogCode.set(bom.catalogProductCode, variants);
+    exactProfileVariantKeys.push(`${bom.catalogProductCode}|${variant}`);
+  }
+  const duplicateExactProductVariants = duplicateKeys(exactProfileVariantKeys);
+  const salesCatalogRows = await prisma.salesProductCatalog.findMany({
+    where: { salesSku: { in: sourceCatalogCodes } },
+    select: { salesSku: true, isActive: true },
+  });
+  const activeSalesSkus = new Set(salesCatalogRows.filter((row) => row.isActive).map((row) => row.salesSku));
+  const inactiveSalesSkus = new Set(salesCatalogRows.filter((row) => !row.isActive).map((row) => row.salesSku));
+  const importValidation = {
+    exactWorkbookSet: files.map((file) => file.filename),
+    profileKeyDuplicates,
+    priceKeyDuplicates,
+    productCodes: sourceCatalogCodes.length,
+    productCodesWithMultipleProfileVariants: [...profileVariantsByCatalogCode.values()].filter((variants) => variants.size > 1).length,
+    duplicateExactProductVariants,
+    activeProfilesMissingUnit: profileRowsMissingUnit,
+    activeProfilesWithInvalidCostOrPrice: profileRowsWithInvalidCosting,
+    pricesMissingUnit: imported.prices.filter((item) => !item.unit.trim()).length,
+    pricesNonPositive: imported.prices.filter((item) =>
+      [item.unitPriceVnd, item.unitPriceUsd].some((price) => price !== null && price <= 0)).length,
+    zeroPriceRowsDrafted: imported.prices.filter((item) => !isEligiblePriceForActivation(item)).length,
+    profileReadiness: {
+      ready: eligibleProfiles.length,
+      blocked: excludedProfiles.filter((item) => item.readiness === "BLOCKED").length,
+      needsBusinessConfirmation: excludedProfiles.filter((item) => item.readiness === "NEEDS_BUSINESS_CONFIRMATION").length,
+      excludedFromImport: excludedProfiles.length,
+    },
+    salesProductCatalog: {
+      activeMatches: activeSalesSkus.size,
+      inactiveMatches: inactiveSalesSkus.size,
+      unmatchedProductCodes: sourceCatalogCodes.filter((code) => !activeSalesSkus.has(code) && !inactiveSalesSkus.has(code)),
+    },
+  };
+  if (apply && (profileKeyDuplicates.length || priceKeyDuplicates.length || duplicateExactProductVariants.length
+    || profileRowsMissingUnit || profileRowsWithInvalidCosting)) {
+    throw new Error("Import blocked by duplicate keys/variants or active profiles with invalid unit/costing data. Review dry-run validation first.");
+  }
 
   const existingPrices = await prisma.priceBank.findMany({
     where: { materialCode: { in: [...new Set(imported.prices.map((item) => item.materialCode))] } },
@@ -77,11 +197,19 @@ async function main() {
   });
   const priceByKey = new Map(existingPrices.map((row) => [`${row.materialCode}|${row.priceVersion}`, row]));
   const profileByKey = new Map(existingProfiles.map((row) => [`${row.profileCode}|${row.profileVersion}`, row]));
+  const eligibleProfileKeys = new Set(eligibleProfiles.map((profile) => `${profile.profileCode}|${profile.profileVersion}`));
+  const ineligibleExistingActiveProfiles = existingProfiles.filter((profile) =>
+    profile.status === DataStatus.ACTIVE && profile.isActive
+    && !eligibleProfileKeys.has(`${profile.profileCode}|${profile.profileVersion}`)
+    && workbookNames.includes(profile.sourceWorkbook as typeof workbookNames[number]));
+  if (apply && ineligibleExistingActiveProfiles.length) {
+    throw new Error("Import blocked: existing active workbook profiles are outside the READY allow-list. Quarantine them through a separately reviewed process first.");
+  }
 
   const priceChanges = imported.prices.flatMap((item) => {
     const version = priceVersion(item.sourceWorkbook);
     const existing = priceByKey.get(`${item.materialCode}|${version}`) ?? null;
-    const published = item.unitPriceVnd !== null || item.unitPriceUsd !== null;
+    const published = isEligiblePriceForActivation(item);
     const next = {
       materialName: item.materialName, unit: item.unit,
       unitPriceVnd: item.unitPriceVnd, unitPriceUsd: item.unitPriceUsd,
@@ -92,7 +220,7 @@ async function main() {
     const changes = changesBetween(existing, next);
     return changes.length ? [{ item, version, existing, changes, next }] : [];
   });
-  const profileChanges = imported.profiles.flatMap((profile) => {
+  const profileChanges = eligibleProfiles.flatMap((profile) => {
     const existing = profileByKey.get(`${profile.profileCode}|${profile.profileVersion}`) ?? null;
     const changes = changesBetween(existing, profile);
     return changes.length ? [{ profile, existing, changes }] : [];
@@ -113,7 +241,8 @@ async function main() {
   const effectiveLengthCorrections = lengthFixesOnly ? lengthCorrections : [];
 
   const profileLengthChanges = lengthFixesOnly ? lengthCorrections
-    : profileChanges.filter(({ changes }) => changes.some(({ field }) => field === "lengthMm"));
+    : profileChanges.filter(({ existing, changes }) => existing !== null
+      && changes.some(({ field }) => field === "lengthMm"));
   const lengthChangesByWorkbook = Object.fromEntries([...new Set(profileLengthChanges.map(({ profile }) => profile.sourceWorkbook))]
     .map((filename) => [filename, profileLengthChanges.filter(({ profile }) => profile.sourceWorkbook === filename).length]));
   const priceChangeDetails = effectivePriceChanges.map(({ item, version, existing, changes }) => ({
@@ -143,14 +272,27 @@ async function main() {
       ...(effectiveProfileChanges.length || effectiveLengthCorrections.length ? ["TECH_MANAGER"] : []),
     ],
     workbooks: files.map((file) => file.filename),
-    priceBank: { parsed: imported.prices.length, changed: effectivePriceChanges.length,
-      unchanged: imported.prices.length - effectivePriceChanges.length },
+    existingActiveProfilesOutsideReadyAllowList: ineligibleExistingActiveProfiles.map((profile) =>
+      `${profile.profileCode}@${profile.profileVersion}`),
+    priceBank: {
+      parsed: imported.prices.length,
+      changed: effectivePriceChanges.length,
+      created: effectivePriceChanges.filter(({ existing }) => !existing).length,
+      updated: effectivePriceChanges.filter(({ existing }) => Boolean(existing)).length,
+      unchanged: imported.prices.length - effectivePriceChanges.length,
+    },
     productCostingProfiles: {
       parsed: imported.profiles.length,
+      eligibleForImport: eligibleProfiles.length,
+      excludedByReadiness: excludedProfiles.length,
       changed: lengthFixesOnly ? effectiveLengthCorrections.length : effectiveProfileChanges.length,
-      unchanged: imported.profiles.length - (lengthFixesOnly ? effectiveLengthCorrections.length : effectiveProfileChanges.length),
+      created: lengthFixesOnly ? 0 : effectiveProfileChanges.filter(({ existing }) => !existing).length,
+      updated: lengthFixesOnly ? effectiveLengthCorrections.length : effectiveProfileChanges.filter(({ existing }) => Boolean(existing)).length,
+      unchanged: eligibleProfiles.length - (lengthFixesOnly ? effectiveLengthCorrections.length : effectiveProfileChanges.length),
       activeFromSource: imported.profiles.filter((profile) => profile.isActive).length,
+      activeAndEligibleFromSource: eligibleProfiles.filter((profile) => profile.isActive).length,
     },
+    importValidation,
     lengthMmChangesByWorkbook: lengthChangesByWorkbook,
     changePreviews: {
       priceBank: priceChangeDetails.slice(0, 20),
@@ -202,11 +344,11 @@ async function main() {
         materialName: item.materialName, unit: item.unit, unitPriceVnd: item.unitPriceVnd, unitPriceUsd: item.unitPriceUsd,
         priceCurrency: item.priceCurrency, materialGroup: item.materialGroup, sourceWorkbook: item.sourceWorkbook,
         sourceWorksheet: item.sourceWorksheet, sourceCell: item.sourceCell,
-        status: item.unitPriceVnd !== null || item.unitPriceUsd !== null ? DataStatus.ACTIVE : DataStatus.DRAFT,
-        isActive: item.unitPriceVnd !== null || item.unitPriceUsd !== null,
+        status: isEligiblePriceForActivation(item) ? DataStatus.ACTIVE : DataStatus.DRAFT,
+        isActive: isEligiblePriceForActivation(item),
       }).length === 0) continue;
 
-      const published = item.unitPriceVnd !== null || item.unitPriceUsd !== null;
+      const published = isEligiblePriceForActivation(item);
       if (existing && (existing.unit !== item.unit || existing.unitPriceVnd !== item.unitPriceVnd
         || existing.unitPriceUsd !== item.unitPriceUsd || existing.priceCurrency !== item.priceCurrency)) {
         await tx.priceHistory.create({ data: {

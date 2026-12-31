@@ -7,7 +7,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { PrismaClient } from "@prisma/client";
-import { calculateWorkbookProfileQuote } from "../src/server/services/costingWorkbook";
+import { calculateCostingProfileQuote } from "../src/server/services/costingProfilePricing";
 
 const prisma = new PrismaClient();
 const reportPath = path.resolve(process.cwd(), "docs", "audits", "COSTING_PROFILE_AUDIT.md");
@@ -34,7 +34,7 @@ type Cell = { address?: string; formula?: string; result?: unknown };
 const parse = <T,>(text: string, fallback: T): T => {
   try { return JSON.parse(text) as T; } catch { return fallback; }
 };
-const isSellable = (p: Profile) => p.sourceWorkbook.startsWith("CLT")
+const isSellable = (p: Profile) => p.productCategory === "CLT"
   ? /^W\d/i.test(p.productName.trim())
   : !/vật tư thi công/i.test(p.productName);
 const formatMoney = (n: number | null | undefined, currency = "VND") =>
@@ -51,7 +51,7 @@ const median = (items: number[]) => {
 
 function measure(p: Profile) {
   const start = performance.now();
-  const quote = calculateWorkbookProfileQuote({
+  const quote = calculateCostingProfileQuote({
     baselineUnitPriceVnd: p.baselineUnitPriceVnd,
     baselineUnitPriceUsd: p.baselineUnitPriceUsd,
     baselineCostVnd: p.baselineCostVnd,
@@ -89,7 +89,7 @@ function missing(p: Profile) {
   let owner = "P. Kỹ thuật (Anh Dũng) + P. Báo giá (Chị Mai)";
   if (hasCost && !hasPrice) owner = "P. Báo giá (Chị Mai): thiếu liên kết/giá chào baseline";
   else if (hasPrice && !hasCost) owner = "P. Kỹ thuật (Anh Dũng) + P. Báo giá (Chị Mai): BOM/giá vốn";
-  else if (p.sourceWorkbook.startsWith("CLT")) owner = "P. Kỹ thuật (Anh Dũng) + P. Báo giá (Chị Mai): công thức CLT và baseline factory cost";
+  else if (p.productCategory === "CLT") owner = "P. Kỹ thuật (Anh Dũng) + P. Báo giá (Chị Mai): công thức CLT và baseline factory cost";
   else if (p.sourceWorkbook === "GLT.xlsx") owner = "P. Báo giá (Chị Mai): thiếu baseline giá chào gắn với mã GLT";
   return {
     text: parts.join("; "),
@@ -197,7 +197,7 @@ async function main() {
   const rawReady = profiles.filter((p) => p.isActive && p.status === "ACTIVE").length;
   const rawDraft = profiles.length - rawReady;
   const auxiliaryReady = auxiliary.filter((p) => p.isActive && p.status === "ACTIVE").length;
-  const cltBoardCount = profiles.filter((p) => p.sourceWorkbook.startsWith("CLT") && /^W\d/i.test(p.productName.trim())).length;
+  const cltBoardCount = profiles.filter((p) => p.productCategory === "CLT" && /^W\d/i.test(p.productName.trim())).length;
   const lines = [
     "# Automated Product Costing Profile Audit",
     "",
@@ -212,7 +212,7 @@ async function main() {
     "",
     "## Phạm vi và cách đo",
     "",
-    "Chạy trực tiếp calculateWorkbookProfileQuote với baseline workbook, multiplier 1.0 và không bật Master override. Đây là thời gian hàm nội bộ, không phải HTTP/network. Giá vốn/giá chào lấy từ baseline profile; ratio = giá vốn / giá chào, gross margin = (giá chào − giá vốn) / giá chào. Không phải phép tính lại toàn BOM Excel: ExcelJS không evaluate công thức; workbook import lưu cached result có sẵn.",
+    "Chạy trực tiếp calculateCostingProfileQuote với baseline profile trong database, multiplier 1.0 và không bật Master override. Đây là thời gian hàm nội bộ, không phải HTTP/network. Giá vốn/giá chào lấy từ baseline profile; ratio = giá vốn / giá chào, gross margin = (giá chào − giá vốn) / giá chào.",
     "",
     "## Tổng hợp theo họ sản phẩm",
     "",
