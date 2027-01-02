@@ -51,12 +51,28 @@ export function smtpConfigurationFromEnvironment(
   };
 }
 
-export function isSmtpConfigured(): boolean {
-  return Boolean(process.env.SMTP_USER?.trim() && process.env.SMTP_PASS);
+export function isSmtpConfigured(environment: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(environment.SMTP_USER?.trim() && environment.SMTP_PASS);
 }
 
 export function isRealEmailEnabled(environment: NodeJS.ProcessEnv = process.env): boolean {
   return environment.ENABLE_REAL_EMAIL?.trim().toLowerCase() === "true";
+}
+
+export function smtpEnvironmentDiagnostics(environment: NodeJS.ProcessEnv = process.env) {
+  const realEmailEnabled = isRealEmailEnabled(environment);
+  const smtpUserPresent = Boolean(environment.SMTP_USER?.trim());
+  const smtpPassPresent = Boolean(environment.SMTP_PASS);
+  return {
+    realEmailEnabled,
+    smtpUserPresent,
+    smtpPassPresent,
+    missingSettings: [
+      ...(!realEmailEnabled ? ["ENABLE_REAL_EMAIL=true"] : []),
+      ...(!smtpUserPresent ? ["SMTP_USER"] : []),
+      ...(!smtpPassPresent ? ["SMTP_PASS"] : []),
+    ],
+  };
 }
 
 function smtpTransport(): { transporter: Transporter; senderEmail: string } {

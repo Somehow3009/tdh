@@ -6,6 +6,7 @@ import {
   createSalesManagerNotificationEmailOptions,
   SALES_MANAGER_NOTIFICATION_RECIPIENT,
   smtpConfigurationFromEnvironment,
+  smtpEnvironmentDiagnostics,
 } from "../services/notificationEmail";
 import { missingNotificationCandidates, type NotificationCandidate } from "../services/notificationPersistence";
 
@@ -53,6 +54,27 @@ test("SMTP host rejects URL schemes instead of silently using an invalid Office 
     SMTP_USER: "Report@example.com",
     SMTP_PASS: "test-only",
   }), /SMTP_HOST must be a hostname/);
+});
+
+test("SMTP startup diagnostics list missing settings without exposing configured values", () => {
+  assert.deepEqual(smtpEnvironmentDiagnostics({
+    ENABLE_REAL_EMAIL: "true",
+    SMTP_USER: "report@example.com",
+    SMTP_PASS: "do-not-log-this",
+  }), {
+    realEmailEnabled: true,
+    smtpUserPresent: true,
+    smtpPassPresent: true,
+    missingSettings: [],
+  });
+  assert.deepEqual(smtpEnvironmentDiagnostics({
+    SMTP_USER: " ",
+  }), {
+    realEmailEnabled: false,
+    smtpUserPresent: false,
+    smtpPassPresent: false,
+    missingSettings: ["ENABLE_REAL_EMAIL=true", "SMTP_USER", "SMTP_PASS"],
+  });
 });
 
 test("notification email options use the recipient captured by the outbox", async () => {

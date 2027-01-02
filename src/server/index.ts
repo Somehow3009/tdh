@@ -9,7 +9,7 @@ import salesApiRouter from "./routes/salesApi";
 import { logger } from "./utils/logger";
 import { bigintJsonReplacer } from "./utils/json";
 import { startNotificationEmailOutboxWorker } from "./services/notificationEmailOutbox";
-import { isRealEmailEnabled, isSmtpConfigured, verifySmtpConnection } from "./services/notificationEmail";
+import { isRealEmailEnabled, isSmtpConfigured, smtpEnvironmentDiagnostics, verifySmtpConnection } from "./services/notificationEmail";
 
 const app = express();
 app.set("json replacer", bigintJsonReplacer);
@@ -73,7 +73,11 @@ app.listen(port, () => {
         logger.error({ event: "SMTP_CONNECTION_VERIFICATION_FAILED", errorCode });
       });
   } else {
-    logger.warn({ event: "SMTP_NOT_CONFIGURED", message: "Email delivery is paused; queued notifications remain in the outbox." });
+    logger.warn({
+      event: "SMTP_NOT_CONFIGURED",
+      ...smtpEnvironmentDiagnostics(),
+      message: "Email delivery is paused; missing settings are listed without exposing their values.",
+    });
   }
   logger.info({ event: "API_LISTENING", port });
 });
